@@ -43,20 +43,31 @@ export function daysLeft(lastDay: string, now = new Date()): number {
 
 const clock = (t: string) => { const [h, m] = t.split(':').map(Number) as [number, number]; return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'am' : 'pm'}` }
 export interface Day { date: string; weekday: string; day: string; times: { id: string; label: string }[] }
-/** Halbstündige Abholzeiten. Vergangenes und Volles fällt weg, ebenso Tage ohne freie Zeit. */
-export function pickupDays(pickup: Sale['pickup'], now = new Date()): Day[] {
-  const days = new Map<string, Day>()
-  for (const w of [...pickup].sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from))) {
+export interface Hours { lastDay: string; pickup?: Sale['pickup']; daily?: Sale['daily']; closed?: string[]; step?: number; notice?: number }
+/** Freie Abholzeiten. Vergangenes, zu Kurzfristiges, Volles und schon Gebuchtes fällt weg, ebenso Tage ohne freie Zeit. */
+export function pickupDays(s: Hours, taken: readonly string[] = [], now = new Date()): Day[] {
+  const days = new Map<string, Day>(), gone = new Set(taken), step = s.step ?? 30, first = now.getTime() + (s.notice ?? 0) * 6e4, pad = (n: number) => String(n).padStart(2, '0')
+  const windows = [...(s.pickup ?? [])]
+  if (s.daily) for (let i = 0; i <= Math.min(60, daysLeft(s.lastDay, now)); i++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i), date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+    if (!s.closed?.includes(date)) for (const w of s.daily) windows.push({ date, ...w })
+  }
+  for (const w of windows.sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from))) {
     const [y, mo, d] = w.date.split('-').map(Number) as [number, number, number], at = new Date(y, mo - 1, d)
     const min = (t: string) => { const [h, m] = t.split(':').map(Number) as [number, number]; return h * 60 + m }
-    for (let t = min(w.from); t < min(w.to); t += 30) {
-      const hm = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`
-      if (w.full?.includes(hm) || new Date(y, mo - 1, d, 0, t) <= now) continue
+    for (let t = min(w.from); t < min(w.to); t += step) {
+      const hm = `${pad(Math.floor(t / 60))}:${pad(t % 60)}`, id = `${w.date} ${hm}`
+      if (w.full?.includes(hm) || gone.has(id) || new Date(y, mo - 1, d, 0, t).getTime() <= first) continue
       const day = days.get(w.date) ?? { date: w.date, weekday: at.toLocaleDateString('en-US', { weekday: 'short' }), day: at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), times: [] }
-      day.times.push({ id: `${w.date} ${hm}`, label: clock(hm) }); days.set(w.date, day)
+      day.times.push({ id, label: clock(hm) }); days.set(w.date, day)
     }
   }
   return [...days.values()]
+}
+/** Viele Zeiten bleiben nach Tageszeit geordnet übersichtlich. */
+export function dayParts(d: Day): { name: string; times: Day['times'] }[] {
+  const h = (id: string) => Number(id.slice(11, 13))
+  return [{ name: 'Morning', times: d.times.filter(t => h(t.id) < 12) }, { name: 'Afternoon', times: d.times.filter(t => h(t.id) >= 12 && h(t.id) < 17) }, { name: 'Evening', times: d.times.filter(t => h(t.id) >= 17) }].filter(p => p.times.length)
 }
 /** Beschriftung auch für vergangene oder inzwischen entfernte Zeiten. */
 export function slotLabel(id: string, lang = 'en-US'): string {

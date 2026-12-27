@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { compose, daysLeft, links, matches, parseOffer, pickupDays, slotText } from './message'
+import { compose, dayParts, daysLeft, links, matches, parseOffer, pickupDays, slotText } from './message'
 import { arrange, displaySize, type RoomSpots } from './placement'
 import { WALL_T, spotsOf } from './fixtures'
 import type { Item } from './types'
@@ -27,10 +27,19 @@ describe('Nachricht', () => {
   })
   test('Tage', () => { expect(daysLeft('2027-01-10', new Date(2026, 11, 27, 23, 59))).toBe(14); expect(daysLeft('2027-01-10', new Date(2027, 0, 11))).toBe(-1) })
 })
-test('Abholzeiten: halbstündig, ohne Vergangenes und Volles', () => {
-  const d = pickupDays([{ date: '2027-01-03', from: '11:30', to: '13:00', full: ['12:00'] }, { date: '2027-01-02', from: '10:00', to: '11:00' }, { date: '2027-01-01', from: '10:00', to: '11:00' }], new Date(2027, 0, 2, 10, 0))
+test('Abholzeiten: einzelne Tage, ohne Vergangenes und Volles', () => {
+  const d = pickupDays({ lastDay: '2027-01-10', pickup: [{ date: '2027-01-03', from: '11:30', to: '13:00', full: ['12:00'] }, { date: '2027-01-02', from: '10:00', to: '11:00' }, { date: '2027-01-01', from: '10:00', to: '11:00' }] }, [], new Date(2027, 0, 2, 10, 0))
   expect(d.map(x => [x.weekday, x.day, x.times.map(t => t.label)])).toEqual([['Sat', 'Jan 2', ['10:30 am']], ['Sun', 'Jan 3', ['11:30 am', '12:30 pm']]])
   expect(slotText(d, '2027-01-03 12:30')).toBe('Sun, Jan 3, 12:30 pm'); expect(slotText(d, '2027-01-03 12:00')).toBe('')
+})
+test('Abholzeiten: täglich 9–12 und 14–20 Uhr im Viertelstundentakt', () => {
+  const s = { lastDay: '2027-01-02', daily: [{ from: '09:00', to: '12:00' }, { from: '14:00', to: '20:00' }], step: 15, notice: 60 }
+  const d = pickupDays(s, ['2027-01-01 09:15'], new Date(2026, 11, 31, 18, 20))
+  expect(d.map(x => x.date)).toEqual(['2026-12-31', '2027-01-01', '2027-01-02']) // über den Jahreswechsel
+  expect(d[0]!.times.map(t => t.label)).toEqual(['7:30 pm', '7:45 pm']) // eine Stunde Vorlauf
+  expect(d[1]!.times).toHaveLength(35); expect(d[2]!.times).toHaveLength(36); expect(d[2]!.times.map(t => t.id.slice(11))).not.toContain('12:00'); expect(d[2]!.times.at(-1)!.id).toBe('2027-01-02 19:45')
+  expect(dayParts(d[2]!).map(p => [p.name, p.times.length])).toEqual([['Morning', 12], ['Afternoon', 12], ['Evening', 12]])
+  expect(pickupDays({ ...s, closed: ['2027-01-01'] }, [], new Date(2027, 0, 1)).map(x => x.date)).toEqual(['2027-01-02']); expect(pickupDays(s, [], new Date(2027, 0, 5))).toEqual([])
 })
 test('Suche', () => { const i = it('07', { title: 'Oak desk', tags: ['table', 'office'] }); expect(matches(i, 'desk office')).toBe(true); expect(matches(i, 'desks')).toBe(true); expect(matches(i, 'sofa')).toBe(false); expect(matches(i, '')).toBe(true) })
 describe('Anordnung', () => {

@@ -39,7 +39,7 @@ try {
   await a.locator('form.form .btn.main').click(); is('Name Pflicht', (await err(a)).includes('name')); await a.fill('#name', 'Sam Lee'); await a.locator('form.form .btn.main').click(); is('Telefon Pflicht', (await err(a)).includes('phone'))
   await a.fill('#phone', '(408) 555-0101'); await a.locator('form.form .btn.main').click(); is('Zusage Pflicht', (await err(a)).includes('confirm'))
   await fill(a, 'Sam Lee', '(408) 555-0101'); await a.screenshot({ path: `tests/output/reserve-form-${mode}.png` })
-  if (db) { await add(b, 'Oak desk'); await add(b, 'Sofa'); await fill(b, 'Jo Kim', '408 555 0102'); await Promise.all([send(a), send(b)]) } else await send(a)
+  if (db) { await add(b, 'Oak desk'); await add(b, 'Sofa'); await fill(b, 'Jo Kim', '408 555 0102'); await b.locator('.times button', { hasText: '11:30 am' }).click(); await Promise.all([send(a), send(b)]) } else await send(a)
   const won = async p => await p.locator('dialog .order').count()
   if (db) {
     is('Gleichzeitig: genau eine Person bekommt den Tisch', (await won(a)) + (await won(b)) === 1, `${await won(a)} ${await won(b)}`)
@@ -60,6 +60,8 @@ try {
   await card.locator('li', { hasText: 'Floor lamp' }).locator('text=Annehmen').click(); await s.waitForTimeout(400); is('Angebot angenommen', !(await card.locator('text=Annehmen').count()))
   await card.locator('.btn', { hasText: 'Bestätigen' }).click(); await s.waitForTimeout(400)
   await a.click('header .btn'); await a.waitForSelector('.order.confirmed'); is('Käufer sieht Bestätigung und angenommenes Angebot', (await a.locator('.order.confirmed').first().textContent()).includes('offer accepted')); await a.click('dialog [aria-label=Close]')
+  if (db) { await card.locator('text=Termin ändern').click(); const opts = await card.locator('option').allTextContents(); is('Verschieben zeigt nur freie Zeiten', opts.some(x => x.includes('12:00')) && !opts.some(x => x.includes('10:30')) && !opts.some(x => x.includes('11:30')), opts.join('|')); await card.locator('select').selectOption('2099-01-03 12:00'); await s.waitForTimeout(500); is('Termin verschoben', (await card.textContent()).includes('12:00 Uhr'))
+    const g = await (await person()).page(); await add(g, 'Free plant'); await g.click('header .btn'); await g.locator('.days button', { hasText: 'Jan 3' }).click(); is('Vergebene Zeiten sind für andere weg, alte wieder frei', (await g.locator('.times button').allTextContents()).join() === '10 am,10:30 am,11 am,12:30 pm', (await g.locator('.times button').allTextContents()).join()); await g.close() }
   const c2 = db ? b : await A.page(); if (db) await c2.click('dialog [aria-label=Close]'); await peek(c2)
   await c2.locator('.grid button', { hasText: 'Floor lamp' }).click(); is('Andere können Reserviertes nicht nehmen', db ? !(await c2.locator('.detail .btn.main').count()) && (await c2.locator('.detail').textContent()).includes('Someone has reserved') : (await c2.locator('.detail').textContent()).includes('Reserved for you'))
   await card.locator('.btn', { hasText: 'Abgeholt' }).click(); await card.locator('.btn', { hasText: 'Als verkauft' }).click(); await s.waitForTimeout(400); await peek(c2)

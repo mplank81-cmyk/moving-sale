@@ -15,6 +15,11 @@ create table if not exists public.order_lines (
 create table if not exists public.holds (
   item_id text primary key, state text not null check (state in ('held', 'sold')), order_id uuid references public.orders(id) on delete set null
 );
+-- Jede Abholzeit nur einmal, gleiche Technik wie bei den Artikeln.
+create table if not exists public.slots (slot text primary key, order_id uuid not null references public.orders(id) on delete cascade);
+create index if not exists slots_order on public.slots (order_id);
+-- Zugang für den Google-Kalender: nur der Prüfwert des geheimen Schlüssels wird gespeichert.
+create table if not exists public.calendar_keys (hash text primary key);
 create index if not exists orders_phone on public.orders (phone);
 create index if not exists orders_created on public.orders (created_at);
 
@@ -22,6 +27,10 @@ alter table public.sellers enable row level security;
 alter table public.orders enable row level security;
 alter table public.order_lines enable row level security;
 alter table public.holds enable row level security;
+alter table public.slots enable row level security;
+alter table public.calendar_keys enable row level security;
+revoke all on public.slots, public.calendar_keys from public, anon, authenticated;
+grant select (slot) on public.slots to anon, authenticated;
 revoke all on public.sellers, public.orders, public.order_lines, public.holds from public, anon, authenticated;
 -- order_id bleibt verborgen: Wer die Nummer kennt, kann stornieren.
 grant select (item_id, state) on public.holds to anon, authenticated;
@@ -32,6 +41,8 @@ $$ select exists (select 1 from public.sellers where user_id = (select auth.uid(
 
 drop policy if exists holds_read on public.holds;
 create policy holds_read on public.holds for select to anon, authenticated using (true);
+drop policy if exists slots_read on public.slots;
+create policy slots_read on public.slots for select to anon, authenticated using (true);
 drop policy if exists orders_read on public.orders;
 create policy orders_read on public.orders for select to authenticated using (public.is_seller());
 drop policy if exists lines_read on public.order_lines;
@@ -43,6 +54,7 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_phone text := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
   v_name text := btrim(coalesce(p_name, ''));
+  v_slot text := btrim(coalesce(p_slot, ''));
   v_code text; v_taken text[]; v_n int;
 begin
   if p_id is null then return jsonb_build_object('ok', false, 'error', 'items'); end if;
@@ -58,23 +70,30 @@ begin
     where coalesce(l ->> 'id', '') !~ '^[a-z0-9]{1,8}$' or coalesce(l ->> 'price', '') !~ '^[0-9]{1,6}$' or coalesce(l ->> 'offer', '1') !~ '^[1-9][0-9]{0,5}$'
   ) or (select count(distinct l ->> 'id') from jsonb_array_elements(p_lines) l) <> v_n
   then return jsonb_build_object('ok', false, 'error', 'items'); end if;
+  if v_slot <> '' and v_slot !~ '^20[0-9]{2}-[01][0-9]-[0-3][0-9] [0-2][0-9]:(00|15|30|45)$' then return jsonb_build_object('ok', false, 'error', 'slot'); end if;
   -- Einfacher Schutz gegen Missbrauch
   if (select count(*) from public.orders where phone = v_phone and state in ('new', 'confirmed')) >= 3 then return jsonb_build_object('ok', false, 'error', 'limit'); end if;
   if (select count(*) from public.orders where created_at > now() - interval '1 hour') >= 40 then return jsonb_build_object('ok', false, 'error', 'busy'); end if;
 
   v_code := upper(substr(replace(p_id::text, '-', ''), 1, 5));
   begin
-    insert into public.orders (id, code, name, phone, slot, note) values (p_id, v_code, v_name, v_phone, left(coalesce(p_slot, ''), 40), left(btrim(coalesce(p_note, '')), 400));
+    insert into public.orders (id, code, name, phone, slot, note) values (p_id, v_code, v_name, v_phone, v_slot, left(btrim(coalesce(p_note, '')), 400));
     insert into public.holds (item_id, state, order_id)
       select l ->> 'id', 'held', p_id from jsonb_array_elements(p_lines) l where l ->> 'offer' is null order by l ->> 'id'
       on conflict (item_id) do nothing;
     select array_agg(h.item_id) into v_taken from public.holds h join jsonb_array_elements(p_lines) l on l ->> 'id' = h.item_id where h.order_id is distinct from p_id;
     if v_taken is not null then raise exception 'taken' using errcode = 'P0001'; end if;
+    if v_slot <> '' then
+      insert into public.slots (slot, order_id) values (v_slot, p_id) on conflict (slot) do nothing;
+      if not found then raise exception 'slot' using errcode = 'P0001'; end if;
+    end if;
     insert into public.order_lines (order_id, item_id, price, offer, state)
       select p_id, l ->> 'id', (l ->> 'price')::int, (l ->> 'offer')::int, case when l ->> 'offer' is null then 'held' else 'offer' end from jsonb_array_elements(p_lines) l;
   exception
     when unique_violation then return jsonb_build_object('ok', true, 'code', v_code); -- doppelt gesendet
-    when raise_exception then return jsonb_build_object('ok', false, 'error', 'taken', 'items', to_jsonb(v_taken));
+    when raise_exception then
+      if sqlerrm = 'slot' then return jsonb_build_object('ok', false, 'error', 'slot'); end if;
+      return jsonb_build_object('ok', false, 'error', 'taken', 'items', to_jsonb(v_taken));
   end;
   return jsonb_build_object('ok', true, 'code', v_code);
 end $$;
@@ -83,6 +102,7 @@ end $$;
 create or replace function public.release_order(p_id uuid) returns void language plpgsql security definer set search_path = '' as $$
 begin
   delete from public.holds where order_id = p_id and state = 'held';
+  delete from public.slots where order_id = p_id;
   update public.order_lines set state = 'released' where order_id = p_id and state in ('held', 'offer');
   update public.orders set state = 'cancelled' where id = p_id;
 end $$;
@@ -96,7 +116,7 @@ end $$;
 
 -- Stand der eigenen Reservierung. Nur wer die geheime Nummer hat, bekommt etwas zurück, und nie Name oder Telefon.
 create or replace function public.my_order(p_id uuid) returns jsonb language sql stable security definer set search_path = '' as $$
-  select jsonb_build_object('state', o.state, 'lines', (select jsonb_object_agg(l.item_id, l.state) from public.order_lines l where l.order_id = o.id)) from public.orders o where o.id = p_id
+  select jsonb_build_object('state', o.state, 'slot', o.slot, 'lines', (select jsonb_object_agg(l.item_id, l.state) from public.order_lines l where l.order_id = o.id)) from public.orders o where o.id = p_id
 $$;
 
 create or replace function public.seller_order(p_id uuid, p_action text) returns void language plpgsql security definer set search_path = '' as $$
@@ -134,6 +154,31 @@ begin
   else raise exception 'state' using errcode = 'P0001'; end if;
 end $$;
 
+-- Termin verschieben. Leer = noch offen.
+create or replace function public.seller_slot(p_id uuid, p_slot text) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_seller() then raise exception 'not allowed' using errcode = '42501'; end if;
+  if p_slot is null or (p_slot <> '' and p_slot !~ '^20[0-9]{2}-[01][0-9]-[0-3][0-9] [0-2][0-9]:(00|15|30|45)$') then raise exception 'state' using errcode = 'P0001'; end if;
+  perform 1 from public.orders where id = p_id and state in ('new', 'confirmed') for update;
+  if not found then raise exception 'state' using errcode = 'P0001'; end if;
+  delete from public.slots where order_id = p_id;
+  if p_slot <> '' then
+    insert into public.slots (slot, order_id) values (p_slot, p_id) on conflict (slot) do nothing;
+    if not found then raise exception 'slot' using errcode = 'P0001'; end if;
+  end if;
+  update public.orders set slot = p_slot where id = p_id;
+end $$;
+
+-- Liest der Google-Kalender alle paar Minuten. Ohne passenden Schlüssel kommt nichts zurück.
+create or replace function public.calendar_feed(p_key text) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform 1 from public.calendar_keys where hash = encode(sha256(convert_to(coalesce(p_key, ''), 'UTF8')), 'hex');
+  if not found then raise exception 'not allowed' using errcode = '42501'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', o.id, 'code', o.code, 'name', o.name, 'phone', o.phone, 'slot', o.slot, 'note', o.note, 'state', o.state,
+    'lines', (select coalesce(jsonb_agg(jsonb_build_object('id', l.item_id, 'price', l.price, 'offer', l.offer, 'state', l.state) order by l.item_id), '[]'::jsonb) from public.order_lines l where l.order_id = o.id)))
+    from public.orders o where o.slot <> '' and o.state <> 'cancelled'), '[]'::jsonb);
+end $$;
+
 -- Verkauf außerhalb der Seite, zum Beispiel über Marketplace.
 create or replace function public.seller_item(p_item text, p_state text) returns void language plpgsql security definer set search_path = '' as $$
 begin
@@ -158,9 +203,9 @@ end $$;
 
 -- Nur die eigenen Funktionen anfassen, nichts anderes im Projekt.
 revoke execute on function public.is_seller(), public.reserve(uuid, text, text, text, text, jsonb), public.cancel_order(uuid), public.my_order(uuid), public.release_order(uuid),
-  public.seller_order(uuid, text), public.seller_line(uuid, text, text), public.seller_item(text, text), public.seller_purge() from public, anon, authenticated;
-grant execute on function public.reserve(uuid, text, text, text, text, jsonb), public.cancel_order(uuid), public.my_order(uuid) to anon, authenticated;
-grant execute on function public.is_seller(), public.seller_order(uuid, text), public.seller_line(uuid, text, text), public.seller_item(text, text), public.seller_purge() to authenticated;
+  public.seller_order(uuid, text), public.seller_line(uuid, text, text), public.seller_item(text, text), public.seller_purge(), public.seller_slot(uuid, text), public.calendar_feed(text) from public, anon, authenticated;
+grant execute on function public.reserve(uuid, text, text, text, text, jsonb), public.cancel_order(uuid), public.my_order(uuid), public.calendar_feed(text) to anon, authenticated;
+grant execute on function public.is_seller(), public.seller_order(uuid, text), public.seller_line(uuid, text, text), public.seller_item(text, text), public.seller_purge(), public.seller_slot(uuid, text) to authenticated;
 
 -- Alle bis jetzt angelegten Nutzer sind Verkäufer. Wer sich später selbst registriert, ist es nicht.
 insert into public.sellers (user_id) select id from auth.users where not exists (select 1 from public.sellers) on conflict do nothing;

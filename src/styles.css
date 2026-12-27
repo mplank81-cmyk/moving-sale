@@ -67,7 +67,7 @@ summary { cursor: pointer; min-height: 44px; display: flex; align-items: center;
 }
 @media (max-width: 480px) { header p { font-size: .9rem } header { gap: .6rem } .over { max-width: calc(100% - 5.5rem); left: 1rem; transform: none; justify-content: start } .label { font-size: .82rem; padding: .2rem .6rem; min-height: 32px } }
 fieldset { border: 0; margin: .4rem 0 0; padding: 0 } legend { font-weight: 600; padding: 0; margin-bottom: .4rem }
-.days, .times { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: .4rem } .times { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); margin-top: .6rem }
+.days, .times { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: .4rem } .times { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)) } .part { display: block; margin: .7rem 0 .3rem; font-weight: 600 }
 .days button, .times button { min-height: 44px; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--line); text-align: center; padding: .35rem .3rem; line-height: 1.25 } .days button { display: grid; align-content: center } .days button:last-child { grid-column: span 2 }
 .days button:hover, .times button:hover { box-shadow: inset 0 0 0 1.5px var(--blue) } .days [aria-pressed=true], .times [aria-pressed=true] { background: var(--blue); color: #fff } .days [aria-pressed=true] small { color: #dfe9ff }
 fieldset .hint { margin-top: .4rem }

@@ -52,5 +52,13 @@ export interface Sale {
   /** Datenbank für Reservierungen. demo: alles nur auf diesem Gerät. Fehlt sie, bleibt es bei Anfragen per Nachricht. */
   backend?: { url: string; key: string } | { demo: true }
   /** Abholfenster in Ortszeit. full: Uhrzeiten, die schon voll sind. */
-  pickup: { date: string; from: string; to: string; full?: string[] }[]
+  pickup?: { date: string; from: string; to: string; full?: string[] }[]
+  /** Täglich gleiche Zeiten von heute bis lastDay. */
+  daily?: { from: string; to: string }[]
+  /** Tage ohne Abholung. */
+  closed?: string[]
+  /** Takt in Minuten (15, 30, 60). Standard 30. */
+  step?: number
+  /** Vorlauf in Minuten: so kurzfristig geht keine Buchung mehr. */
+  notice?: number
 }

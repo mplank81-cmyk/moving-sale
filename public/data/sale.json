@@ -9,9 +9,20 @@
     "Venmo",
     "cash"
   ],
-  "pickup": [],
   "backend": {
     "url": "https://cyeyaoabnwjirgcfvfoy.supabase.co",
     "key": "sb_publishable_nCNabUqwwL3xHg8aKiM33A_0XpmGxeU"
-  }
+  },
+  "daily": [
+    {
+      "from": "09:00",
+      "to": "12:00"
+    },
+    {
+      "from": "14:00",
+      "to": "20:00"
+    }
+  ],
+  "step": 15,
+  "notice": 60
 }

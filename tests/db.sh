@@ -15,4 +15,5 @@ insert into auth.users values ('00000000-0000-4000-8000-000000000001', 'seller@e
 SQL
 $P -f $HERE/supabase/setup.sql >/dev/null 2>&1; $P -f $HERE/supabase/setup.sql >/dev/null 2>&1
 $P -c "insert into auth.users values ('00000000-0000-4000-8000-000000000002', 'fremd@example.com')"; $P -f $HERE/supabase/setup.sql 2>/dev/null
+$P -c "insert into public.calendar_keys values (encode(sha256('kalender-test'), 'hex'))"
 PGRST_DB_URI="postgres://authenticator@127.0.0.1:54329/postgres" PGRST_DB_SCHEMAS=public PGRST_DB_ANON_ROLE=anon PGRST_JWT_SECRET=test-secret-only-for-local-tests-0123456789 PGRST_SERVER_PORT=54330 nohup $W/postgrest >$W/pgrst.log 2>&1 & echo $! > $W/pgrst.pid; echo $D > $W/pgdir
