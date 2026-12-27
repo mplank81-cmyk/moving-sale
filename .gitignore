@@ -3,3 +3,4 @@ dist
 tests/output
 private-words.txt
 inbox
+__pycache__

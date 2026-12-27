@@ -34,8 +34,8 @@ def enhance(img):
     # Helligkeit: dunkle Fotos anheben, helle in Ruhe lassen
     med = float(np.median(mid.mean(2))); gamma = float(np.clip(np.log(.42) / np.log(max(med, .02)), .72, 1)) if med < .42 else 1
     x = np.clip(x, 0, 1) ** gamma
-    lo, hi = np.percentile(x.mean(2), (.5, 99.5)); lo = min(lo, .04); hi = max(hi, .9); x = np.clip((x - lo) / (hi - lo), 0, 1)
-    l = x.mean(2, keepdims=True); x = np.clip(l + (x - l) * 1.06, 0, 1)
+    lo, hi = np.percentile(x.mean(2), (.5, 99.5)); lo = min(lo, .03); hi = max(hi, .95); x = np.clip((x - lo) / (hi - lo), 0, 1)
+    l = x.mean(2, keepdims=True); x = np.clip(l + (x - l) * 1.03, 0, 1)
     out = Image.fromarray((x * 255 + .5).astype('u1'))
     return out.filter(ImageFilter.UnsharpMask(radius=max(w, h) / 1400, percent=45, threshold=3))
 
