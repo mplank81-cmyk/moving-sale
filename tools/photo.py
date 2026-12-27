@@ -31,6 +31,7 @@ def main():
         c = [float(x) for x in o.crop.split(',')]; w, h = img.size
         if len(c) != 4 or not (0 <= c[0] < c[2] <= 1 and 0 <= c[1] < c[3] <= 1): sys.exit('--crop: links,oben,rechts,unten zwischen 0 und 1')
         img = img.crop((int(c[0] * w), int(c[1] * h), int(c[2] * w), int(c[3] * h)))
+    big = clean(img.copy()); big.thumbnail((2400, 2400), Image.LANCZOS); (ROOT / 'public/full').mkdir(exist_ok=True); big.save(ROOT / f'public/full/{o.id}.webp', quality=80)
     img.thumbnail((1200, 1200), Image.LANCZOS); img = clean(img)
     img.save(ROOT / f'public/photos/{o.id}.webp', quality=80)
     if o.extra: print('Foto', o.id, 'fertig'); return
@@ -47,10 +48,10 @@ def main():
         M = Image.fromarray((m * 255).astype('u1')).resize(img.size, Image.BILINEAR)
         box = M.point(lambda v: 255 * (v > 40)).getbbox()
         if not box: sys.exit('Kein Gegenstand erkannt. Bitte --card oder --crop benutzen.')
-        b = img.convert('RGBA'); b.putalpha(M); b = b.crop(box); b.thumbnail((600, 600), Image.LANCZOS); b.save(cut, quality=84); ar = b.width / b.height
+        b = img.convert('RGBA'); b.putalpha(M); b = b.crop(box); b.thumbnail((1100, 1100), Image.LANCZOS); b.save(cut, quality=84); ar = b.width / b.height
     p = ROOT / 'public/data/items.json'; items = json.loads(p.read_text())
     hit = [i for i in items if i['id'] == o.id]
-    for i in hit: i['ar'] = round(ar, 3); i['mode'] = 'card' if o.card else 'cutout'
+    for i in hit: i['ar'] = round(ar, 3); i['mode'] = 'card' if o.card else 'cutout'; i['full'] = True
     if hit: p.write_text('[\n' + ',\n'.join(json.dumps(i, ensure_ascii=False) for i in items) + '\n]\n')
     print(o.id, 'fertig,', 'Karte' if o.card else 'freigestellt,', f'ar={ar:.3f}', '' if hit else '(noch kein Eintrag in items.json)')
 main()

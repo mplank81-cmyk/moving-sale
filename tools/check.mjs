@@ -9,7 +9,7 @@ for (const i of items) {
   need(i.title?.trim() && rooms.has(i.room), `${n}: Titel oder Raum stimmt nicht`)
   need(['floor', 'surface', 'closet', 'wall'].includes(i.place) && ['available', 'pending', 'sold'].includes(i.status) && ['cutout', 'card'].includes(i.mode), `${n}: Platz, Status oder Bildart unbekannt`)
   need(Number.isInteger(i.price) && i.price >= 0 && i.h > 0 && i.h < 4 && i.ar > 0, `${n}: Preis, Höhe oder Seitenverhältnis stimmt nicht`)
-  for (const f of [`photos/${i.id}`, ...(i.mode === 'cutout' ? [`cut/${i.id}`] : []), ...(i.more ?? []).map(m => `photos/${m}`)]) need(existsSync(at(`public/${f}.webp`)), `${n}: Bild ${f}.webp fehlt`)
+  for (const f of [`photos/${i.id}`, ...(i.mode === 'cutout' ? [`cut/${i.id}`] : []), ...(i.more ?? []).map(m => `photos/${m}`), ...(i.full ? [i.id, ...(i.more ?? [])].map(m => `full/${m}`) : [])]) need(existsSync(at(`public/${f}.webp`)), `${n}: Bild ${f}.webp fehlt`)
 }
 const c = sale.contact
 need(c.sms || c.whatsapp || c.email, 'Kein Kontaktweg eingetragen')
@@ -25,7 +25,7 @@ else need(false, 'backend.key fehlt')
 need(items.every(i => i.status === 'available'), 'Status in items.json bitte auf available lassen, Verkauftes wird auf der Verkäuferseite eingetragen')
 need(!sale.sample && !items.some(i => /^Sample photo/.test(i.credit ?? '')), 'Es sind noch Beispielartikel enthalten')
 // Bilder dürfen keine Metadaten tragen (Standort, Uhrzeit, Gerät).
-for (const d of ['photos', 'cut']) for (const f of readdirSync(at(`public/${d}`))) {
+for (const d of ['photos', 'cut', 'full']) for (const f of existsSync(at(`public/${d}`)) ? readdirSync(at(`public/${d}`)).filter(f => f !== '.gitkeep') : []) {
   const b = readFileSync(at(`public/${d}/${f}`)); need(f.endsWith('.webp') && !b.includes('EXIF') && !b.includes('XMP '), `${d}/${f}: kein WebP oder enthält Metadaten`)
   need(items.some(i => i.id === f.slice(0, -5) || i.more?.includes(f.slice(0, -5))), `${d}/${f}: gehört zu keinem Artikel, bitte löschen`)
 }

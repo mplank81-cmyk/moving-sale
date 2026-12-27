@@ -65,9 +65,22 @@ async function phone() {
   is('Überfüllter Raum: alle 40 Artikel über Seiten erreichbar', [...Array(40).keys()].every(k => seen.has(`x${k}`)), `${seen.size}`)
   await done()
 }
+// Fotos groß ansehen, mit echten Zweifingergesten.
+async function zoom() {
+  const { p, c, done } = await open('Zoom', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, '#item-01'); await ready(p)
+  const cdp = await c.newCDPSession(p), pinch = async (x, y, a, b) => { const at = d => [{ x: x - d, y, id: 0 }, { x: x + d, y, id: 1 }]; await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(a) }); for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(a + (b - a) * i / 8) }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(200) }
+  const k = () => p.evaluate(() => Number(/scale\(([\d.]+)/.exec(document.querySelector('.pan img').style.transform)?.[1] ?? 1))
+  const box = await p.locator('.canvas').boundingBox(), dist = () => p.evaluate(() => { const s = window.__scene; return s.cam.position.distanceTo(s.ctl.target) }), d0 = await dist()
+  await pinch(box.x + 190, box.y + 120, 30, 90); is('3D-Raum: mit zwei Fingern näher heran', await dist() < d0 * .8, `${d0} ${await dist()}`)
+  await p.tap('.shot'); await p.waitForSelector('dialog.zoomer[open]'); is('Foto füllt den Bildschirm', await p.evaluate(() => { const r = document.querySelector('.pan img').getBoundingClientRect(); return r.width >= innerWidth - 1 || r.height >= innerHeight - 1 }))
+  await pinch(195, 400, 40, 120); const z = await k(); is('Foto: mit zwei Fingern vergrößern', z > 2.4 && z < 3.6, z); await p.screenshot({ path: 'tests/output/zoom.png' })
+  await pinch(195, 400, 150, 20); is('… und wieder verkleinern', await k() === 1, await k())
+  await p.touchscreen.tap(195, 400); await p.touchscreen.tap(195, 400); await p.waitForTimeout(100); is('Doppeltipp vergrößert', await k() === 3, await k())
+  await p.tap('[aria-label="Zoom photo out"]'); is('Knöpfe', await k() < 2); await p.tap('[aria-label="Close photo"]'); await p.waitForSelector('dialog.zoomer', { state: 'detached', timeout: 3000 }).catch(() => {}); is('Schließen führt zurück zum Artikel', !(await p.locator('dialog.zoomer').count()) && await p.locator('.detail h2').isVisible()); await done()
+}
 async function flat() {
   const { p, c } = await open('Ohne 3D', { nogl: true }); is('Ohne 3D bleibt die Liste nutzbar', await p.locator('.nogl').isVisible() && await p.locator('.grid li').count() === items.length)
   await p.locator('.grid button', { hasText: 'Oak desk' }).click(); await p.click('text=I’ll take it for $100'); is('Ohne 3D kann man bestellen', (await p.locator('header .btn b').textContent()) === '1'); await c.close()
 }
-await Promise.all([desktop(), phone(), flat()].map(x => x.catch(e => is('Testlauf', false, e.message))))
+await Promise.all([desktop(), phone(), flat(), zoom()].map(x => x.catch(e => is('Testlauf', false, e.message))))
 await browser.close(); await server.close(); console.log(`${ok} von ${ok + fail} Prüfungen bestanden`); process.exit(fail ? 1 : 0)

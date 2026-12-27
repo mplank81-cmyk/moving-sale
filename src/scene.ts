@@ -8,7 +8,7 @@ import { badgeCanvas, haloCanvas, loadImage, makeSticker, noteCanvas, type Stick
 
 export interface SceneItem { item: Item; url: string; note: string | null }
 export interface Callbacks { onItem(id: string): void; onRoom(id: string): void; onCloset(room: string): void; onLabels(p: Record<string, { x: number; y: number }>): void }
-interface Node3 { id: string; room: string; placed: Placed; group: THREE.Group; face: THREE.Group; mesh?: THREE.Mesh; sticker?: Sticker; size: THREE.Vector2; dead?: boolean; last: SceneItem }
+interface Node3 { id: string; room: string; placed: Placed; group: THREE.Group; face: THREE.Group; mesh?: THREE.Mesh; sticker?: Sticker; sharp?: boolean; size: THREE.Vector2; dead?: boolean; last: SceneItem }
 interface Wall { room: RoomDef; side: Side; g: THREE.Group; axis: 'x' | 'z'; at: number }
 interface Closet { doors: { pivot: THREE.Object3D; dir: number }[]; hit: THREE.Object3D[]; center: THREE.Vector3; open: number; to: number }
 
@@ -192,9 +192,20 @@ export class Scene {
     if (n) {
       const c = n.group.position.clone(); if (n.placed.spot.kind !== 'wall') c.y += n.size.y / 2
       const s = Math.max(n.size.x / Math.min(1, this.cam.aspect), n.size.y, .4)
-      this.fly(c, new THREE.Spherical(Math.max(n.placed.spot.kind === 'closet' ? 2 : 1.5, s * 2.7), n.placed.spot.kind === 'floor' ? 1.22 : 1.36, .12))
+      this.fly(c, new THREE.Spherical(Math.max(n.placed.spot.kind === 'closet' ? 1.7 : 1.1, s * 2.05), n.placed.spot.kind === 'floor' ? 1.22 : 1.36, .12))
+      this.sharpen(n)
     } else if (this.started) this.home()
     this.doors(); this.halo(); this.wake()
+  }
+  /** Der ausgewählte Artikel bekommt das Foto in voller Schärfe, die übrigen bleiben klein und schnell. */
+  private sharpen(n: Node3) {
+    if (n.sharp || !n.mesh) return
+    n.sharp = true
+    void loadImage(n.last.url).then(img => {
+      if (n.dead || this.gone || Math.max(img.naturalWidth, img.naturalHeight) <= 420) return
+      const m = n.mesh!.material as THREE.MeshBasicMaterial, old = m.map
+      const t = tex(makeSticker(img, n.placed.item.mode, 1100).canvas); t.anisotropy = 8; m.map = t; old?.dispose(); this.wake()
+    }).catch(() => { n.sharp = false })
   }
   home(instant = false) {
     const a = this.cam.aspect, r = this.room

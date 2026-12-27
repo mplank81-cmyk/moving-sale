@@ -38,6 +38,8 @@ export interface Item {
   size?: string; condition?: string; note?: string; tags?: string[]
   /** Zusätzliche Fotos in photos/. Standard ist photos/<id>.webp. */
   more?: string[]
+  /** Es gibt eine große Fassung in full/ für die Vollbildansicht. */
+  full?: boolean
   credit?: string
 }
 export interface Sale {

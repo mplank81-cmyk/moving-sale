@@ -5,6 +5,7 @@ import { spotsOf } from './fixtures'
 import { compose, daysLeft, links, matches, money, parseOffer, pickupDays, priceOf, slotLabel, slotText, type Pick } from './message'
 import type { Api, Live, Mine } from './api'
 import { Scene, webgl } from './scene'
+import { Zoom } from './Zoom'
 
 const KEY = 'moving-sale-list-v1'
 /** Eigene Reservierung auf diesem Gerät. id ist geheim: Damit lässt sie sich ansehen und stornieren. */
@@ -16,6 +17,7 @@ const load = (): Stored => {
 }
 const Seller = lazy(() => import('./Seller'))
 const photo = (id: string) => `./photos/${id}.webp`
+const large = (id: string) => `./full/${id}.webp`
 const cut = (id: string) => `./cut/${id}.webp`
 function useHash() {
   const [h, set] = useState(() => decodeURIComponent(location.hash.slice(1)))
@@ -166,13 +168,14 @@ function Stage({ plan, items, room, item, picks, go, names }: { plan: Plan; item
 }
 
 function Detail({ item: i, pick, set, close, openList, roomName, reserve, mine, sale }: { reserve: boolean; mine: boolean; sale: Sale; item: Item; pick?: Pick; set: (p: Pick | null) => void; close: () => void; openList: () => void; roomName: string }) {
-  const [raw, setRaw] = useState(pick?.offer ? String(pick.offer) : ''), [err, setErr] = useState(''), [img, setImg] = useState(0)
+  const [raw, setRaw] = useState(pick?.offer ? String(pick.offer) : ''), [err, setErr] = useState(''), [img, setImg] = useState(0), [zoom, setZoom] = useState(false)
   const next = links(sale.contact, `Hi! Is #${i.id} ${i.title} still on hold? I would take it if it becomes available.`), ask = next.sms ?? next.whatsapp ?? next.email
   const all = [i.id, ...(i.more ?? [])], offers = i.offers !== false && i.price > 1
   const send = (e: React.FormEvent) => { e.preventDefault(); const r = parseOffer(raw, i.price); if (!r.ok) { setErr(r.error); return } setErr(''); set({ id: i.id, ...(r.offer ? { offer: r.offer } : {}) }) }
   return <aside className="detail" aria-label={i.title}>
     <button className="x" onClick={close} aria-label="Back to the room">×</button>
-    <img src={photo(all[img]!)} alt={i.title} />
+    <button className="shot" onClick={() => setZoom(true)} aria-label={`Enlarge photo of ${i.title}`}><img src={photo(all[img]!)} alt={i.title} /><span>Tap to enlarge</span></button>
+    {zoom && <Zoom srcs={all.map(p => ({ small: photo(p), big: i.full ? large(p) : photo(p) }))} start={img} title={i.title} close={() => setZoom(false)} />}
     {all.length > 1 && <div className="thumbs">{all.map((p, n) => <button key={p} aria-label={`Photo ${n + 1}`} aria-pressed={n === img} onClick={() => setImg(n)}><img src={photo(p)} alt="" /></button>)}</div>}
     <div className="row"><h2>{i.title}</h2><b className="price">{money(i.price)}</b></div>
     <dl>{i.condition && <><dt>Condition</dt><dd>{i.condition}</dd></>}{i.size && <><dt>Size</dt><dd>{i.size}</dd></>}<dt>Where</dt><dd>{roomName}, item #{i.id}</dd></dl>
