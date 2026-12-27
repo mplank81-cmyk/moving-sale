@@ -80,4 +80,4 @@ fieldset .hint { margin-top: .4rem }
 .seller .stock li { display: grid; grid-template-columns: 48px minmax(0, 1fr) 150px; gap: .8rem; align-items: center; background: var(--paper); padding: .4rem .6rem; border-radius: 10px } .seller .stock { display: grid; gap: .4rem } .seller .stock img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px } .seller .login { max-width: 380px; display: grid; gap: .6rem }
 footer a { color: inherit; display: inline-flex; align-items: center; min-height: 44px } .seller a { color: var(--blue-d) }
 
-.next ol { margin: .4rem 0 .6rem; padding-left: 1.3rem } .next li { margin: .3rem 0 } .next small { display: block }
+.order .next ol { margin: .4rem 0 .6rem; padding-left: 1.4rem; list-style: decimal } .order .next li { display: list-item; margin: .3rem 0; padding: 0; border: 0 } .order .next b { white-space: nowrap } .order .next small { display: block }
