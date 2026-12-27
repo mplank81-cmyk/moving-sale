@@ -24,5 +24,6 @@
     }
   ],
   "step": 15,
-  "notice": 60
+  "notice": 60,
+  "sample": true
 }
