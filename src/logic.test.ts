@@ -65,12 +65,12 @@ describe('Anordnung', () => {
     const b = spotsOf({ id: 'b', name: 'B', type: 'balcony', x: 0, z: 0, w: 2.5, d: 2 })
     expect(arrange([it('1', { h: 1.75, ar: .4 }), it('2', { h: 1, ar: 1.6 })], b)).toHaveLength(1)
   })
-  test('Halterung: hängt groß an der freien Rückwand, anderes steht daneben, ohne Platz auf dem Boden', () => {
+  test('Halterung: hängt groß an der freien Rückwand, Niedriges steht darunter, ohne Platz auf dem Boden', () => {
     const g = spotsOf({ id: 'g', name: 'G', type: 'garage', x: 0, z: 0, w: 5.6, d: 3.9 }), trailer = it('t', { h: .95, ar: 1.6 })
     for (const ar of [1.07, 1.7]) {
       const p = arrange([trailer, it('b', { place: 'wall', mount: true, h: 1.02, ar })], g)[0]!, b = p.find(x => x.item.id === 'b')!.spot, t = p.find(x => x.item.id === 't')!.spot
       expect(b).toMatchObject({ kind: 'wall', n: 0 }); expect(b.maxW).toBeGreaterThan(1.02 * ar); expect(b.maxW / b.maxH).toBeCloseTo(ar); expect(b.x + b.maxW / 2).toBeLessThan(5.6); expect(b.y - b.maxH / 2).toBeGreaterThan(.4)
-      expect(t.kind).toBe('floor')
+      expect(t).toMatchObject({ kind: 'floor', n: 0 }); expect(Math.abs(t.x - b.x)).toBeLessThanOrEqual(Math.abs(t.maxW - b.maxW) / 2 + 1e-6); expect(b.y - b.maxH / 2).toBeGreaterThan(t.maxH); expect(b.y + b.maxH / 2).toBeLessThan(2.5)
     }
     expect(arrange([it('b', { place: 'wall', mount: true })], { ...room, spots: [], runs: [] })[0]![0]!.spot.kind).toBe('floor')
   })

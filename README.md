@@ -21,7 +21,7 @@ node tools/share-image.mjs          # Vorschaubild für geteilte Links (nach dem
 | `public/data/items.json` | Artikel: Preis, Raum, Platz, Status (`available`, `pending`, `sold`) |
 | | `place: "closet"` kommt in Schrank oder Regal und ins Rondell. `kind: "clothes"` hängt an der Stange, `kind: "book"` klappt auf |
 | | `type` (nur Kleidung): `top`, `pants`, `dress`, `skirt`, `jacket`, `shoes`, `accessory`. Ab 8 Teilen erscheint der Filter |
-| | `mount: true` mit `place: "wall"`: hängt groß an einer Halterung an der besten freien Wand und ist der Blickfang im Raum, zum Beispiel ein Fahrrad. Mit einem Foto genau von der Seite geht es ohne weitere Angaben. Passt es an keine Wand, steht es auf dem Boden |
+| | `mount: true` mit `place: "wall"`: hängt groß an einer Halterung an der besten freien Wand und ist der Blickfang im Raum, zum Beispiel ein Fahrrad. Das größte Stück bis 1 m Höhe, das im selben Raum auf dem Boden steht, kommt direkt darunter. Mit einem Foto genau von der Seite geht es ohne weitere Angaben. Passt es an keine Wand, steht es auf dem Boden |
 | | `dims: {"w": 30, "d": 20, "h": 40}`: Maße in Zoll, nur nachgemessene. Zentimeter rechnet die Seite |
 | `deals` in `public/data/sale.json` | Paket: `{"id": "books", "title": "All 14 books", "price": 25, "items": ["30", "31"]}`. Mengenpreis: `{"id": "clothes5", "title": "Any 5 clothes", "price": 20, "count": 5, "kind": "clothes"}`, mit `upTo` nur Teile bis zu diesem Einzelpreis |
 | `public/data/sale.json` | Titel, letzter Tag, Kontakt, Zahlarten, Abholzeiten, `backend` (`{"url", "key"}` oder `{"demo": true}`) |

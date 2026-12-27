@@ -2,6 +2,8 @@ import type { Item, Place } from './types'
 
 /** Artikel an einer Halterung: Höhe der Mitte, größte Vergrößerung, Rand der Holzwand. */
 export const MOUNT_Y = 1.32, MOUNT_GROW = 1.25, MOUNT_EDGE = .1
+/** So niedrig muss sein, was unter der Halterung steht. */
+const UNDER = 1
 
 export interface Spot { x: number; y: number; z: number; maxW: number; maxH: number; kind: Place; /** Hängt von dieser Höhe herunter. */ top?: number; /** Steht an einer Wand und schaut in diese Richtung (Drehung um die Hochachse). */ n?: number }
 /** Freies Stück Wand: Anfang, Länge, Blickrichtung in den Raum. Vor Fenstern nur Niedriges. */
@@ -93,14 +95,18 @@ const NORMAL = { back: 0, left: Math.PI / 2, right: -Math.PI / 2 }
 
 /** Stellt Bodenartikel zuerst an freie Wände, Großes zuerst. Entfernt sie aus der Liste und meldet, wie weit sie seitlich in den Raum ragen. */
 function line(floor: Item[], room: RoomSpots, out: Placed[]): number[] {
-  const runs = (room.runs ?? []).map(r => ({ ...r, left: r.len, items: [] as { item: Item; w: number; h: number }[] })), deep: number[] = []
+  const runs = (room.runs ?? []).map(r => ({ ...r, left: r.len, items: [] as { item: Item; w: number; h: number; /** Steht darunter. */ under?: { item: Item; w: number; h: number } }[] })), deep: number[] = []
   const wide = (r: { side: string; left: number }) => r.left * (r.side === 'back' ? 2 : 1)
   // Was an einer Halterung hängt, bekommt zuerst die beste Wand. Passt es nirgends, steht es wie alles andere auf dem Boden.
   for (const item of floor.filter(i => i.mount)) {
     const s = displaySize(item), r = runs.filter(r => r.maxH > 2 && r.left >= s.w + MOUNT_EDGE * 2).sort((a, b) => wide(b) - wide(a))[0]
     if (!r) continue
     const k = Math.min(MOUNT_GROW, (r.left - MOUNT_EDGE * 2) / s.w, 1.5 / s.h)
-    r.items.push({ item, w: s.w * k, h: s.h * k }); r.left -= s.w * k + GAP; floor.splice(floor.indexOf(item), 1)
+    floor.splice(floor.indexOf(item), 1); r.left -= s.w * k + GAP
+    // Das größte niedrige Stück steht direkt darunter. So sieht man beides auf einen Blick.
+    const under = floor.filter(i => !i.mount).map(i => ({ item: i, ...displaySize(i) })).filter(u => u.h <= UNDER && u.w - s.w * k <= r.left).sort((a, b) => b.w * b.h - a.w * a.h)[0]
+    if (under) { floor.splice(floor.indexOf(under.item), 1); r.left -= Math.max(0, under.w - s.w * k) }
+    r.items.push({ item, w: s.w * k, h: s.h * k, under })
   }
   for (const item of [...floor].sort((a, b) => displaySize(b).w * displaySize(b).h - displaySize(a).w * displaySize(a).h)) {
     const s = displaySize(item), fit = runs.filter(r => s.h <= r.maxH && r.left >= s.w + .04)
@@ -109,15 +115,16 @@ function line(floor: Item[], room: RoomSpots, out: Placed[]): number[] {
     if (!r) continue
     r.items.push({ item, ...s }); r.left -= s.w + GAP; floor.splice(floor.indexOf(item), 1)
   }
-  // Hängt hinten ein Blickfang, rückt an den Seiten alles nach hinten zu ihm, statt vorn im Weg zu stehen.
-  const star = runs.some(r => r.side === 'back' && r.items.some(i => i.item.mount))
   for (const r of runs) {
-    const even = (r.len - r.items.reduce((s, i) => s + i.w, 0)) / (r.items.length + 1), gap = star && r.side !== 'back' ? Math.min(GAP, even) : even; let a = r.from + gap
-    for (const { item, w, h } of r.items) {
-      const off = item.mount ? .2 : w / 2 * Math.sin(TURN) + .1, m = a + w / 2; a += w + gap
-      const [x, z] = r.side === 'back' ? [m, off] : r.side === 'left' ? [off, m] : [room.w - off, m]
-      if (r.side !== 'back' && !item.mount) deep.push(off * 2 + .2)
-      out.push({ item, spot: { x, z, maxW: w, maxH: h, n: NORMAL[r.side], ...(item.mount ? { y: MOUNT_Y, kind: 'wall' } : { y: 0, kind: 'floor' }) } })
+    const slot = (i: { w: number; under?: { w: number } }) => Math.max(i.w, i.under?.w ?? 0), gap = (r.len - r.items.reduce((s, i) => s + slot(i), 0)) / (r.items.length + 1); let a = r.from + gap
+    for (const i of r.items) {
+      const at = a, whole = slot(i); a += whole + gap
+      for (const { item, w, h } of i.under ? [i, i.under] : [i]) {
+        // Darunter linksbündig: Rechts unten liegen am Handy die Knöpfe zum Vor- und Zurückgehen.
+        const m = at + (item === i.under?.item ? w : whole) / 2, off = item.mount ? .2 : w / 2 * Math.sin(TURN) + .1, [x, z] = r.side === 'back' ? [m, off] : r.side === 'left' ? [off, m] : [room.w - off, m]
+        if (r.side !== 'back' && !item.mount) deep.push(off * 2 + .2)
+        out.push({ item, spot: { x, z, maxW: w, maxH: h, n: NORMAL[r.side], ...(item.mount ? { y: i.under ? Math.max(MOUNT_Y, i.under.h + .05 + h / 2) : MOUNT_Y, kind: 'wall' } : { y: 0, kind: 'floor' }) } })
+      }
     }
   }
   return deep

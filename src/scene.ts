@@ -275,11 +275,13 @@ export class Scene {
   private fov() { return Math.min(FOV, 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(43)) / this.cam.aspect))) }
   /** Platz im Raum, von dem aus man am meisten sieht, bevorzugt am vorderen Ende. */
   private entrance(r: RoomDef): Pose {
-    const own = [...this.nodes.values()].filter(n => n.room === r.id && n.placed.spot.kind !== 'closet').map(n => ({ c: this.center(n), star: n.placed.spot.kind === 'wall' && n.placed.item.mount ? n.placed.spot.n ?? 0 : null, low: n.placed.spot.kind === 'floor' ? 0 : n.group.position.y }))
+    const own = [...this.nodes.values()].filter(n => n.room === r.id && n.placed.spot.kind !== 'closet').map(n => ({ c: this.center(n), s: n.placed.spot, star: n.placed.spot.kind === 'wall' && n.placed.item.mount ? n.placed.spot.n ?? 0 : null, low: n.placed.spot.kind === 'floor' ? 0 : n.group.position.y }))
     const mid = new THREE.Vector3(r.x + r.w / 2, .9, r.z + .3), cam = new THREE.PerspectiveCamera(this.fov(), this.cam.aspect, .05, 60)
     if (own.length) mid.lerp(own.reduce((s, n) => s.add(n.c), new THREE.Vector3()).divideScalar(own.length), .7)
     // Hängt etwas an einer Halterung, ist es der Blickfang: möglichst gerade und nah davor.
-    const star = own.find(n => n.star !== null); if (star) mid.lerp(star.c, .6)
+    const star = own.find(n => n.star !== null); if (star) mid.lerp(star.c, .8)
+    // Er und was darunter steht, sollen ganz ins Bild. Maße aus der Anordnung, die Fotos laden vielleicht noch.
+    const show = !star ? [] : own.filter(n => Math.hypot(n.s.x - star.s.x, n.s.z - star.s.z) < 1).flatMap(({ s }) => [-1, 1].flatMap(o => [0, 1].map(y => new THREE.Vector3(r.x + s.x + Math.cos(star.star!) * o * s.maxW / 2, s.y + (s.kind === 'wall' ? y - .5 : y) * s.maxH, r.z + s.z - Math.sin(star.star!) * o * s.maxW / 2))))
     let best: { s: number; pose: Pose } | null = null
     for (const u of [.5, 0, 1, .25, .75]) for (const back of [.35, .7, r.d * .3, r.d * .5]) {
       const x = r.x + .4 + u * (r.w - .8), z = r.z + r.d - back; if (!this.standable(x, z)) continue
@@ -289,7 +291,7 @@ export class Scene {
         const seen = (v: THREE.Vector3) => { const q = v.clone().project(cam); return q.z < 1 && Math.abs(q.x) < .92 && Math.abs(q.y) < .94 }
         let s = (u === 0 || u === 1 ? .3 : 0) - back * .15 + Math.min(2.7, far) * .25 + pitch
         for (const n of own) { const d = Math.hypot(n.c.x - x, n.c.z - z); s += (d < .8 ? -2 : 0) + (seen(n.c) ? 1 : 0) + (seen(n.c.clone().setY(n.low)) ? .5 : 0) }
-        if (star) { const d = Math.hypot(star.c.x - x, star.c.z - z), front = (Math.sin(star.star!) * (x - star.c.x) + Math.cos(star.star!) * (z - star.c.z)) / d; s += front * 3 - Math.abs(d - 2.5) * 1.2 + ([-.75, .75].every(y => [-.8, .8].every(o => seen(star.c.clone().add(new THREE.Vector3(Math.cos(star.star!) * o, y, -Math.sin(star.star!) * o))))) ? 3 : 0) - own.filter(n => Math.hypot(n.c.x - x, n.c.z - z) < 1.4).length * 2 }
+        if (star) { const d = Math.hypot(star.c.x - x, star.c.z - z), front = (Math.sin(star.star!) * (x - star.c.x) + Math.cos(star.star!) * (z - star.c.z)) / d; s += front * 3 - Math.abs(d - 2.5) * 1.2 + show.filter(seen).length / show.length * 8 - own.filter(n => Math.hypot(n.c.x - x, n.c.z - z) < 1.4).length * 2 }
         if (!best || s > best.s) best = { s, pose }
       }
     }
@@ -370,7 +372,7 @@ export class Scene {
     this.nodes.set(key, n)
     void loadImage(d.url).then(img => {
       if (n.dead || this.gone) return
-      const st = makeSticker(img, p.item.mode, 420), want = displaySize({ h: p.item.h, ar: st.aspect }, p.spot.maxW, p.spot.maxH), floor = p.spot.kind === 'floor'
+      const st = makeSticker(img, p.item.mode, 420), want = displaySize({ h: p.item.mount && p.spot.kind === 'wall' ? p.spot.maxH : p.item.h, ar: st.aspect }, p.spot.maxW, p.spot.maxH), floor = p.spot.kind === 'floor'
       const m = new THREE.Mesh(new THREE.PlaneGeometry(want.w, want.h), new THREE.MeshBasicMaterial({ map: tex(st.canvas), alphaTest: .5, toneMapped: false, side: THREE.DoubleSide }))
       m.position.y = p.spot.kind === 'wall' ? 0 : want.h * (.5 - st.pad)
       n.mesh = m; n.sticker = st; n.size.set(want.w, want.h); face.add(m)
@@ -467,7 +469,7 @@ export class Scene {
     for (const n of this.nodes.values()) if (n.placed.spot.kind !== 'wall') {
       const side = n.placed.spot.n, base = side ?? 0, lim = side !== undefined ? THREE.MathUtils.lerp(1.25, TURN, this.grow) : n.placed.spot.kind !== 'floor' ? .6 : this.inside ? Math.PI : 1.15
       // Von oben rücken Artikel an den Seitenwänden etwas vor und drehen sich weiter mit, sonst sähe man sie nur von der Kante.
-      if (side) n.group.position.x = n.home.x + Math.sin(side) * (1 - this.grow) * (n.size.x / 2 * (Math.sin(1.25) - Math.sin(TURN)) + .2)
+      if (side) n.group.position.x = n.home.x + Math.sin(side) * (1 - this.grow) * n.size.x / 2 * (Math.sin(1.25) - Math.sin(TURN))
       const a = Math.atan2(cam.x - n.group.position.x, cam.z - n.group.position.z) - base
       n.face.rotation.y = base + THREE.MathUtils.clamp(Math.atan2(Math.sin(a), Math.cos(a)), -lim, lim); n.face.updateWorldMatrix(true, false); this.ground(n)
     }

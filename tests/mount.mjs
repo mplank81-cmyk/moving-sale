@@ -19,6 +19,8 @@ async function look(name, o, change = {}, photo) {
   const shot = async x => p.screenshot({ path: `tests/output/mount-${name}-${x}.png` })
   await ready(); let s = await state(); await shot('raum')
   is(`${name}: hängt und ist beim Betreten ganz im Bild`, s.kind === 'wall' && s.inView && s.share > .15, JSON.stringify(s))
+  const low = await p.evaluate(id => { const s = window.__scene, n = [...s.nodes.values()].find(x => x.room === s.room.id && x.id !== id && x.placed.spot.kind === 'floor'), c = s.r.domElement.getBoundingClientRect(), z = document.querySelector('.zoom').getBoundingClientRect(), e = n.face, at = [-1, 1].flatMap(x => [0, 1].map(y => { const q = s.project(e.localToWorld(n.group.position.clone().set(x * n.size.x / 2, y * n.size.y, 0))); return { x: c.left + q.x, y: c.top + q.y } })); return { inView: at.every(q => q.x >= c.left && q.x <= c.right && q.y >= c.top && q.y <= c.bottom), free: !(Math.max(...at.map(q => q.x)) > z.left && Math.max(...at.map(q => q.y)) > z.top), roll: Math.abs(at[2].y - at[0].y) / Math.abs(at[2].x - at[0].x) } }, bike.id)
+  is(`${name}: was darunter steht, ist ganz zu sehen, gerade und nicht vom Knopf verdeckt`, low.inView && low.free && low.roll < .2, JSON.stringify(low))
   if (change.status === 'sold') is(`${name}: verkauft`, s.tag === 'sold', s.tag)
   await tap(); is(`${name}: Klick im Raum öffnet die Artikelkarte`, p.url().endsWith(`#item-${bike.id}`) && await p.locator('.detail').isVisible(), p.url())
   s = await state(); is(`${name}: groß und ganz im Bild`, s.inView && s.share > .5, JSON.stringify(s))
