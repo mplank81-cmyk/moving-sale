@@ -17,6 +17,8 @@ export interface RoomDef {
   partOf?: string
   /** Eigene Einbauten statt der Vorlage des Raumtyps. */
   fixtures?: Fixture[]
+  /** Kinderzimmer: runder Teppich, Wimpelkette, Bilder, Spielzeug. */
+  theme?: 'kids'
   /** Abstand von der Rückwand, ab dem Bodenartikel stehen. */
   floorFrom?: number
   doors?: { side: Side; at: number; w?: number }[]

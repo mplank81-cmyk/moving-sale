@@ -9,7 +9,7 @@ export interface Spot { x: number; y: number; z: number; maxW: number; maxH: num
 /** Freies Stück Wand: Anfang, Länge, Blickrichtung in den Raum. Vor Fenstern nur Niedriges. */
 export interface Run { side: 'back' | 'left' | 'right'; from: number; len: number; maxH: number }
 export interface Placed { item: Item; spot: Spot }
-export interface RoomSpots { w: number; d: number; spots: Spot[]; /** Ab hier ist der Boden frei von Einbauten. */ floorFrom: number; runs?: Run[] }
+export interface RoomSpots { w: number; d: number; spots: Spot[]; /** Ab hier ist der Boden frei von Einbauten. */ floorFrom: number; /** Vorn steht ein Sofa: hier endet der freie Boden. */ floorTo?: number; /** Rechts steht ein Bett. */ floorRight?: number; runs?: Run[] }
 
 const GAP = .22, SIDE = .3, MAX_ROWS = 4
 
@@ -54,12 +54,12 @@ function fillAt(items: Item[], room: RoomSpots, k: number): [Placed[], Item[]] {
     else left.push(item)
   }
   for (const item of items) if (item.place === 'closet' && item.status !== 'sold') {
-    const hang = item.kind === 'clothes', spot = take('closet', hang) ?? (hang ? take('closet', false) : undefined) ?? take('surface')
+    const hang = item.kind === 'clothes', spot = take('closet', hang) ?? (hang ? undefined : take('surface'))
     if (spot) out.push({ item, spot: spot.top === undefined ? spot : { ...spot, y: spot.top - displaySize(item, spot.maxW, spot.maxH).h } })
   }
-  const lined = line(floor, room, out), margin = Math.max(SIDE, ...lined), cap = room.w - 2 * margin
+  const lined = line(floor, room, out), margin = Math.max(SIDE, lined.left), cap = Math.max(.9, (room.floorRight ?? room.w - Math.max(SIDE, lined.right)) - margin)
   const size = new Map(floor.map(i => { const s = displaySize(i, cap); return [i, { w: s.w * k, h: s.h * k }] }))
-  const depth = Math.max(0, room.d - .35 - room.floorFrom)
+  const depth = Math.max(0, Math.min(room.d - .35, room.floorTo ?? 9) - room.floorFrom)
   const maxRows = Math.max(1, Math.min(MAX_ROWS, Math.floor(depth / .8) + 1)), side = Math.max(1, Math.min(4, Math.floor(cap / 1.05)))
   // Erst nebeneinander, dann eine weitere Reihe.
   const rows = Math.min(maxRows, Math.max(1, Math.ceil(floor.length / side)))
@@ -93,9 +93,11 @@ function fillAt(items: Item[], room: RoomSpots, k: number): [Placed[], Item[]] {
 export const TURN = .55
 const NORMAL = { back: 0, left: Math.PI / 2, right: -Math.PI / 2 }
 
+/** Sitzmöbel dürfen frei auf dem Teppich stehen, alles andere bekommt zuerst einen Platz an der Wand. */
+const seat = (i: Item) => /\b(arm)?chair|sofa|couch|recliner|ottoman|stool/i.test([i.title, ...(i.tags ?? [])].join(' '))
 /** Stellt Bodenartikel zuerst an freie Wände, Großes zuerst. Entfernt sie aus der Liste und meldet, wie weit sie seitlich in den Raum ragen. */
-function line(floor: Item[], room: RoomSpots, out: Placed[]): number[] {
-  const runs = (room.runs ?? []).map(r => ({ ...r, left: r.len, items: [] as { item: Item; w: number; h: number; /** Steht darunter. */ under?: { item: Item; w: number; h: number } }[] })), deep: number[] = []
+function line(floor: Item[], room: RoomSpots, out: Placed[]): { left: number; right: number } {
+  const runs = (room.runs ?? []).map(r => ({ ...r, left: r.len, items: [] as { item: Item; w: number; h: number; /** Steht darunter. */ under?: { item: Item; w: number; h: number } }[] })), deep = { left: 0, right: 0 }
   const wide = (r: { side: string; left: number }) => r.left * (r.side === 'back' ? 2 : 1)
   // Was an einer Halterung hängt, bekommt zuerst die beste Wand. Passt es nirgends, steht es wie alles andere auf dem Boden.
   for (const item of floor.filter(i => i.mount)) {
@@ -108,7 +110,7 @@ function line(floor: Item[], room: RoomSpots, out: Placed[]): number[] {
     if (under) { floor.splice(floor.indexOf(under.item), 1); r.left -= Math.max(0, under.w - s.w * k) }
     r.items.push({ item, w: s.w * k, h: s.h * k, under })
   }
-  for (const item of [...floor].sort((a, b) => displaySize(b).w * displaySize(b).h - displaySize(a).w * displaySize(a).h)) {
+  for (const item of [...floor].sort((a, b) => Number(seat(a)) - Number(seat(b)) || displaySize(b).w * displaySize(b).h - displaySize(a).w * displaySize(a).h)) {
     const s = displaySize(item), fit = runs.filter(r => s.h <= r.maxH && r.left >= s.w + .04)
     // Die Rückwand sieht man als Erstes, sonst dorthin, wo am meisten Platz ist.
     const r = fit.sort((a, b) => wide(b) - wide(a))[0]
@@ -122,7 +124,7 @@ function line(floor: Item[], room: RoomSpots, out: Placed[]): number[] {
       for (const { item, w, h } of i.under ? [i, i.under] : [i]) {
         // Darunter linksbündig: Rechts unten liegen am Handy die Knöpfe zum Vor- und Zurückgehen.
         const m = at + (item === i.under?.item ? w : whole) / 2, off = item.mount ? .2 : w / 2 * Math.sin(TURN) + .1, [x, z] = r.side === 'back' ? [m, off] : r.side === 'left' ? [off, m] : [room.w - off, m]
-        if (r.side !== 'back' && !item.mount) deep.push(off * 2 + .2)
+        if (r.side !== 'back' && !item.mount) deep[r.side] = Math.max(deep[r.side], off * 2 + .2)
         out.push({ item, spot: { x, z, maxW: w, maxH: h, n: NORMAL[r.side], ...(item.mount ? { y: i.under ? Math.max(MOUNT_Y, i.under.h + .05 + h / 2) : MOUNT_Y, kind: 'wall' } : { y: 0, kind: 'floor' }) } })
       }
     }

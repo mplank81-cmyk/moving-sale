@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { compose, dayParts, daysLeft, links, matches, parseOffer, pickupDays, slotText } from './message'
 import { arrange, displaySize, type RoomSpots } from './placement'
-import { WALL_T, spotsOf } from './fixtures'
+import { WALL_T, spotsOf, type Fixture } from './fixtures'
 import type { Item } from './types'
 
 const it = (id: string, o: Partial<Item> = {}): Item => ({ id, title: `Item ${id}`, room: 'r', place: 'floor', price: 20, status: 'available', h: .8, ar: 1, mode: 'cutout', ...o })
@@ -73,6 +73,12 @@ describe('Anordnung', () => {
       expect(t).toMatchObject({ kind: 'floor', n: 0 }); expect(Math.abs(t.x - b.x)).toBeLessThanOrEqual(Math.abs(t.maxW - b.maxW) / 2 + 1e-6); expect(b.y - b.maxH / 2).toBeGreaterThan(t.maxH); expect(b.y + b.maxH / 2).toBeLessThan(2.5)
     }
     expect(arrange([it('b', { place: 'wall', mount: true })], { ...room, spots: [], runs: [] })[0]![0]!.spot.kind).toBe('floor')
+  })
+  test('Mit Bett und Sofa: Bodenartikel stehen weder darauf noch dahinter', () => {
+    const at = (type: 'bedroom' | 'living', f: Fixture) => spotsOf({ id: 'q', name: 'Q', type, x: 0, z: 0, w: 4.4, d: 3.8, fixtures: [f] }), many = Array.from({ length: 6 }, (_, k) => it(String(k), { h: .7, ar: 1.1 }))
+    const bed = { kind: 'bed' as const, x: 2.3, z: 1.1, w: 1.95, d: 1.5, h: .5 }, sofa = { kind: 'sofa' as const, x: 1, z: 2.85, w: 2.1, d: .88, h: .8 }
+    for (const page of arrange(many, at('bedroom', bed))) for (const { spot: s } of page) expect(s.x + s.maxW / 2 > bed.x && s.z > bed.z && s.z < bed.z + bed.d).toBe(false)
+    for (const page of arrange(many, at('living', sofa))) for (const { spot: s } of page) expect(s.x + s.maxW / 2 > sofa.x && s.x - s.maxW / 2 < sofa.x + sofa.w && s.z > sofa.z - .1).toBe(false)
   })
   test('Wandbilder hängen vor der Wand, nicht darin', () => {
     for (const type of ['living', 'bedroom'] as const) for (const s of spotsOf({ id: 'b', name: 'B', type, x: 0, z: 0, w: 4, d: 4 }).spots.filter(x => x.kind === 'wall')) expect(s.z).toBeGreaterThan(WALL_T)

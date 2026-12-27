@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import type { RoomDef, Side } from './types'
-import { fixturesOf } from './fixtures'
+import { BASIN, RAIL, fixturesOf, spotsOf, type Fixture } from './fixtures'
+import type { Spot } from './placement'
 
 /** Reine Kulisse in ruhigen Farben: nicht anklickbar, nicht zu verkaufen. Zu verkaufen ist nur, was als Foto im Raum steht. */
 const C = { card: '#d9c4a3', tape: '#c7ae88', leaf: '#9db89a', leaf2: '#86a686', pot: '#e6ddd2', steel: '#a9b3ba', dark: '#7f8a92', wood: '#cdb592', white: '#ffffff', cloth: '#edf0f0', slate: '#93a3ae', clay: '#c9a08e' }
@@ -38,6 +39,69 @@ function plant(k: Kit, x: number, y: number, z: number, s = 1) {
 function carton(k: Kit, x: number, y: number, z: number, w = .42, h = .32, d = .36, ry = 0) {
   k.box(w, h, d, x, y, z, C.card, .006, ry); k.box(w + .003, .004, .06, x, y + h - .001, z, C.tape, 0, ry); k.box(.06, h * .3, d + .004, x, y + h * .7, z, C.tape, 0, ry)
 }
+/** Möbel, die nur zum Wohnlichmachen da sind. */
+export function cosy(f: Fixture): Kit {
+  const k = new Kit(), { x, z, w, d, h } = f, cx = x + w / 2, cz = z + d / 2
+  if (f.kind === 'bed') {
+    k.box(.06, .95, d + .06, x + w - .03, 0, cz, '#e2d3bd', .02); k.box(w - .06, .2, d, cx - .03, .08, cz, '#e2d3bd', .02); k.box(w - .1, .22, d - .06, cx - .03, .27, cz, '#f7f5f1', .06)
+    k.box(w * .68, .09, d + .03, x + w * .34 - .01, .43, cz, '#dfe4ea', .04); k.box(w * .2, .1, d + .04, x + w * .2, .435, cz, '#cfd8e0', .04); k.box(.1, .1, d + .035, x + w * .68, .435, cz, '#f7f5f1', .04)
+    for (const s of [-1, 1]) k.box(.36, .13, d * .4, x + w - .28, .47, cz + s * d * .24, '#fbfaf7', .06)
+    for (const a of [.1, w - .16]) for (const b of [.08, d - .08]) k.box(.05, .09, .05, x + a, 0, z + b, '#cdb592', 0)
+  } else if (f.kind === 'sofa') {
+    const c = '#d5dbdc', s = '#e1e5e5'; k.box(w, .28, d, cx, .12, cz, c, .05); k.box(w, h - .14, .2, cx, .14, z + d - .1, c, .07)
+    for (const q of [-1, 1]) { k.box(.17, .46, d, cx + q * (w / 2 - .085), .12, cz, c, .06); k.box((w - .36) / 2 - .01, .15, d - .24, cx + q * (w - .36) / 4, .38, cz - .1, s, .05); k.box((w - .36) / 2 - .01, .36, .16, cx + q * (w - .36) / 4, .48, z + d - .26, s, .07) }
+    k.box(.38, .36, .13, x + .42, .54, z + d - .42, '#d9c7bb', .06, .25); k.box(.36, .34, .13, x + w - .42, .54, z + d - .42, '#c6d0c6', .06, -.25)
+    for (const a of [.1, w - .1]) for (const b of [.08, d - .08]) k.box(.05, .13, .05, x + a, 0, z + b, '#cdb592', 0)
+  } else {
+    // Niedriges Spielzeugregal mit Körben, Klötzen, Ball und Teddy
+    const wood = '#ecdfca'; for (const a of [x + .012, cx, x + w - .012]) k.box(.024, h - .02, d, a, 0, cz, wood, .004)
+    for (const y of [.03, h / 2, h - .02]) k.box(w, .022, d, cx, y, cz, wood, .004); k.box(w, h, .012, cx, 0, z + .008, '#f5efe5', 0)
+    const u = w / 4; for (const [q, y, c] of [[-1, .055, '#d9e2dd'], [1, .055, '#ecdcd6'], [1, h / 2 + .025, '#dde1ea']] as const) { k.box(u * 1.6, .18, d - .07, cx + q * u, y, cz + .01, c, .025); k.box(.08, .02, .012, cx + q * u, y + .12, z + d - .02, '#ffffff', .004) }
+    for (let i = 0; i < 6; i++) k.box(.026, .17 + (i * 3 % 4) * .012, .15, cx - u * 1.6 + i * .031, h / 2 + .025, cz, KIDS[i % 5]!, .003)
+    for (const [a, b, c] of [[0, 0, 0], [.085, 0, 1], [.04, .075, 2]] as const) k.box(.072, .072, .072, x + .1 + a, h + .003 + b, cz + .02, KIDS[c]!, .008, .2 * c)
+    k.ball(.075, x + w - .12, h + .078, cz, '#e6d3cd')
+    const t = '#dccbb5', bx = cx + .06; k.ball(.07, bx, h + .07, cz, t, 1.1); k.ball(.052, bx, h + .175, cz, t); for (const q of [-1, 1]) { k.ball(.02, bx + q * .038, h + .215, cz, t); k.ball(.026, bx + q * .05, h + .03, cz + .05, t); k.ball(.022, bx + q * .068, h + .1, cz + .02, t) } k.ball(.02, bx, h + .168, cz + .042, '#efe4d5')
+  }
+  return k
+}
+const KIDS = ['#e8cfc8', '#d2dfd5', '#d5dbe8', '#efe3c4', '#e2d6e6']
+/** Kinderzimmer: Wimpelkette, Bilder und runder Teppich. */
+function kids(r: RoomDef, k: Kit, high: Kit) {
+  k.cyl(.98, .98, .008, r.w * .52, .006, r.d * .62, '#efe6da', 0, 0, 48); k.cyl(.8, .8, .008, r.w * .52, .009, r.d * .62, '#dfe6e2', 0, 0, 48); k.cyl(.5, .5, .008, r.w * .52, .012, r.d * .62, '#efe6da', 0, 0, 48)
+  const a = 1.1, b = r.w - .12, n = 13, at = (t: number) => 2.46 - Math.sin(t * Math.PI) * .13
+  for (let i = 0; i < n; i++) { const t = (i + .5) / n, x = a + (b - a) * t, y = at(t), s = Math.atan2(at(t + .04) - at(t - .04), (b - a) * .08); high.box((b - a) / n + .01, .008, .006, x, y, .08, '#d8d2c8', 0, 0, s); high.cyl(.066, .001, .13, x, y - .068, .085, KIDS[i % 5]!, 0, 0, 3) }
+  // Zwei Bilder über dem Spielzeugregal: Mond und Haus
+  const f = r.fixtures?.find(f => f.kind === 'toys'); if (!f) return
+  for (const [i, x] of [f.x + .2, f.x + .6].entries()) { high.box(.3, .38, .02, x, 1.24, .075, '#eadcc6', .004); high.box(.26, .34, .006, x, 1.26, .087, i ? '#eef1ec' : '#e9ecf3', 0)
+    if (i) { high.box(.12, .1, .004, x, 1.34, .092, KIDS[0]!, 0); high.cyl(.001, .1, .09, x, 1.485, .092, KIDS[3]!, 0, 0, 4); high.box(.03, .055, .004, x, 1.34, .095, '#ffffff', 0) } else { high.cyl(.07, .07, .004, x, 1.44, .092, KIDS[3]!, Math.PI / 2, 0, 24); high.cyl(.06, .06, .004, x + .035, 1.46, .095, '#e9ecf3', Math.PI / 2, 0, 24) } }
+}
+
+/** Füllt Plätze, an denen gerade nichts zum Verkauf steht: helle Bücher, Kisten, Vasen, im Schrank leere Bügel. So wirkt ein Raum auch mit wenigen Artikeln bewohnt. */
+export function fillers(r: RoomDef, taken: Spot[]): Kit {
+  const k = new Kit(), same = (a: Spot, b: Spot) => Math.abs(a.x - b.x) < .02 && Math.abs(a.z - b.z) < .02 && (a.top !== undefined && b.top !== undefined || Math.abs(a.y - b.y) < .02)
+  const fx = fixturesOf(r), home = (s: Spot) => fx.find(f => s.x > f.x && s.x < f.x + f.w && s.z > f.z && s.z < f.z + f.d + .1), bags = r.type === 'garage' || r.type === 'hall'
+  const free = spotsOf(r).spots.filter(s => s.kind !== 'wall' && !taken.some(t => same(t, s)))
+  free.forEach((s, n) => {
+    const f = home(s); if (!f) return
+    const { x, y, z } = s, i = Math.round(x * 7 + y * 11), tone = ['#e3ddd2', '#d5dcdd', '#e4d6cc', '#d3dbd1'][i % 4]!
+    if (s.top !== undefined) { if (n % 3 !== 1) return; const t = f.kind === 'closet' ? f.y + RAIL(f.h) : s.top; k.cyl(.004, .004, .07, x, t - .02, z, '#a9b3ba', 0, 0, 6); for (const q of [-1, 1]) k.box(.21, .014, .014, x + q * .095, t - .105, z, '#ede2cd', .003, 0, -q * .35); k.box(.36, .012, .012, x, t - .145, z, '#ede2cd', .003); return }
+    if (f.kind === 'table' || f.kind === 'vanity') return
+    if (f.kind === 'sink') { k.cyl(.035, .035, .15, x - .1, y + .075, z, '#e9e5dc'); k.cyl(.012, .012, .05, x - .1, y + .17, z, C.steel, 0, 0, 8); plant(k, x + .06, y, z, .38); return }
+    if (f.kind === 'shelf' || f.kind === 'closet') {
+      if (r.type === 'kitchen') { for (let n = 0; n < 3; n++) k.cyl(.075, .05, .05, x, y + .025 + n * .022, z, n % 2 ? '#e9e5dc' : '#f7f5f0'); return }
+      if (bags || r.type === 'bath' || i % 4 === 0) { k.box(.36, .2, .24, x, y, z - .02, tone, .02); k.box(.37, .03, .25, x, y + .19, z - .02, '#f1eee8', .01); return }
+      if (i % 4 === 1) for (let n = 0; n < 7; n++) k.box(.03 + n % 2 * .01, .19 + (n * 3 % 4) * .015, .15, x - .13 + n * .042, y, z - .03, ['#cfd6da', '#e6ddd2', '#d9c8bc', '#ccd6cb', '#e2dccb'][(n + i) % 5]!, .003)
+      else if (i % 4 === 2) { for (let n = 0; n < 3; n++) k.box(.24 - n * .02, .035, .17, x - .05, y + n * .036, z - .02, ['#d9c8bc', '#cfd6da', '#e6ddd2'][n]!, .004, n * .12); k.ball(.045, x + .13, y + .045, z, tone) }
+      else { k.cyl(.035, .055, .15, x - .06, y + .075, z - .02, tone); for (let n = 0; n < 5; n++) k.leaf(.16, .018, x - .06, y + .14, z - .02, n * 1.3, .25 + n % 2 * .2, n % 2 ? C.leaf : C.leaf2); k.box(.13, .17, .02, x + .1, y, z - .05, '#f3efe7', .004) }
+      return
+    }
+    // Große Flächen bleiben überwiegend frei, je Möbel höchstens ein Stück am rechten Ende.
+    if (x < f.x + f.w * .7) return
+    if (f.kind === 'island' || f.kind === 'counter') { if (f.kind === 'counter') { for (const [a, h] of [[-.1, .2], [.03, .16], [.14, .12]] as const) { k.cyl(.05, .05, h, x + a, y + h / 2, z - .12, '#f0ece3'); k.cyl(.052, .052, .02, x + a, y + h + .01, z - .12, '#d9c4a3') } } else { k.cyl(.16, .09, .08, x, y + .04, z, '#e6ddd2'); for (const [a, b, c] of [[-.05, .02, '#dfe0bb'], [.05, .03, '#e8cdb5'], [0, -.05, '#dbe0c4']] as const) k.ball(.045, x + a, y + .1, z + b, c) } }
+    else if (f.kind === 'dresser' || f.kind === 'console') { k.cyl(.05, .07, .2, x, y + .1, z - .03, tone); for (let n = 0; n < 6; n++) k.leaf(.24, .024, x, y + .18, z - .03, n * 1.05, .2 + n % 3 * .13, n % 2 ? C.leaf : C.leaf2) }
+  })
+  return k
+}
 /** Setzt Teile auf eine Wand: a läuft an der Wand entlang, off ist der Abstand in den Raum. */
 function onWall(r: RoomDef, s: Side) { return (a: number, off: number): [number, number] => s === 'back' ? [a, off] : s === 'front' ? [a, r.d - off] : s === 'left' ? [off, a] : [r.w - off, a] }
 
@@ -57,7 +121,7 @@ export function decorate(r: RoomDef): Decor {
     high.cyl(.004, .004, .5, r.w * .5, 2.35, r.d * .55, C.dark, 0, 0, 6); high.cyl(.1, .24, .2, r.w * .5, 2.02, r.d * .55, '#f3eee4')
   }
   if (r.type === 'bedroom') {
-    if (shelf) { carton(k, shelf.x + .3, shelf.h, shelf.z + .18, .44, .26, .3); carton(k, shelf.x + .78, shelf.h, shelf.z + .18, .36, .2, .28) }
+    if (r.theme) { /* Ecke gehört dem Spielzeugregal */ } else if (shelf) { carton(k, shelf.x + .3, shelf.h, shelf.z + .18, .44, .26, .3); carton(k, shelf.x + .78, shelf.h, shelf.z + .18, .36, .2, .28) }
     else plant(k, r.w - .3, 0, .32, 1.05)
     high.cyl(.004, .004, .35, r.w * .5, 2.43, r.d * .5, C.dark, 0, 0, 6); high.cyl(.2, .2, .16, r.w * .5, 2.18, r.d * .5, '#f3eee4')
   }
@@ -77,8 +141,8 @@ export function decorate(r: RoomDef): Decor {
   if (r.type === 'bath') {
     const s = first('sink'), t = first('tub')
     if (s) {
-      const x = s.x + s.w / 2, z = s.z + s.d / 2; k.cyl(.2, .15, .1, x + .03, s.h + .05, z, C.white); k.cyl(.17, .17, .012, x + .03, s.h + .097, z, '#d5e2e6'); k.cyl(.012, .012, .2, s.x + .08, s.h + .1, z, C.steel, 0, 0, 10); k.cyl(.01, .01, .13, s.x + .14, s.h + .2, z, C.steel, 0, Math.PI / 2, 10)
-      high.box(.02, .8, s.d * .8, .075, 1.12, z, C.steel, .005); high.box(.01, .76, s.d * .8 - .04, .09, 1.14, z, '#e3eff3', 0)
+      const x = s.x + s.w / 2, z = s.z + s.d * BASIN; k.cyl(.2, .15, .1, x + .03, s.h + .05, z, C.white); k.cyl(.17, .17, .012, x + .03, s.h + .097, z, '#d5e2e6'); k.cyl(.012, .012, .2, s.x + .08, s.h + .1, z, C.steel, 0, 0, 10); k.cyl(.01, .01, .13, s.x + .14, s.h + .2, z, C.steel, 0, Math.PI / 2, 10)
+      const m = s.z + s.d / 2; high.box(.02, .8, s.d * .8, .075, 1.12, m, C.steel, .005); high.box(.01, .76, s.d * .8 - .04, .09, 1.14, m, '#e3eff3', 0)
       // Toilette zwischen Waschtisch und Wanne
       if (t) { const z = t.z > s.z ? (s.z + s.d + t.z) / 2 : (t.z + t.d + s.z) / 2; k.box(.2, .4, .4, .17, .4, z, C.white, .03); k.box(.42, .3, .26, .4, 0, z, '#f4f6f6', .05); k.cyl(.2, .15, .16, .5, .32, z, C.white); k.cyl(.205, .205, .025, .5, .415, z, '#f4f6f6') }
     }
@@ -93,8 +157,13 @@ export function decorate(r: RoomDef): Decor {
   if (r.type === 'balcony') {
     // Blumenkasten am Geländer
     for (const z of [r.d * .42, r.d * .72]) { k.box(.17, .17, .6, r.w - .16, .82, z, C.pot, .02); for (let i = 0; i < 26; i++) { const a = i * 2.4, zz = z - .26 + i * .021, x = r.w - .16 + (i % 3 - 1) * .035, l = .13 + (i * 5 % 4) * .025; k.leaf(l, .013, x, .98, zz, a, .3 + (i % 3) * .15, i % 2 ? C.leaf : C.leaf2); if (i % 4 === 1) k.ball(.017, x + Math.sin(a) * .04, .98 + l * .95, zz + Math.cos(a) * .04, i % 8 === 1 ? '#ecd6d0' : '#f4efe2') } }
-    plant(k, .26, 0, .3, 1)
+    plant(k, .24, 0, Math.min(1.05, r.d * .45), .85)
   }
+  if (r.theme === 'kids') kids(r, k, high)
+  // Badematte vor der Wanne, dezente Lichterkette auf dem Balkon, Hocker an der Kücheninsel
+  if (r.type === 'bath') { const t = first('tub'); if (t) { const z = t.z > 1 ? t.z - .3 : t.z + t.d + .3; k.box(.8, .018, .46, t.x + t.w * .45, .004, z, '#eef0ed', .008); k.box(.7, .02, .36, t.x + t.w * .45, .006, z, '#dfe6e3', .008) } }
+  if (r.type === 'balcony') for (let i = 0; i <= 9; i++) { const t = i / 9, y = 2.32 - Math.sin(t * Math.PI) * .2; high.ball(.026, .1 + (r.w - .2) * t, y, .12, '#fbf0cf'); if (i < 9) { const u = (i + 1) / 9, y2 = 2.32 - Math.sin(u * Math.PI) * .2; high.box((r.w - .2) / 9 + .01, .006, .006, .1 + (r.w - .2) * (t + u) / 2, (y + y2) / 2 + .02, .11, C.dark, 0, 0, Math.atan2(y2 - y, (r.w - .2) / 9)) } }
+  if (r.type === 'kitchen') { const isle = first('island'); if (isle) for (const t of [.27, .73]) { const x = isle.x + isle.w * t, z = isle.z + isle.d + .2; k.cyl(.16, .15, .05, x, .64, z, '#e0cfb2'); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) k.box(.025, .62, .025, x + a * .1, 0, z + b * .1, '#cdb592', .004) } }
   if (r.type === 'garage') garage(r, k, high)
   return { always, high, lamps }
 }

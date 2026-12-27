@@ -27,6 +27,7 @@ node tools/share-image.mjs          # Vorschaubild für geteilte Links (nach dem
 | `public/data/sale.json` | Titel, letzter Tag, Kontakt, Zahlarten, Abholzeiten, `backend` (`{"url", "key"}` oder `{"demo": true}`) |
 | `supabase/setup.sql` | Tabellen, Schutzregeln und Funktionen, einmal im SQL Editor ausführen |
 | `public/data/plan.json` | Grundriss, Räume in Metern |
+| | Einrichtung ohne Verkauf: `bed`, `sofa`, `toys` unter `fixtures`, `"theme": "kids"` für ein Kinderzimmer. Freie Regalplätze füllen sich von selbst mit heller Deko (`fillers` in `src/decor.ts`) und räumen sie, sobald dort ein Artikel steht. Den Startblick wählt `entrance` in `src/scene.ts` |
 | `tools/photo.py` | Handyfoto (auch HEIC) freistellen, ohne Metadaten speichern |
 | `private-words.txt` | Nicht im Repository: Wörter, die nie veröffentlicht werden dürfen |
 

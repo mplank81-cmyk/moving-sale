@@ -3,8 +3,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import type { Item, Plan, RoomDef, Side } from './types'
 import { MOUNT_EDGE, TURN, displaySize, type Placed } from './placement'
-import { RAIL, WALL_H, WALL_T, fixturesOf } from './fixtures'
-import { Kit, decorate } from './decor'
+import { RAIL, WALL_H, WALL_T, fixturesOf, isCosy } from './fixtures'
+import { Kit, cosy, decorate, fillers } from './decor'
 import { SHADE_LOW, SHADE_SIDE, SHADE_TOP, badgeCanvas, castCanvas, grips, loadImage, makeSticker, noteCanvas, shadeCanvas, type Sticker } from './sticker'
 
 export interface SceneItem { item: Item; url: string; note: string | null }
@@ -12,7 +12,7 @@ export interface Callbacks { onItem(id: string): void; onRoom(id: string): void;
 interface Node3 { id: string; room: string; placed: Placed; group: THREE.Group; face: THREE.Group; mesh?: THREE.Mesh; sticker?: Sticker; sharp?: boolean; /** Standplatz im Raum. */ home: THREE.Vector3; shade?: THREE.Mesh; size: THREE.Vector2; dead?: boolean; last: SceneItem }
 /** Jede Wand gibt es zweimal: raumhoch für innen und auf Modellhöhe geschnitten für die Übersicht. Keine blendet sich je nach Blickwinkel aus. */
 interface Wall { full: THREE.Group; low: THREE.Group }
-interface Furniture { room: string; g: THREE.Group; c: THREE.Vector3; w: number; h: number; closet: boolean }
+interface Furniture { room: string; box: Solid; g: THREE.Group; c: THREE.Vector3; w: number; h: number; closet: boolean }
 /** Hindernis im Grundriss: Wand oder hohes Möbel. */
 interface Solid { x0: number; x1: number; z0: number; z1: number }
 interface Pose { p: THREE.Vector3; q: THREE.Quaternion; f: number }
@@ -113,7 +113,7 @@ export class Scene {
     f.rotation.x = -Math.PI / 2; f.position.set(r.x + r.w / 2, .001, r.z + r.d / 2); f.receiveShadow = true
     this.scene.add(f); this.floors.push({ id: r.id, mesh: f })
     const fx = new THREE.Group(); g.add(fx); this.groups[r.id] = fx
-    if (r.type === 'living' || r.type === 'bedroom') {
+    if ((r.type === 'living' && r.name) || (r.type === 'bedroom' && !r.theme)) {
       for (const [k, c] of [[1, '#d3c6b2'], [.9, '#ebe3d6']] as const) {
         const rug = new THREE.Mesh(new THREE.PlaneGeometry(r.w * .62 * k + .1 * (1 - k), r.d * .42 * k), this.mat(c)); rug.rotation.x = -Math.PI / 2; rug.position.set(r.w / 2, .006 + (1 - k) * .05, r.d * .64); rug.receiveShadow = true; fx.add(rug)
       }
@@ -127,10 +127,11 @@ export class Scene {
     for (const x of fixturesOf(r)) {
       const fx = new THREE.Group(); rootFx.add(fx)
       const y0 = x.kind === 'closet' ? x.y : 0
-      this.furniture.push({ room: r.id, g: fx, c: new THREE.Vector3(r.x + x.x + x.w / 2, y0 + x.h / 2, r.z + x.z + x.d / 2), w: x.w, h: x.h, closet: x.kind === 'closet' || (x.kind === 'shelf' && !fixturesOf(r).some(f => f.kind === 'closet')) })
+      this.furniture.push({ room: r.id, box: { x0: r.x + x.x, x1: r.x + x.x + x.w, z0: r.z + x.z, z1: r.z + x.z + x.d }, g: fx, c: new THREE.Vector3(r.x + x.x + x.w / 2, y0 + x.h / 2, r.z + x.z + x.d / 2), w: x.w, h: x.h, closet: x.kind === 'closet' || (x.kind === 'shelf' && !fixturesOf(r).some(f => f.kind === 'closet')) })
       if (y0 + x.h > 1.2 && y0 < 1) this.solids.push({ x0: r.x + x.x, x1: r.x + x.x + x.w, z0: r.z + x.z, z1: r.z + x.z + x.d })
       const cx = x.x + x.w / 2, cz = x.z + x.d / 2
       if (x.kind === 'closet') this.closet(r, fx, x)
+      else if (isCosy(x)) fx.add(cosy(x).mesh()!)
       else if (x.kind === 'shelf') {
         for (const s of [-1, 1]) this.box(fx, .04, x.h, x.d, cx + s * (x.w / 2 - .02), 0, cz, PLAIN, .006)
         for (const y of [...x.levels, x.h - .03]) this.box(fx, x.w - .05, .028, x.d, cx, y - .01, cz, WOOD, .005)
@@ -219,7 +220,7 @@ export class Scene {
     this.doors()
   }
   setItems(list: { room: string; placed: Placed[] }[], data: (i: Item) => SceneItem) {
-    const keep = new Set<string>()
+    const keep = new Set<string>(); this.tagZ = null
     for (const { room, placed } of list) for (const p of placed) {
       const d = data(p.item), key = [p.item.id, room, d.url, p.spot.x.toFixed(2), p.spot.y.toFixed(2), p.spot.z.toFixed(2)].join('|')
       keep.add(key)
@@ -227,10 +228,19 @@ export class Scene {
       this.tag(n, d)
     }
     for (const [k, n] of this.nodes) if (!keep.has(k)) { this.drop(n); this.nodes.delete(k) }
+    for (const { room, placed } of list) {
+      const def = this.plan.rooms.find(r => r.id === room)!, used = placed.map(p => p.spot).filter(s => s.kind === 'surface' || s.kind === 'closet'), key = used.map(s => `${s.x.toFixed(2)},${s.y.toFixed(2)},${s.z.toFixed(2)}`).sort().join('|'), old = this.fill.get(room)
+      if (old?.key === key) continue
+      if (old?.mesh) { old.mesh.removeFromParent(); free(old.mesh) }
+      const mesh = fillers(def, used).mesh(); if (mesh) { mesh.position.set(def.x, 0, def.z); mesh.castShadow = false; this.scene.add(mesh) }
+      this.fill.set(room, { key, mesh })
+    }
     if (this.fresh && this.nodes.size) { this.fresh = false; if (this.inside && !this.focus) this.home(true) }
     this.doors(); this.wake()
   }
   private fresh = true
+  /** Helle Kleinigkeiten auf Plätzen ohne Artikel, je Raum. */
+  private fill = new Map<string, { key: string; mesh: THREE.Mesh | null }>()
   setCloset(room: string, open: boolean) { const c = this.closets[room]; if (!c || c.bare) return; c.to = open ? 1 : 0; if (this.reduced) c.open = c.to; this.doors(); this.wake() }
   hasCloset(room: string) { return !!this.closets[room] }
   focusCloset(room: string) { const f = this.furniture.find(x => x.closet && x.room === room); if (!f) return; if (this.room?.id === room) this.approach(f); else this.next = f }
@@ -273,26 +283,53 @@ export class Scene {
   private stance(x: number, z: number, yaw: number, pitch = -.1): Pose { return { p: new THREE.Vector3(x, EYE, z), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')), f: this.fov() } }
   /** Auf breiten Bildschirmen enger, sonst verzerrt es an den Rändern. */
   private fov() { return Math.min(FOV, 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(43)) / this.cam.aspect))) }
-  /** Platz im Raum, von dem aus man am meisten sieht, bevorzugt am vorderen Ende. */
+  /**
+   * Startblick eines Raums: der Platz, von dem aus möglichst viele Artikel ganz und von vorn zu sehen sind, frei von Knöpfen und Hinweisen.
+   * Möbel zählen ein wenig mit, damit auch ein Raum mit wenigen oder keinen Artikeln einladend aussieht.
+   */
   private entrance(r: RoomDef): Pose {
-    const own = [...this.nodes.values()].filter(n => n.room === r.id && n.placed.spot.kind !== 'closet').map(n => ({ c: this.center(n), s: n.placed.spot, star: n.placed.spot.kind === 'wall' && n.placed.item.mount ? n.placed.spot.n ?? 0 : null, low: n.placed.spot.kind === 'floor' ? 0 : n.group.position.y }))
-    const mid = new THREE.Vector3(r.x + r.w / 2, .9, r.z + .3), cam = new THREE.PerspectiveCamera(this.fov(), this.cam.aspect, .05, 60)
-    if (own.length) mid.lerp(own.reduce((s, n) => s.add(n.c), new THREE.Vector3()).divideScalar(own.length), .7)
-    // Hängt etwas an einer Halterung, ist es der Blickfang: möglichst gerade und nah davor.
-    const star = own.find(n => n.star !== null); if (star) mid.lerp(star.c, .8)
-    // Er und was darunter steht, sollen ganz ins Bild. Maße aus der Anordnung, die Fotos laden vielleicht noch.
-    const show = !star ? [] : own.filter(n => Math.hypot(n.s.x - star.s.x, n.s.z - star.s.z) < 1).flatMap(({ s }) => [-1, 1].flatMap(o => [0, 1].map(y => new THREE.Vector3(r.x + s.x + Math.cos(star.star!) * o * s.maxW / 2, s.y + (s.kind === 'wall' ? y - .5 : y) * s.maxH, r.z + s.z - Math.sin(star.star!) * o * s.maxW / 2))))
+    interface Thing { x: number; y: number; z: number; w: number; h: number; /** Blickrichtung, falls es nicht frei steht. */ n: number | null; k: number; floor: boolean; /** Möbel. */ prop?: boolean; /** So weit dreht es sich zum Betrachter. */ lim: number }
+    const own = [...this.nodes.values()].filter(n => n.room === r.id && n.placed.spot.kind !== 'closet'), star = own.find(n => n.placed.item.mount && n.placed.spot.kind === 'wall')
+    const things: Thing[] = own.map(n => {
+      const s = n.placed.spot, i = n.placed.item, floor = s.kind === 'floor', { w, h } = s === star?.placed.spot ? { w: s.maxW + MOUNT_EDGE * 2, h: s.maxH + MOUNT_EDGE * 2 } : displaySize(i, s.maxW, s.maxH)
+      return { x: n.home.x, y: n.home.y + (s.kind === 'wall' ? 0 : h / 2), z: n.home.z, w, h, n: s.n ?? (floor ? null : 0), floor, lim: s.kind === 'wall' ? 0 : floor ? TURN : .6, k: star && Math.hypot(n.home.x - star.home.x, n.home.z - star.home.z) < 1 ? 4 : i.status === 'sold' ? .5 : 1 }
+    })
+    const inRoom = this.furniture.filter(f => f.room === r.id && f.c.x > r.x && f.c.x < r.x + r.w), low = inRoom.filter(f => f.c.y - f.h / 2 < .5)
+    if (!star) for (const f of inRoom) things.push({ x: f.c.x, y: f.c.y, z: f.c.z, w: f.w, h: f.h, n: f.c.z < r.z + r.d / 2 ? 0 : null, k: (own.length > 3 ? .15 : .4) * (f.w > 1.8 ? 1.8 : 1), floor: false, prop: true, lim: 0 })
+    if (!things.length) return this.stance(r.x + r.w / 2, r.z + r.d * .8, 0, -.16)
+    const W = this.host.clientWidth || 1, H = this.host.clientHeight || 1, sum = things.reduce((n, t) => n + t.k, 0), mx = things.reduce((n, t) => n + t.x * t.k, 0) / sum, mz = things.reduce((n, t) => n + t.z * t.k, 0) / sum
+    const right = 1 - 144 / W, corner = -1 + 250 / H, top = 1 - 96 / H, foot = -1 + ([...this.nodes.values()].some(n => n.room === r.id && n.placed.item.place === 'closet') ? 150 : 20) / H, wide = this.fov(), fovs = this.cam.aspect > 1.2 ? [wide, Math.min(FOV, wide * 1.18), FOV] : [wide]
+    const walls = this.solids, backs = [.35, .7, 1.1, r.d * .3, r.d * .5, ...(r.open?.includes('front') && r.d < 2.6 ? [-.3, -.6] : [])]
     let best: { s: number; pose: Pose } | null = null
-    for (const u of [.5, 0, 1, .25, .75]) for (const back of [.35, .7, r.d * .3, r.d * .5]) {
-      const x = r.x + .4 + u * (r.w - .8), z = r.z + r.d - back; if (!this.standable(x, z)) continue
-      const far = Math.max(.6, Math.hypot(mid.x - x, mid.z - z)), yaw = Math.atan2(x - mid.x, z - mid.z)
-      for (const pitch of star ? [-.04, -.12, -.2] : [-.12, -.28, -.42]) {
-        const pose = this.stance(x, z, yaw, pitch); cam.position.copy(pose.p); cam.quaternion.copy(pose.q); cam.updateMatrixWorld()
-        const seen = (v: THREE.Vector3) => { const q = v.clone().project(cam); return q.z < 1 && Math.abs(q.x) < .92 && Math.abs(q.y) < .94 }
-        let s = (u === 0 || u === 1 ? .3 : 0) - back * .15 + Math.min(2.7, far) * .25 + pitch
-        for (const n of own) { const d = Math.hypot(n.c.x - x, n.c.z - z); s += (d < .8 ? -2 : 0) + (seen(n.c) ? 1 : 0) + (seen(n.c.clone().setY(n.low)) ? .5 : 0) }
-        if (star) { const d = Math.hypot(star.c.x - x, star.c.z - z), front = (Math.sin(star.star!) * (x - star.c.x) + Math.cos(star.star!) * (z - star.c.z)) / d; s += front * 3 - Math.abs(d - 2.5) * 1.2 + show.filter(seen).length / show.length * 8 - own.filter(n => Math.hypot(n.c.x - x, n.c.z - z) < 1.4).length * 2 }
-        if (!best || s > best.s) best = { s, pose }
+    for (const u of [.5, 0, 1, .25, .75]) for (const back of backs) {
+      const x = r.x + .4 + u * (r.w - .8), z = r.z + r.d - back
+      if (!this.standable(x, z) || low.some(f => { const b = f.box; return x > b.x0 - .15 && x < b.x1 + .15 && z > b.z0 - .15 && z < b.z1 + .15 })) continue
+      const clear = things.map(t => !walls.some(s => !(t.x > s.x0 - .02 && t.x < s.x1 + .02 && t.z > s.z0 - .02 && t.z < s.z1 + .02) && crosses(s, t.x, t.z, x, z)))
+      // Steht etwas Niedriges davor, zählt der Artikel weniger: Sofa, Bett oder ein anderer Bodenartikel.
+      const free = things.map(t => { const d = Math.hypot(t.x - x, t.z - z), a = Math.atan2(t.x - x, t.z - z), foot = t.y - t.h / 2
+        const hid = low.some(f => foot < f.h - .1 && !(t.x > f.box.x0 && t.x < f.box.x1 && t.z > f.box.z0 && t.z < f.box.z1) && crosses(f.box, t.x, t.z, x, z)) || things.some(o => { if (!o.floor || o === t) return false; const e = Math.hypot(o.x - x, o.z - z), b = Math.abs(Math.atan2(o.x - x, o.z - z) - a); return e < d - .2 && Math.min(b, 2 * Math.PI - b) < o.w / 2 / e + t.w / 4 / d && (o.h - EYE) / e > (foot - EYE) / d })
+        return hid ? .35 : 1 })
+      const aim = Math.atan2(x - mx, z - mz), near = things.reduce((n, t) => n + (t.floor && Math.hypot(t.x - x, t.z - z) < 1.1 ? 1.5 : 0), 0)
+      for (const off of [0, -.22, .22, -.45, .45]) for (const pitch of [-.04, -.14, -.24, -.34]) for (const f of fovs) {
+        const yaw = aim + off, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), tv = Math.tan(THREE.MathUtils.degToRad(f / 2)), th = tv * this.cam.aspect
+        let s = -near - Math.abs(off) * .3 - Math.abs(pitch + .14) * .8 - (f - wide) * .055
+        // Nicht mit der Nase vor einer Wand stehen.
+        for (const a of [-.4, 0, .4]) if (walls.some(w => crosses(w, x, z, x - Math.sin(yaw + a) * 1.3, z - Math.cos(yaw + a) * 1.3))) s -= a ? .5 : 1.2
+        things.forEach((t, i) => {
+          if (!clear[i]) return
+          const dx = t.x - x, dz = t.z - z, d = Math.hypot(dx, dz) || 1, to = Math.atan2(-dx, -dz), turn = t.n === null ? 0 : Math.atan2(Math.sin(to - t.n), Math.cos(to - t.n)), face = t.n === null ? to : t.n + THREE.MathUtils.clamp(turn, -t.lim, t.lim), ax = Math.cos(face) * t.w / 2, az = -Math.sin(face) * t.w / 2; let seen = 0, cut = 0, bits = 0
+          for (const o of [-1, 0, 1]) for (const v of [-1, 0, 1]) {
+            const px = dx + ax * o, pz = dz + az * o, py = t.y + v * t.h / 2 - EYE, fw = -px * sy - pz * cy, e = fw * cp + py * sp
+            if (e < .1) continue
+            const sx = (px * cy - pz * sy) / e / th, sh = (py * cp - fw * sp) / e / tv
+            if (Math.abs(sx) < .96 && sh > -.97 && sh < 1) { bits++; if (!o || !v) continue; if (sh > top || (sh < foot && !t.prop) || (sx > right && sh < corner)) cut++; else seen++ }
+          }
+          const front = t.n === null ? 1 : Math.max(0, (Math.sin(t.n) * -dx + Math.cos(t.n) * -dz) / d)
+          s += t.k * free[i]! * (seen === 4 ? (.4 + .6 * front) * (1 + Math.min(.6, t.h / d)) : seen + cut === 4 ? .35 * front : 0)
+          // Angeschnittenes stört, auch wenn es schon verkauft ist.
+          if (bits && seen + cut < 4) s -= t.prop ? .06 : .9
+        })
+        if (!best || s > best.s) best = { s, pose: { ...this.stance(x, z, yaw, pitch), f } }
       }
     }
     return best?.pose ?? this.stance(r.x + r.w / 2, r.z + r.d * .7, 0, -.16)
@@ -408,7 +445,9 @@ export class Scene {
     const s = THREE.MathUtils.clamp(Math.max(n.size.x, n.size.y) * .42, .15, .4) * (d.note?.includes('\n') ? 1.2 : 1)
     const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({ map: t === 'sold' ? this.sold : t === 'pending' ? this.pending : tex(noteCanvas(d.note!)), transparent: true, toneMapped: false }))
     m.name = 'tag'; m.userData.t = t; m.renderOrder = 3; m.rotation.z = d.note ? -.08 : .1
-    m.position.set(n.size.x * .5 - s * .3, n.mesh.position.y + n.size.y * .5 - s * .35, .025); n.face.add(m)
+    // Klebt am Artikel selbst, nicht daneben in der Luft: von rechts oben nach innen bis zur ersten Stelle, an der etwas ist.
+    let k = 0; while (k < .45 && !n.sticker!.hit(1 - k, 1 - k * .5)) k += .03
+    m.position.set(n.size.x * (.5 - k) - s * .3, n.mesh.position.y + n.size.y * (.5 - k * .5) - s * .35, .025); n.face.add(m)
   }
   /** Legt den Schatten so auf den Boden, dass er aus jeder Blickrichtung genau unter Rädern und Beinen liegt: Jeder Punkt des Fotos wird von der Kamera aus auf den Boden verlängert. */
   private ground(n: Node3) {
@@ -474,9 +513,21 @@ export class Scene {
       n.face.rotation.y = base + THREE.MathUtils.clamp(Math.atan2(Math.sin(a), Math.cos(a)), -lim, lim); n.face.updateWorldMatrix(true, false); this.ground(n)
     }
     this.r.render(this.scene, this.cam)
-    // Hängt im Raum davor etwas an der Rückwand, rückt die Beschriftung ein Stück nach hinten, damit sie es nicht verdeckt.
-    const stars = [...this.nodes.values()].filter(n => n.placed.spot.kind === 'wall' && n.placed.item.mount).map(n => n.home)
-    if (!this.room) this.calls.onLabels(Object.fromEntries(this.plan.rooms.map(x => [x.id, this.project(new THREE.Vector3(x.x + x.w / 2, 0, x.z + x.d - (stars.some(p => p.z > x.z + x.d - .1 && p.z < x.z + x.d + 1 && Math.abs(p.x - x.x - x.w / 2) < 2) ? 1.5 : .28)))])))
+    if (!this.room) { this.tagZ ??= this.labelSpots(); this.calls.onLabels(Object.fromEntries(this.plan.rooms.map(x => [x.id, this.project(new THREE.Vector3(x.x + x.w / 2, 0, x.z + x.d - (this.tagZ!.get(x.id) ?? .28)))]))) }
+  }
+  /** Abstand der Raumnamen vom vorderen Rand, einmal je Belegung: möglichst weit vorn, aber nicht auf Artikeln oder anderen Namen. */
+  private tagZ: Map<string, number> | null = null
+  private labelSpots() {
+    const o = this.overview(), cam = new THREE.PerspectiveCamera(o.f, this.cam.aspect, .1, 200), W = this.host.clientWidth / 2, H = this.host.clientHeight / 2; cam.position.copy(o.p); cam.quaternion.copy(o.q); cam.updateMatrixWorld()
+    const at = (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(cam); return { x: v.x * W, y: v.y * H } }, px = Math.abs(at(1, 0, 1).x - at(0, 0, 1).x)
+    const busy = [...this.nodes.values()].filter(n => n.placed.spot.kind !== 'closet').map(n => { const s = n.placed.spot, d = displaySize(n.placed.item, s.maxW, s.maxH), wall = s.kind === 'wall'; return { ...at(n.home.x, wall ? Math.min(n.home.y, CUT - .6) : n.home.y + d.h / 2, n.home.z), w: d.w / 2 * px, h: d.h * .3 * px, k: n.placed.item.place === 'closet' ? .2 : 1 } }), out = new Map<string, number>()
+    for (const r of this.plan.rooms) {
+      if (!r.name || ![...this.nodes.values()].some(n => n.room === r.id)) continue
+      const half = r.name.length * 3.6 + 24; let best = { c: Infinity, z: .28, p: { x: 0, y: 0 } }
+      for (let z = .28; z < Math.max(.3, r.d - .5); z += .3) { const p = at(r.x + r.w / 2, 0, r.z + r.d - z), c = z * .25 + busy.reduce((n, b) => n + (Math.abs(b.x - p.x) < b.w + half - 4 && Math.abs(b.y - p.y) < b.h + 13 ? b.k : 0), 0); if (c < best.c) best = { c, z, p } }
+      out.set(r.id, best.z); busy.push({ ...best.p, w: half, h: 14, k: 6 })
+    }
+    return out
   }
   private project(v: THREE.Vector3) { v.project(this.cam); return { x: (v.x + 1) / 2 * this.host.clientWidth, y: (1 - v.y) / 2 * this.host.clientHeight } }
   /** Für automatisierte Tests. */
@@ -492,7 +543,7 @@ export class Scene {
   get info(): Record<string, unknown> { return { nodes: this.nodes.size, loaded: [...this.nodes.values()].filter(n => n.mesh).length, busy: !!this.tween, room: this.room?.id ?? null, inside: this.inside, at: this.cam.position.toArray(), yaw: this.yaw, walls: this.walls.filter(w => (this.grow > .001 ? w.full : w.low).visible).length, allWalls: this.walls.length, tris: this.r.info.render.triangles, textures: this.r.info.memory.textures, calls: this.r.info.render.calls } }
   private resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return
-    const before = this.cam.aspect
+    const before = this.cam.aspect; this.tagZ = null
     this.r.setSize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix()
     if (Math.abs(before - this.cam.aspect) > .1 && this.started) { if (this.focus) this.focusItem(this.focus); else if (!this.inside) this.home(true) }
     this.draw()
