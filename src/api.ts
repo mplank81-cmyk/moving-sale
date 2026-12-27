@@ -8,6 +8,9 @@ export interface Request { id: string; name: string; phone: string; slot: string
 export type Result = { ok: true; code: string } | { ok: false; error: 'name' | 'phone' | 'items' | 'limit' | 'busy' | 'taken' | 'slot'; items?: string[] }
 export interface Order { id: string; code: string; name: string; phone: string; slot: string; note: string; state: OrderState; created_at: string; order_lines: { item_id: string; price: number; offer: number | null; state: LineState }[] }
 export interface Mine { state: OrderState; slot?: string; lines: Record<string, LineState> }
+/** Zettel an den Artikeln. bids: alle Beträge ohne Namen, höchster zuerst. carts: wie viele Sekunden der Artikel noch freigehalten wird. */
+export interface Notes { bids: Record<string, number[]>; carts: Record<string, { left: number; mine: boolean }> }
+export const HOLD_SECONDS = 900
 export type OrderAction = 'confirm' | 'release' | 'done' | 'undo'
 
 export interface Api {
@@ -15,6 +18,12 @@ export interface Api {
   live(): Promise<Live>
   /** Schon vergebene Abholzeiten. */
   slots(): Promise<string[]>
+  /** null: Die Datenbank kennt noch keine gemeinsamen Zettel. */
+  notes(): Promise<Notes | null>
+  /** Angebot anheften, null nimmt es ab. */
+  bid(item: string, amount: number | null): Promise<boolean>
+  /** 15 Minuten freihalten. false: Jemand war schneller. null: Schon zehn Artikel gleichzeitig. */
+  hold(item: string, on: boolean): Promise<boolean | null>
   reserve(r: Request): Promise<Result>
   cancel(id: string): Promise<boolean>
   mine(id: string): Promise<Mine | null>
@@ -26,6 +35,8 @@ export interface Api {
   line(id: string, item: string, a: 'accept' | 'drop'): Promise<void>
   move(id: string, slot: string): Promise<void>
   item(id: string, s: 'available' | 'held' | 'sold'): Promise<void>
+  /** Alle Zettel eines Artikels abnehmen. */
+  clear(item: string): Promise<void>
   purge(): Promise<number>
 }
 /** code: network, login, denied oder die Meldung der Datenbank (taken, in_order, state). */
@@ -35,6 +46,10 @@ export const digits = (s: string) => { const d = s.replace(/\D/g, ''); return d.
 export function connect(b: Sale['backend']): Api | null { return !b ? null : 'demo' in b ? demo() : rest(b.url.replace(/\/$/, ''), b.key) }
 
 const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v) } catch { /* gesperrt */ } } }
+
+/** Geheime Zufallsnummer dieses Geräts. Damit erkennt die Datenbank die eigenen Zettel. */
+let device = ''
+const who = () => { if (!device) { device = store.get('moving-sale-device-v1') ?? ''; if (!/^[0-9a-f-]{36}$/.test(device)) { device = crypto.randomUUID(); store.set('moving-sale-device-v1', device) } } return device }
 
 /* ---------- Supabase ---------- */
 interface Session { access: string; refresh: string; until: number }
@@ -67,11 +82,18 @@ function rest(url: string, key: string): Api {
     return call<T>(path, body, s!.access)
   }
   const rpc = (f: string) => `/rest/v1/rpc/${f}`
+  let shared: boolean | null = null
   return {
     demo: false,
     live: async () => Object.fromEntries((await call<{ item_id: string; state: 'held' | 'sold' }[]>('/rest/v1/holds?select=item_id,state')).map(h => [h.item_id, h.state])),
     slots: async () => (await call<{ slot: string }[]>('/rest/v1/slots?select=slot')).map(s => s.slot),
-    reserve: r => call<Result>(rpc('reserve'), { p_id: r.id, p_name: r.name, p_phone: r.phone, p_slot: r.slot, p_note: r.note, p_lines: r.lines }),
+    notes: async () => {
+      if (shared === false) return null
+      try { const n = await call<Notes>(rpc('notes_feed'), { p_bidder: who() }); shared = true; return n } catch (e) { if (e instanceof ApiError && e.code !== 'network' && shared === null) { shared = false; return null } throw e }
+    },
+    bid: (item, amount) => call<boolean>(rpc('place_bid'), { p_bidder: who(), p_item: item, p_amount: amount }),
+    hold: (item, on) => call<boolean | null>(rpc('hold_item'), { p_bidder: who(), p_item: item, p_on: on }),
+    reserve: r => call<Result>(rpc('reserve'), { p_id: r.id, p_name: r.name, p_phone: r.phone, p_slot: r.slot, p_note: r.note, p_lines: r.lines, ...(shared ? { p_bidder: who() } : {}) }),
     cancel: id => call<boolean>(rpc('cancel_order'), { p_id: id }),
     mine: id => call<Mine | null>(rpc('my_order'), { p_id: id }),
     signedIn: () => !!s, login: (email, password) => auth('password', { email, password }), logout: () => keep(null),
@@ -80,6 +102,7 @@ function rest(url: string, key: string): Api {
     line: (id, item, a) => seller<void>(rpc('seller_line'), { p_id: id, p_item: item, p_action: a }),
     move: (id, slot) => seller<void>(rpc('seller_slot'), { p_id: id, p_slot: slot }),
     item: (id, st) => seller<void>(rpc('seller_item'), { p_item: id, p_state: st }),
+    clear: id => seller<void>(rpc('seller_clear'), { p_item: id }),
     purge: () => seller<number>(rpc('seller_purge'), {}),
   }
 }
@@ -87,7 +110,7 @@ function rest(url: string, key: string): Api {
 /* ---------- Testmodus: gleiche Regeln, aber nur auf diesem Gerät ---------- */
 export function demo(): Api {
   const K = 'moving-sale-demo-v1'
-  interface Db { orders: Order[]; holds: Record<string, { state: 'held' | 'sold'; order: string | null }> }
+  interface Db { orders: Order[]; holds: Record<string, { state: 'held' | 'sold'; order: string | null }>; bids?: Record<string, number>; carts?: Record<string, number> }
   let mem: Db = { orders: [], holds: {} }
   const read = (): Db => { try { const v = JSON.parse(store.get(K) ?? '') as Db; if (Array.isArray(v.orders)) mem = v } catch { /* Speicher leer oder gesperrt */ } return mem }
   const write = (d: Db) => { mem = d; store.set(K, JSON.stringify(d)) }
@@ -100,6 +123,16 @@ export function demo(): Api {
     demo: true, signedIn: () => true, login: async () => {}, logout: () => {},
     live: async () => Object.fromEntries(Object.entries(read().holds).map(([k, h]) => [k, h.state])),
     slots: async () => booked(read()),
+    notes: async () => {
+      const d = read(), bids: Record<string, number[]> = {}, add = (k: string, n: number) => { (bids[k] ??= []).push(n) }
+      for (const [k, n] of Object.entries(d.bids ?? {})) add(k, n)
+      for (const o of d.orders) if (isOpen(o)) for (const l of o.order_lines) if (l.state === 'offer' && l.offer) add(l.item_id, l.offer)
+      for (const a of Object.values(bids)) a.sort((x, y) => y - x)
+      return { bids, carts: Object.fromEntries(Object.entries(d.carts ?? {}).filter(([, t]) => t > Date.now()).map(([k, t]) => [k, { left: Math.ceil((t - Date.now()) / 1000), mine: true }])) }
+    },
+    bid: async (item, n) => { await act(d => { d.bids ??= {}; if (n === null) delete d.bids[item]; else d.bids[item] = n }); return true },
+    hold: async (item, on) => { let ok = true; await act(d => { d.carts ??= {}; if (!on) delete d.carts[item]; else if (d.holds[item]) ok = false; else if (!(d.carts[item]! > Date.now())) d.carts[item] = Date.now() + HOLD_SECONDS * 1000 }); return ok },
+    clear: id => act(d => { delete d.bids?.[id]; delete d.carts?.[id] }),
     reserve: async r => {
       const d = structuredClone(read()), phone = digits(r.phone), code = r.id.replace(/-/g, '').slice(0, 5).toUpperCase()
       if (d.orders.some(o => o.id === r.id)) return { ok: true, code }
@@ -110,6 +143,7 @@ export function demo(): Api {
       const taken = r.lines.filter(l => d.holds[l.id]).map(l => l.id)
       if (taken.length) return { ok: false, error: 'taken', items: taken }
       if (r.slot && booked(d).includes(r.slot)) return { ok: false, error: 'slot' }
+      for (const l of r.lines) { delete d.bids?.[l.id]; delete d.carts?.[l.id] }
       for (const l of r.lines) if (l.offer === undefined) d.holds[l.id] = { state: 'held', order: r.id }
       d.orders.unshift({ id: r.id, code, name: r.name.trim(), phone, slot: r.slot, note: r.note, state: 'new', created_at: new Date().toISOString(), order_lines: r.lines.map(l => ({ item_id: l.id, price: l.price, offer: l.offer ?? null, state: l.offer === undefined ? 'held' : 'offer' })) })
       write(d); return { ok: true, code }

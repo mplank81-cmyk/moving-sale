@@ -1,5 +1,5 @@
 import type { RoomDef } from './types'
-import type { RoomSpots, Spot } from './placement'
+import type { RoomSpots, Run, Spot } from './placement'
 
 /** Neutrale Einbauten. Alles mit Foto ist zu verkaufen, alles Graue und Weiße nur Kulisse. */
 export type Fixture =
@@ -52,5 +52,31 @@ export function spotsOf(r: RoomDef): RoomSpots {
   }
   // Reihum über alle Möbel verteilen, damit kein Regal leer bleibt.
   const spots = Array.from({ length: Math.max(0, ...by.map(b => b.length)) }, (_, n) => by.flatMap(b => b[n] ?? [])).flat()
-  return { w: r.w, d: r.d, spots, floorFrom: r.floorFrom ?? Math.min(r.d * .5, Math.max(.3, ...fx.map(f => (f.kind === 'closet' && f.y > 1 ? 0 : f.z + f.d))) + .45) }
+  return { w: r.w, d: r.d, spots, runs: runsOf(r, fx), floorFrom: r.floorFrom ?? Math.min(r.d * .5, Math.max(.3, ...fx.map(f => (f.kind === 'closet' && f.y > 1 ? 0 : f.z + f.d))) + .45) }
+}
+
+/** Freie Wandstücke für große Artikel: ohne Türen, Tor und Möbel. An der vorderen Wand steht nichts, dort sähe man es von oben nicht. */
+function runsOf(r: RoomDef, fx: Fixture[]): Run[] {
+  if (r.type === 'bath' || r.type === 'balcony' || r.type === 'hall') return []
+  const out: Run[] = []
+  for (const side of ['back', 'left', 'right'] as const) {
+    if (r.open?.includes(side)) continue
+    const back = side === 'back', len = back ? r.w : r.d
+    const taken: [number, number][] = (r.doors ?? []).filter(d => d.side === side).map(d => [d.at - (d.w ?? .9) / 2 - .1, d.at + (d.w ?? .9) / 2 + .1])
+    if (r.gate?.side === side) taken.push([r.gate.from - .1, r.gate.to + .1])
+    // Möbel, die in den ersten 70 cm vor der Wand stehen
+    for (const f of fx) if (f.kind !== 'closet' || f.y < 1) { if (back ? f.z < .7 : side === 'left' ? f.x < .7 && f.x + f.w > 0 : f.x + f.w > r.w - .7) taken.push(back ? [f.x - .08, f.x + f.w + .08] : [f.z - .08, f.z + f.d + .25]) }
+    // Ecken gehören der Rückwand, die Zimmerpflanze braucht dort auch Platz.
+    if (!back) taken.push([0, .55]); else if (r.type !== 'garage') taken.push([r.w - .55, r.w])
+    const win = (r.window ?? []).filter(w => w.side === side)
+    let a = .08
+    const add = (x: number, y: number) => {
+      let p = x
+      for (const w of [...win].sort((m, n) => m.from - n.from)) { if (w.to <= p || w.from >= y) continue; if (w.from - p > .4) out.push({ side, from: p, len: w.from - p, maxH: 2.4 }); const s = Math.max(p, w.from), e = Math.min(y, w.to); if (e - s > .4) out.push({ side, from: s, len: e - s, maxH: 1.08 }); p = e }
+      if (y - p > .4) out.push({ side, from: p, len: y - p, maxH: 2.4 })
+    }
+    for (const [x, y] of taken.sort((m, n) => m[0] - n[0])) { if (x > a) add(a, x); a = Math.max(a, y) }
+    if (len - .08 > a) add(a, len - .08)
+  }
+  return out
 }

@@ -30,6 +30,7 @@ Veröffentlichen: Push auf `main`, GitHub Pages (Quelle: GitHub Actions) baut un
 
 - Reservieren geht ganz oder gar nicht: Ist ein Artikel weg, wird nichts reserviert. Angebote unter Preis sperren nichts, bis sie angenommen werden.
 - Käufer brauchen kein Konto. Name und Telefon sehen nur Konten in `sellers`. Das sind alle, die beim ersten Ausführen von `setup.sql` schon angelegt waren.
-- Nichts wird automatisch freigegeben. Nach zwei Stunden ohne Bestätigung markiert die Verkäuferseite die Reservierung nur.
+- „I’ll take it“ hält einen Artikel 15 Minuten frei (`carts`), der Countdown steht für alle auf dem Zettel. Danach ist er ohne Reservierung wieder frei. Angebote (`bids`) sehen alle als Betrag, nie mit Namen, sieben Tage lang. Abgleich alle 6 Sekunden.
+- Abgeschlossene Reservierungen werden nie automatisch freigegeben. Nach zwei Stunden ohne Bestätigung markiert die Verkäuferseite die Reservierung nur.
 - Telefonnummern werden nicht geprüft. Schutz gegen Missbrauch: höchstens 3 offene Reservierungen je Nummer, 40 je Stunde insgesamt.
 - Ist die Datenbank nicht erreichbar, bleibt die Anfrage per Nachricht.

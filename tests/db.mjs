@@ -44,4 +44,25 @@ await rpc('seller_order', { p_id: a, p_action: 'release' }, seller); r = await r
 await rpc('seller_item', { p_item: '12', p_state: 'sold' }, seller); is('Verkauf außerhalb der Seite', await state('12') === 'sold'); await rpc('seller_item', { p_item: '12', p_state: 'available' }, seller); is('und zurück', await state('12') === 'available')
 const p3 = phone(); r = []; for (const x of ['20', '21', '22', '23']) r.push((await res([L(x)], { p_phone: p3 })).j); is('Höchstens drei offene Reservierungen je Nummer', r[2].ok && r[3].error === 'limit', r)
 r = []; for (let k = 0; k < 45; k++) r.push((await res([L(`z${k}`)], { p_phone: `40866600${String(k).padStart(2, '0')}` })).j); is('Stundenlimit greift', r.at(-1).error === 'busy', r.at(-1))
+{ // Zettel: 15 Minuten und Angebote. Eigener Lauf, weil das Stundenlimit oben schon erreicht ist.
+  const A = randomUUID(), B = randomUUID(), feed = async w => (await rpc('notes_feed', w ? { p_bidder: w } : {})).j, hold = (w, i, on = true) => rpc('hold_item', { p_bidder: w, p_item: i, p_on: on }), bid = (w, i, n) => rpc('place_bid', { p_bidder: w, p_item: i, p_amount: n })
+  const { execFileSync } = await import('node:child_process'), sql = q => execFileSync('psql', ['-q', '-h', '127.0.0.1', '-p', '54329', '-U', 'postgres', '-c', q]); sql("update public.orders set created_at = now() - interval '2 hours'")
+  r = await Promise.all(Array.from({ length: 15 }, () => hold(randomUUID(), 'c1'))); is('15 tippen gleichzeitig: genau einer hält frei', r.filter(x => x.j === true).length === 1 && r.filter(x => x.j === false).length === 14, r.map(x => x.j))
+  is('Freihalten klappt', (await hold(A, 'c2')).j === true && (await hold(B, 'c2')).j === false); r = [await feed(A), await feed(B), await feed()]
+  is('Countdown für alle, eigen nur für das eigene Gerät', r[0].carts.c2.mine && !r[1].carts.c2.mine && !r[2].carts.c2.mine && r.every(x => x.carts.c2.left > 890 && x.carts.c2.left <= 900), r); is('Gerätenummer bleibt geheim', !JSON.stringify(r).includes(A))
+  sql("update public.carts set until = now() + interval '5 minutes' where item_id = 'c2'"); await hold(A, 'c2'); is('Nochmal tippen verlängert nicht', (await feed(A)).carts.c2.left <= 300)
+  r = await res([L('c2')], { p_bidder: B }); is('Andere können Freigehaltenes nicht reservieren', r.j.error === 'taken' && r.j.items[0] === 'c2', r.j); r = await res([L('c2')]); is('Auch die ältere Seite nicht', r.j.error === 'taken', r.j)
+  r = await res([L('c2', 9)], { p_bidder: B }); is('Angebot auf Freigehaltenes geht', r.j.ok && !!(await feed(A)).carts.c2, r.j)
+  r = await res([L('c2')], { p_bidder: A }); is('Wer freihält, reserviert', r.j.ok && !(await feed(A)).carts.c2 && await state('c2') === 'held', r.j); is('Reserviertes lässt sich nicht freihalten', (await hold(B, 'c2')).j === false)
+  await hold(A, 'c3'); sql("update public.carts set until = now() - interval '1 second' where item_id = 'c3'"); is('Nach Ablauf für alle frei', !(await feed(A)).carts.c3 && (await hold(B, 'c3')).j === true && (await feed(B)).carts.c3.mine)
+  is('Fremdes Freihalten lässt sich nicht lösen', (await hold(A, 'c3', false)).s === 200 && !!(await feed(B)).carts.c3); await hold(B, 'c3', false); is('Eigenes schon', !(await feed(B)).carts.c3)
+  r = []; for (let k = 0; k < 11; k++) r.push((await hold(A, `d${k}`)).j); is('Höchstens zehn gleichzeitig', r[9] === true && r[10] === null, r)
+  r = await Promise.all(Array.from({ length: 10 }, async (_, k) => { const w = randomUUID(); await hold(w, `e${k}`); return Promise.all([res([L(`e${k}`)], { p_bidder: randomUUID() }), res([L(`e${k}`)], { p_bidder: w })]) })); is('Freihalten gewinnt gegen Schnellreservieren', r.every(([x, y]) => !x.j.ok && y.j.ok), r.map(x => x.map(y => y.j.error ?? 'ok')))
+  await bid(A, 'f1', 30); await bid(B, 'f1', 25); is('Beide Angebote sichtbar, höchstes zuerst', (await feed()).bids.f1.join() === '30,25', await feed()); await bid(B, 'f1', 35); is('Ändern statt doppelt', (await feed()).bids.f1.join() === '35,30')
+  r = await res([L('f1', 35)], { p_bidder: B }); is('Abgeschicktes Angebot zählt einmal weiter', r.j.ok && (await feed()).bids.f1.join() === '35,30', await feed()); await bid(A, 'f1', null); is('Abnehmen', (await feed()).bids.f1.join() === '35')
+  for (const [w, i, n] of [[A, 'f2', 0], [A, 'f2', -5], [A, 'f2', 9999999], [null, 'f2', 5], [A, "x'; drop", 5]]) is(`Abgelehnt: Angebot ${i} ${n}`, (await bid(w, i, n)).j === false)
+  for (const q of ['bids?select=*', 'carts?select=*', 'bids?select=bidder']) for (const t of [undefined, stranger, seller]) { r = await call(q, null, t); is(`${q} nicht direkt lesbar`, r.s >= 400, r) }
+  for (const t of [undefined, stranger]) for (const [f, a] of [['seller_clear', { p_item: 'f1' }], ['lock_items', { p_items: ['a'] }]]) { r = await rpc(f, a, t); is(`${f} gesperrt`, r.s >= 400, r) }
+  await bid(A, 'f3', 5); await hold(A, 'f3'); await rpc('seller_clear', { p_item: 'f3' }, seller); r = await feed(); is('Verkäufer nimmt Zettel ab', !r.bids.f3 && !r.carts.f3, r)
+}
 console.log(`${ok} von ${ok + bad} Datenbankprüfungen bestanden`); process.exit(bad ? 1 : 0)

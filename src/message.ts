@@ -1,6 +1,8 @@
 import type { Item, Sale } from './types'
 
-export interface Pick { id: string; /** Angebot in ganzen Dollar; fehlt = zum genannten Preis. */ offer?: number }
+export interface Pick { id: string; /** Angebot in ganzen Dollar; fehlt = zum genannten Preis. */ offer?: number; /** Betrag, den die Datenbank schon als Zettel kennt. */ shared?: number }
+/** 14:05 */
+export const countdown = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 export const money = (n: number) => (n === 0 ? 'Free' : `$${n.toLocaleString('en-US')}`)
 export const priceOf = (p: Pick, i: Item) => p.offer ?? i.price
 

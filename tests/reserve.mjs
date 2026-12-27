@@ -2,6 +2,7 @@
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { createHmac } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs'
 mkdirSync('tests/output', { recursive: true })
 const mode = process.argv[2] ?? 'demo', db = mode === 'db', server = await preview({ preview: { port: db ? 4392 : 4391 }, logLevel: 'silent' }), URL0 = server.resolvedUrls.local[0]
@@ -39,7 +40,9 @@ try {
   await a.locator('form.form .btn.main').click(); is('Name Pflicht', (await err(a)).includes('name')); await a.fill('#name', 'Sam Lee'); await a.locator('form.form .btn.main').click(); is('Telefon Pflicht', (await err(a)).includes('phone'))
   await a.fill('#phone', '(408) 555-0101'); await a.locator('form.form .btn.main').click(); is('Zusage Pflicht', (await err(a)).includes('confirm'))
   await fill(a, 'Sam Lee', '(408) 555-0101'); await a.screenshot({ path: `tests/output/reserve-form-${mode}.png` })
-  if (db) { await add(b, 'Oak desk'); await add(b, 'Sofa'); await fill(b, 'Jo Kim', '408 555 0102'); await b.locator('.times button', { hasText: '11:30 am' }).click(); await Promise.all([send(a), send(b)]) } else await send(a)
+  // Beide haben den Tisch in der Liste, aber niemand hält ihn mehr frei (15 Minuten vorbei): Dann entscheidet, wer zuerst abschickt.
+  const expire = () => execFileSync('psql', ['-q', '-h', '127.0.0.1', '-p', '54329', '-U', 'postgres', '-c', "update public.carts set until = now() - interval '1 second'"])
+  if (db) { expire(); await peek(b); await add(b, 'Oak desk'); expire(); await add(b, 'Sofa'); await Promise.all([peek(a), peek(b)]); await fill(b, 'Jo Kim', '408 555 0102'); await b.locator('.times button', { hasText: '11:30 am' }).click(); await Promise.all([send(a), send(b)]) } else await send(a)
   const won = async p => await p.locator('dialog .order').count()
   if (db) {
     is('Gleichzeitig: genau eine Person bekommt den Tisch', (await won(a)) + (await won(b)) === 1, `${await won(a)} ${await won(b)}`)
@@ -69,6 +72,7 @@ try {
   await s.click('text=Artikel >> nth=0'); await s.locator('.tabs button', { hasText: 'Artikel' }).click(); await s.selectOption('[aria-label="Status von Bike"]', 'sold'); await s.waitForTimeout(400); await peek(c2); is('Verkauf über Marketplace', await c2.locator('.grid li.sold', { hasText: 'Bike' }).count() === 1)
   await s.screenshot({ path: `tests/output/seller-items-${mode}.png` })
 
+  if (db) { expire(); await peek(a) }
   await add(a, 'Free plant'); await fill(a, 'Sam Lee', '4085550109', false)
   if (db) { lose = true; await a.locator('form.form .btn.main').click(); await a.waitForSelector('dialog .order >> text=Free plant', { timeout: 8000 }) } else await send(a)
   is('Auch nach Funkloch genau einmal reserviert', (await a.locator('dialog .order', { hasText: 'Free plant' }).count()) === 1, await a.locator('dialog').textContent())

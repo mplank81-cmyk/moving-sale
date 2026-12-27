@@ -45,6 +45,7 @@ export interface Item {
   credit?: string
 }
 export interface Sale {
+  /** Name im Copyright-Hinweis. */ owner?: string
   title: string; intro: string; area: string
   /** Letzter Tag, JJJJ-MM-TT, Ortszeit. */
   lastDay: string

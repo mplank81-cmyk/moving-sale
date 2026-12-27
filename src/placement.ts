@@ -1,14 +1,16 @@
 import type { Item, Place } from './types'
 
-export interface Spot { x: number; y: number; z: number; maxW: number; maxH: number; kind: Place }
+export interface Spot { x: number; y: number; z: number; maxW: number; maxH: number; kind: Place; /** Steht an einer Wand und schaut in diese Richtung (Drehung um die Hochachse). */ n?: number }
+/** Freies Stück Wand: Anfang, Länge, Blickrichtung in den Raum. Vor Fenstern nur Niedriges. */
+export interface Run { side: 'back' | 'left' | 'right'; from: number; len: number; maxH: number }
 export interface Placed { item: Item; spot: Spot }
-export interface RoomSpots { w: number; d: number; spots: Spot[]; /** Ab hier ist der Boden frei von Einbauten. */ floorFrom: number }
+export interface RoomSpots { w: number; d: number; spots: Spot[]; /** Ab hier ist der Boden frei von Einbauten. */ floorFrom: number; runs?: Run[] }
 
 const GAP = .22, SIDE = .3, MAX_ROWS = 4
 
 /** Kleine Dinge etwas größer als real, damit sie im Raum erkennbar bleiben. */
 export function displaySize(i: Pick<Item, 'h' | 'ar'>, maxW = 3, maxH = 2.2) {
-  let h = Math.min(maxH, i.h * (i.h < .45 ? 1.6 : i.h < 1 ? 1.2 : 1)), w = h * i.ar
+  let h = Math.min(maxH, i.h * (i.h < .45 ? 1.6 : i.h < .7 ? 1.2 : 1)), w = h * i.ar
   if (w > maxW) { w = maxW; h = w / i.ar }
   return { w, h }
 }
@@ -45,7 +47,7 @@ function fillAt(items: Item[], room: RoomSpots, k: number): [Placed[], Item[]] {
     else if (item.place === 'wall') floor.push(item) // Bilder lehnen notfalls auf dem Boden.
     else left.push(item)
   }
-  const cap = room.w - 2 * SIDE
+  const lined = line(floor, room, out), margin = Math.max(SIDE, ...lined), cap = room.w - 2 * margin
   const size = new Map(floor.map(i => { const s = displaySize(i, cap); return [i, { w: s.w * k, h: s.h * k }] }))
   const depth = Math.max(0, room.d - .35 - room.floorFrom)
   const maxRows = Math.max(1, Math.min(MAX_ROWS, Math.floor(depth / .8) + 1)), side = Math.max(1, Math.min(4, Math.floor(cap / 1.05)))
@@ -65,7 +67,7 @@ function fillAt(items: Item[], room: RoomSpots, k: number): [Placed[], Item[]] {
     const z = real.length === 1 ? room.floorFrom + depth * .4 : room.floorFrom + depth * (n / (real.length - 1))
     // Gleichmäßige Lücken; jede zweite Reihe leicht versetzt, damit Hinteres sichtbar bleibt.
     const gap = (cap - r.w + GAP * (r.items.length - 1)) / (r.items.length + 1)
-    let x = SIDE + gap + (n % 2 ? Math.min(gap * .5, .8) : 0)
+    let x = margin + gap + (n % 2 ? Math.min(gap * .5, .8) : 0)
     // Größere Stücke in die Mitte, kleinere außen.
     const order = r.items.flatMap((it, k) => (k % 2 ? [] : [it])).reverse().concat(r.items.filter((_, k) => k % 2))
     for (const item of order) {
@@ -75,4 +77,30 @@ function fillAt(items: Item[], room: RoomSpots, k: number): [Placed[], Item[]] {
     }
   })
   return [out, left]
+}
+
+/** Drehwinkel, um den sich ein Foto an der Wand höchstens zum Betrachter dreht. */
+export const TURN = .55
+const NORMAL = { back: 0, left: Math.PI / 2, right: -Math.PI / 2 }
+
+/** Stellt Bodenartikel zuerst an freie Wände, Großes zuerst. Entfernt sie aus der Liste und meldet, wie weit sie seitlich in den Raum ragen. */
+function line(floor: Item[], room: RoomSpots, out: Placed[]): number[] {
+  const runs = (room.runs ?? []).map(r => ({ ...r, left: r.len, items: [] as { item: Item; w: number; h: number }[] })), deep: number[] = []
+  for (const item of [...floor].sort((a, b) => displaySize(b).w * displaySize(b).h - displaySize(a).w * displaySize(a).h)) {
+    const s = displaySize(item), fit = runs.filter(r => s.h <= r.maxH && r.left >= s.w + .04)
+    // Die Rückwand sieht man als Erstes, sonst dorthin, wo am meisten Platz ist.
+    const r = fit.sort((a, b) => b.left * (b.side === 'back' ? 2 : 1) - a.left * (a.side === 'back' ? 2 : 1))[0]
+    if (!r) continue
+    r.items.push({ item, ...s }); r.left -= s.w + GAP; floor.splice(floor.indexOf(item), 1)
+  }
+  for (const r of runs) {
+    const gap = (r.len - r.items.reduce((s, i) => s + i.w, 0)) / (r.items.length + 1); let a = r.from + gap
+    for (const { item, w, h } of r.items) {
+      const off = w / 2 * Math.sin(TURN) + .1, m = a + w / 2; a += w + gap
+      const [x, z] = r.side === 'back' ? [m, off] : r.side === 'left' ? [off, m] : [room.w - off, m]
+      if (r.side !== 'back') deep.push(off * 2 + .2)
+      out.push({ item, spot: { x, y: 0, z, maxW: w, maxH: h, kind: 'floor', n: NORMAL[r.side] } })
+    }
+  }
+  return deep
 }

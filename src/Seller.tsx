@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Item, RoomDef, Sale } from './types'
-import { ApiError, type Api, type Order } from './api'
+import { ApiError, type Api, type Notes, type Order } from './api'
 import { money, pickupDays, slotLabel } from './message'
 
 const SAY: Record<string, string> = { network: 'Keine Verbindung. Bitte noch einmal versuchen.', login: 'E-Mail oder Passwort stimmt nicht.', denied: 'Dieses Konto darf hier nichts ändern.', taken: 'Der Artikel ist schon an jemand anderen vergeben.', slot: 'Dieser Termin ist schon vergeben.', in_order: 'Der Artikel gehört zu einer offenen Reservierung. Bitte dort freigeben.', state: 'Das hat sich inzwischen geändert. Die Ansicht ist jetzt aktuell.' }
@@ -15,11 +15,11 @@ function Sure({ label, sure, run, disabled }: { label: string; sure: string; run
 }
 
 export default function Seller({ api, sale, items, rooms, back }: { api: Api; sale: Sale; items: Item[]; rooms: RoomDef[]; back: () => void }) {
-  const [auth, setAuth] = useState(() => api.signedIn()), [orders, setOrders] = useState<Order[] | null>(null), [live, setLive] = useState<Record<string, 'held' | 'sold'>>({})
+  const [auth, setAuth] = useState(() => api.signedIn()), [orders, setOrders] = useState<Order[] | null>(null), [live, setLive] = useState<Record<string, 'held' | 'sold'>>({}), [notes, setNotes] = useState<Notes | null>(null)
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [move, setMove] = useState<string | null>(null), [tab, setTab] = useState<'orders' | 'items'>('orders'), [now, setNow] = useState(() => Date.now())
   const [addr, setAddr] = useState(() => { try { return localStorage.getItem(ADDR) ?? '' } catch { return '' } })
   const fail = useCallback((e: unknown) => { const c = e instanceof ApiError ? e.code : 'network'; setErr(SAY[c] ?? `Fehler: ${c}`); if (c === 'login') setAuth(false) }, [])
-  const load = useCallback(async () => { try { const [o, l] = await Promise.all([api.orders(), api.live()]); setOrders(o); setLive(l); setNow(Date.now()); return true } catch (e) { fail(e); return false } }, [api, fail])
+  const load = useCallback(async () => { try { const [o, l, n] = await Promise.all([api.orders(), api.live(), api.notes()]); setNotes(n); setOrders(o); setLive(l); setNow(Date.now()); return true } catch (e) { fail(e); return false } }, [api, fail])
   useEffect(() => {
     if (!auth) return
     const f = () => { if (!document.hidden) void load() }; f()
@@ -72,8 +72,9 @@ export default function Seller({ api, sale, items, rooms, back }: { api: Api; sa
         </article> })}</section>)}
       {!!groups[2]!.o.length && <div><Sure label="Käuferdaten der erledigten löschen" sure="Namen und Nummern endgültig löschen?" disabled={busy} run={() => void run(() => api.purge())} /></div>}
     </> : <>
+      <p>Hier seht ihr alle Angebote an den Artikeln. Von wem ein Angebot ist, erfahrt ihr, sobald die Person es mit Name und Nummer abschickt.</p>
       <p>Hier tragt ihr ein, was ihr außerhalb der Seite verkauft, zum Beispiel über Marketplace.</p>
-      <ul className="stock">{items.map(i => { const s = live[i.id] ?? 'available', o = list.find(x => (x.state === 'new' || x.state === 'confirmed') && x.order_lines.some(l => l.item_id === i.id && l.state === 'held')); return <li key={i.id}><img src={`./photos/${i.id}.webp`} alt="" loading="lazy" /><span><strong>{i.title}</strong><br /><small>#{i.id} · {roomName.get(i.room)} · {money(i.price)}</small></span>
+      <ul className="stock">{items.map(i => { const s = live[i.id] ?? 'available', o = list.find(x => (x.state === 'new' || x.state === 'confirmed') && x.order_lines.some(l => l.item_id === i.id && l.state === 'held')); return <li key={i.id}><img src={`./photos/${i.id}.webp`} alt="" loading="lazy" /><span><strong>{i.title}</strong><br /><small>#{i.id} · {roomName.get(i.room)} · {money(i.price)}</small>{!!notes?.bids[i.id]?.length && <><br /><small>Angebote: <b>{notes.bids[i.id]!.map(money).join(', ')}</b></small></>}{notes?.carts[i.id] && <><br /><small>Wird gerade reserviert, noch {Math.ceil(notes.carts[i.id]!.left / 60)} Min.</small></>}{(notes?.bids[i.id] || notes?.carts[i.id]) && <><br /><Sure label="Zettel abnehmen" sure="Alle Zettel abnehmen?" disabled={busy} run={() => void run(() => api.clear(i.id))} /></>}</span>
         {o ? <small>Reserviert für {o.name}</small> : !live[i.id] && i.status !== 'available' ? <small>{i.status === 'sold' ? 'Verkauft' : 'Reserviert'}, fest eingetragen</small> : <select aria-label={`Status von ${i.title}`} disabled={busy} value={s} onChange={e => void run(() => api.item(i.id, e.target.value as 'available' | 'held' | 'sold'))}><option value="available">Frei</option><option value="held">Reserviert</option><option value="sold">Verkauft</option></select>}</li> })}</ul>
     </>}
   </div>

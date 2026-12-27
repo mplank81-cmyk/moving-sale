@@ -17,12 +17,13 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
   return p
 }
 
-export interface Sticker { canvas: HTMLCanvasElement; aspect: number; pad: number; hit: (u: number, v: number) => boolean }
+export interface Contact { x: number; y: number; w: number }
+export interface Sticker { /** Aufstandspunkte, Rand rundherum in Pixeln. */ feet: Contact[]; m: number; canvas: HTMLCanvasElement; aspect: number; pad: number; hit: (u: number, v: number) => boolean }
 
 export function makeSticker(img: HTMLImageElement, mode: 'cutout' | 'card', max = 440): Sticker {
   const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight))
   const w = Math.max(8, Math.round(img.naturalWidth * k)), h = Math.max(8, Math.round(img.naturalHeight * k))
-  const r = Math.max(3, Math.round(Math.max(w, h) * (mode === 'card' ? .035 : .018)))
+  const r = Math.max(mode === 'card' ? 3 : 2, Math.round(Math.max(w, h) * (mode === 'card' ? .03 : .005)))
   const m = r + 2
   const c = document.createElement('canvas')
   c.width = w + 2 * m; c.height = h + 2 * m
@@ -48,7 +49,7 @@ export function makeSticker(img: HTMLImageElement, mode: 'cutout' | 'card', max 
   tg.drawImage(c, 0, 0, N, N)
   const d = tg.getImageData(0, 0, N, N).data
   return {
-    canvas: c, aspect: c.width / c.height, pad: 2 / c.height,
+    canvas: c, aspect: c.width / c.height, feet: mode === 'card' ? [{ x: 0, y: 0, w: .9 }] : contacts(img), m: mode === 'card' ? 2 : m, pad: (mode === 'card' ? 2 : m) / c.height,
     hit: (u, v) => {
       // Etwas Toleranz: Lücken in Leitern oder Fahrrädern zählen zum Artikel.
       const cx = Math.floor(u * N), cy = Math.floor((1 - v) * N), R = 4
@@ -58,18 +59,33 @@ export function makeSticker(img: HTMLImageElement, mode: 'cutout' | 'card', max 
   }
 }
 
-/** Blaue Silhouette etwas größer als der Sticker, als Markierung hinter dem Foto. */
-export function haloCanvas(src: HTMLCanvasElement): { canvas: HTMLCanvasElement; m: number } {
-  const r = Math.max(5, Math.round(Math.max(src.width, src.height) * .017)), m = r + 1
-  const s = document.createElement('canvas'); s.width = src.width; s.height = src.height
-  const sg = s.getContext('2d')!
-  sg.drawImage(src, 0, 0); sg.globalCompositeOperation = 'source-in'; sg.fillStyle = '#1f5fd6'; sg.fillRect(0, 0, s.width, s.height)
-  const c = document.createElement('canvas'); c.width = src.width + 2 * m; c.height = src.height + 2 * m
-  const g = c.getContext('2d')!
-  for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; g.drawImage(s, m + Math.cos(a) * r, m + Math.sin(a) * r) }
-  return { canvas: c, m }
+/** Wo der Gegenstand den Boden berührt: Räder, Beine, Füße. x von -.5 bis .5 der Breite, y als Anteil der Höhe über der Unterkante. */
+function contacts(img: HTMLImageElement): Contact[] {
+  const W = 72, H = Math.max(24, Math.min(160, Math.round(W * img.naturalHeight / img.naturalWidth))), c = document.createElement('canvas'); c.width = W; c.height = H
+  const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(img, 0, 0, W, H)
+  const a = g.getImageData(0, 0, W, H).data, low = Array.from({ length: W }, (_, x) => { for (let y = H - 1; y >= 0; y--) if (a[(y * W + x) * 4 + 3]! > 128) return (H - 1 - y) / H; return 1 })
+  const R = Math.round(W * .13), out: Contact[] = []
+  // Tiefster Punkt in seiner Umgebung und nicht zu weit oben: Dort steht etwas auf.
+  for (let x = 0; x < W; x++) {
+    const y = low[x]!; if (y > .42 || low.slice(Math.max(0, x - R), x + R + 1).some(v => v < y - .004)) continue
+    const l = out.at(-1), u = (x + .5) / W - .5
+    if (l && u - (l.x + l.w / 2) < 2.5 / W) { l.w = u - (l.x - l.w / 2); l.x = u - l.w / 2 } else out.push({ x: u, y, w: 1 / W })
+  }
+  return out
+}
+/** Schatten in Bildkoordinaten des Fotos: Breite wie der Gegenstand plus Rand, Höhe von -.08 bis SHADE_TOP. */
+export const SHADE_TOP = .5, SHADE_LOW = .08, SHADE_SIDE = .1
+export function shadeCanvas(at: Contact[], ar: number): HTMLCanvasElement {
+  const W = 256, H = Math.max(48, Math.round(W / (1 + 2 * SHADE_SIDE) / ar * (SHADE_TOP + SHADE_LOW))), c = document.createElement('canvas'); c.width = W; c.height = H
+  const g = c.getContext('2d')!, sx = (x: number) => (x + .5 + SHADE_SIDE) / (1 + 2 * SHADE_SIDE) * W, sy = (y: number) => (SHADE_TOP - y) / (SHADE_TOP + SHADE_LOW) * H
+  const spot = (x: number, y: number, rx: number, ry: number, k: number) => { g.save(); g.translate(sx(x), sy(y)); g.scale(rx * W, ry * W); const f = g.createRadialGradient(0, 0, 0, 0, 0, 1); f.addColorStop(0, `rgba(38,32,34,${k})`); f.addColorStop(.45, `rgba(38,32,34,${k * .55})`); f.addColorStop(1, 'rgba(38,32,34,0)'); g.fillStyle = f; g.fillRect(-1, -1, 2, 2); g.restore() }
+  // Weicher Schatten von Aufstandspunkt zu Aufstandspunkt, darüber dunkler Kern direkt an der Berührung
+  for (let i = 0; i + 1 < at.length; i++) { const p = at[i]!, q = at[i + 1]!; for (let t = 0; t <= 1; t += .125) spot(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, .15, .045, .1) }
+  for (const p of at) { spot(p.x, p.y, Math.max(.11, p.w * .75), .05, .34); spot(p.x, p.y, Math.max(.05, p.w * .55), .02, .5) }
+  return c
 }
 
+/** Zweite Zeile nach \n, zum Beispiel der Countdown. */
 export function noteCanvas(text: string): HTMLCanvasElement {
   const c = document.createElement('canvas'); c.width = c.height = 160
   const g = c.getContext('2d')!
@@ -77,9 +93,9 @@ export function noteCanvas(text: string): HTMLCanvasElement {
   g.fillStyle = '#ffe35c'; g.fillRect(8, 8, 138, 138)
   g.fillStyle = 'rgba(170,130,0,.16)'; g.fillRect(8, 8, 138, 24)
   g.fillStyle = '#16283a'; g.textAlign = 'center'; g.textBaseline = 'middle'
-  let size = 60
-  do { g.font = `700 ${size}px Kalam, cursive`; size -= 4 } while (g.measureText(text).width > 124 && size > 18)
-  g.fillText(text, 77, 90)
+  const write = (t: string, y: number, max: number) => { let size = max; do { g.font = `700 ${size}px Kalam, cursive`; size -= 2 } while (g.measureText(t).width > 126 && size > 16); g.fillText(t, 77, y) }
+  const [a, b] = text.split('\n') as [string, string?]
+  if (!b) write(a, 90, 60); else { const timer = /^\d+:\d\d$/.test(b); write(a, timer ? 58 : 78, timer ? 34 : 54); write(b, timer ? 106 : 124, timer ? 54 : 30) }
   return c
 }
 export function badgeCanvas(item: string, color: string): HTMLCanvasElement {
