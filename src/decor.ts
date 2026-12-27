@@ -87,9 +87,8 @@ export function decorate(r: RoomDef): Decor {
     const z = r.d * .42; k.cyl(.01, .01, .6, r.w - .11, 1.38, z, C.steel, Math.PI / 2, 0, 8); k.box(.03, .62, .4, r.w - .11, .77, z, '#cfdcd9', .012)
   }
   if (r.type === 'hall' && r.name) {
-    // Kartons oben auf dem Regal, gefaltete Decken im untersten Fach
-    if (shelf) for (let i = 0; i < 3; i++) k.box(.42, .075, .28, shelf.x + shelf.w * .72, .17 + i * .078, shelf.z + .2, [C.slate, C.cloth, C.pot][i]!, .03)
-    if (shelf) { carton(k, shelf.x + .35, shelf.h, shelf.z + .19, .46, .24, .32); carton(k, shelf.x + .95, shelf.h, shelf.z + .19, .4, .3, .3) }
+    // Kartons oben auf dem Kleiderschrank
+    const c = first('closet'); if (c) { carton(k, c.x + .35, c.h, c.z + .22, .46, .24, .32); carton(k, c.x + .95, c.h, c.z + .22, .4, .3, .3) }
   }
   if (r.type === 'balcony') {
     // Blumenkasten am Geländer

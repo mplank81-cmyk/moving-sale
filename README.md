@@ -18,6 +18,7 @@ node tools/share-image.mjs          # Vorschaubild für geteilte Links (nach dem
 | Datei | Inhalt |
 |---|---|
 | `public/data/items.json` | Artikel: Preis, Raum, Platz, Status (`available`, `pending`, `sold`) |
+| | `place: "closet"` kommt in Schrank oder Regal und ins Rondell. `kind: "clothes"` hängt an der Stange, `kind: "book"` klappt auf |
 | `public/data/sale.json` | Titel, letzter Tag, Kontakt, Zahlarten, Abholzeiten, `backend` (`{"url", "key"}` oder `{"demo": true}`) |
 | `supabase/setup.sql` | Tabellen, Schutzregeln und Funktionen, einmal im SQL Editor ausführen |
 | `public/data/plan.json` | Grundriss, Räume in Metern |

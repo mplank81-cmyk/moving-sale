@@ -1,11 +1,12 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Item, Plan, Sale } from './types'
 import { arrange, type Placed } from './placement'
-import { spotsOf } from './fixtures'
+import { fixturesOf, spotsOf } from './fixtures'
 import { countdown, compose, daysLeft, links, matches, dayParts, money, parseOffer, pickupDays, priceOf, slotLabel, slotText, type Pick } from './message'
 import type { Api, Live, Mine, Notes } from './api'
 import { Scene, webgl } from './scene'
 import { Zoom } from './Zoom'
+import { Carousel } from './Carousel'
 
 const KEY = 'moving-sale-list-v1'
 /** Eigene Reservierung auf diesem Gerät. id ist geheim: Damit lässt sie sich ansehen und stornieren. */
@@ -168,8 +169,14 @@ function Stage({ plan: given, items, room, item, notes, go, names }: { plan: Pla
   const [gl] = useState(webgl), [closets, setClosets] = useState<Record<string, boolean>>({}), [pages, setPages] = useState<Record<string, number>>({})
   const [labels, setLabels] = useState<Record<string, { x: number; y: number }>>({})
   const layouts = useMemo(() => Object.fromEntries(plan.rooms.map(r => [r.id, arrange(items.filter(i => i.room === r.id), spotsOf(r))])) as Record<string, Placed[][]>, [plan, items])
-  const act = useRef({ go, toggle: (_: string) => {} })
-  const toggle = (id: string) => { const next = !closets[id]; setClosets(c => ({ ...c, [id]: next })); if (item || room !== id) go(id); if (next) requestAnimationFrame(() => scene.current?.focusCloset(id)) }
+  const act = useRef({ go, toggle: (_: string): boolean => false })
+  /** Alles, was in einem Raum im Schrank oder Regal steckt. */
+  const inside = (id: string | null) => items.filter(i => i.room === id && i.place === 'closet' && (i.status !== 'sold' || i.id === item?.id))
+  const toggle = (id: string) => {
+    if (!inside(id).length && !scene.current?.hasCloset(id)) return false
+    const next = !closets[id]; setClosets(c => ({ ...c, [id]: next })); if (item || room !== id) go(id); if (next) requestAnimationFrame(() => scene.current?.focusCloset(id))
+    return true
+  }
   useEffect(() => { act.current = { go, toggle } })
   useEffect(() => {
     if (!gl || !host.current) return
@@ -180,7 +187,9 @@ function Stage({ plan: given, items, room, item, notes, go, names }: { plan: Pla
 
   // Direktlink auf einen Artikel: richtige Seite zeigen und Schrank öffnen.
   const itemPage = item ? Math.max(0, layouts[item.room]?.findIndex(p => p.some(x => x.item.id === item.id)) ?? 0) : null
-  const inCloset = item ? layouts[item.room]?.[itemPage!]?.find(p => p.item.id === item.id)?.spot.kind === 'closet' : false
+  const inCloset = item?.place === 'closet'
+  // Der Schrank bleibt offen, wenn man die Artikelkarte schließt.
+  useEffect(() => { if (item && inCloset) setClosets(c => (c[item.room] ? c : { ...c, [item.room]: true })) }, [item?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const pageOf = (id: string) => (item?.room === id ? itemPage! : Math.min(pages[id] ?? 0, (layouts[id]?.length ?? 1) - 1))
   const page = room ? pageOf(room) : 0
   const isOpen = (id: string) => (item?.room === id && inCloset) || !!closets[id]
@@ -189,30 +198,36 @@ function Stage({ plan: given, items, room, item, notes, go, names }: { plan: Pla
     scene.current?.setItems(plan.rooms.map(r => ({ room: r.id, placed: layouts[r.id]![pageOf(r.id)] ?? [] })), i => ({ item: i, url: i.mode === 'card' ? photo(i.id) : cut(i.id), note: notes[i.id] ?? null }))
   }, [layouts, JSON.stringify(notes), page, room, item?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { for (const r of plan.rooms) scene.current?.setCloset(r.id, isOpen(r.id)) }, [closets, item?.id, plan]) // eslint-disable-line react-hooks/exhaustive-deps
-  const had = useRef(false)
-  useEffect(() => { if (item) scene.current?.focusItem(item.id); else if (had.current) scene.current?.focusItem(null); had.current = !!item }, [item?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const had = useRef(false), shut = useRef<string | null>(null)
+  useEffect(() => {
+    if (item && inCloset) { if (had.current) scene.current?.focusItem(null); if (shut.current !== item.room) scene.current?.focusCloset(item.room); shut.current = item.room; had.current = false; return }
+    shut.current = room && closets[room] ? room : null
+    if (item) scene.current?.focusItem(item.id); else if (had.current) scene.current?.focusItem(null); had.current = !!item
+  }, [item?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const count = (id: string) => items.filter(i => i.room === id && i.status !== 'sold').length
-  const closet = room && layouts[room]?.[page]?.filter(p => p.spot.kind === 'closet').length
+  const stash = inside(room), closet = stash.length, reel = !!closet && !!room && isOpen(room) && (!item || inCloset)
   const shown = plan.rooms.filter(r => r.id === room || items.some(i => i.room === r.id))
   // Hinweis zur Bedienung, bis man sich einmal bewegt hat.
   const [moved, setMoved] = useState(false)
   const tabs = useRef<HTMLElement>(null)
   useEffect(() => { const t = tabs.current, b = t?.querySelector<HTMLElement>('[aria-pressed=true]'); if (t && b) t.scrollLeft = b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2 }, [room])
-  const what = plan.rooms.find(r => r.id === room)?.type === 'kitchen' ? 'cabinet' : 'closet'
+  const what = plan.rooms.find(r => r.id === room)?.type === 'kitchen' ? 'cabinet' : room && spotsOf(plan.rooms.find(r => r.id === room)!).spots.some(s => s.kind === 'closet') ? 'closet' : 'shelf'
+  const doored = fixturesOf(plan.rooms.find(r => r.id === room) ?? plan.rooms[0]!).some(f => f.kind === 'closet' && !f.bare)
   return <div className="stage">
     <nav className="rooms" ref={tabs} aria-label="Rooms">
       <button aria-pressed={!room} onClick={() => go('')}>Whole apartment</button>
       {shown.map(r => <button key={r.id} aria-pressed={room === r.id} onClick={() => go(r.id)}>{r.name}{count(r.id) > 0 && <> <span>{count(r.id)}</span></>}</button>)}
     </nav>
     {gl ? <div className="canvas" ref={host} onPointerUp={e => { if (room && e.target instanceof HTMLCanvasElement) setMoved(true) }}>
-      {room && !item && !moved && <p className="tip">Drag to look around. Tap the floor to walk.</p>}
+      {room && !item && !moved && !reel && <p className="tip">Drag to look around. Tap the floor to walk.</p>}
       {!room && shown.map(r => labels[r.id] && <button key={r.id} className="label" style={{ transform: `translate(-50%,-50%) translate(${labels[r.id]!.x}px,${labels[r.id]!.y}px)` }} onClick={() => go(r.id)}>{names[r.id]} <span>{count(r.id)}</span></button>)}
+      {reel && <Carousel key={room} items={stash} at={item?.id ?? null} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? photo(i.id) : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} />}
       <div className="over">
-        {!!closet && !item && <button className="btn" onClick={() => toggle(room!)}>{isOpen(room!) ? `Close ${what}` : `Open ${what} (${closet} inside)`}</button>}
+        {!!closet && !item && !reel && <button className="btn" onClick={() => toggle(room!)}>{doored ? `Open ${what} (${closet} inside)` : `Browse ${what} (${closet})`}</button>}
         {room && !item && layouts[room]!.length > 1 && <button className="btn" onClick={() => setPages(p => ({ ...p, [room]: (page + 1) % layouts[room]!.length }))}>More items ({page + 1} of {layouts[room]!.length})</button>}
       </div>
-      <div className="zoom"><button aria-label={room ? 'Step forward' : 'Zoom in'} onClick={() => scene.current?.zoom(.75)}>+</button><button aria-label={room ? 'Step back' : 'Zoom out'} onClick={() => scene.current?.zoom(1.33)}>−</button></div>
+      {!reel && <div className="zoom"><button aria-label={room ? 'Step forward' : 'Zoom in'} onClick={() => scene.current?.zoom(.75)}>+</button><button aria-label={room ? 'Step back' : 'Zoom out'} onClick={() => scene.current?.zoom(1.33)}>−</button></div>}
     </div> : <p className="nogl">Your browser cannot show the 3D view. All items are in the list below.</p>}
   </div>
 }

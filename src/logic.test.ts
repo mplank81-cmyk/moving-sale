@@ -44,9 +44,15 @@ test('Abholzeiten: täglich 9–12 und 14–20 Uhr im Viertelstundentakt', () =>
 test('Suche', () => { const i = it('07', { title: 'Oak desk', tags: ['table', 'office'] }); expect(matches(i, 'desk office')).toBe(true); expect(matches(i, 'desks')).toBe(true); expect(matches(i, 'sofa')).toBe(false); expect(matches(i, '')).toBe(true) })
 describe('Anordnung', () => {
   test('kein Artikel geht verloren, auch bei Überfüllung', () => {
-    const items = Array.from({ length: 70 }, (_, n) => it(String(n), { place: (['floor', 'surface', 'closet', 'wall'] as const)[n % 4], h: .2 + (n % 7) * .3, ar: .5 + (n % 5) * .6 }))
+    const items = Array.from({ length: 70 }, (_, n) => it(String(n), { place: (['floor', 'surface', 'wall'] as const)[n % 3], h: .2 + (n % 7) * .3, ar: .5 + (n % 5) * .6 }))
     const pages = arrange(items, room)
     expect(pages.length).toBeGreaterThan(1); expect(pages.flat().map(p => p.item.id).sort()).toEqual(items.map(i => i.id).sort())
+  })
+  test('Schrank: viele Bücher brauchen keine zweite Seite, Kleidung hängt an der Stange', () => {
+    const w = spotsOf({ id: 'c', name: 'C', type: 'hall', x: 0, z: 0, w: 1.7, d: 2.2, fixtures: [{ kind: 'closet', rail: true, x: .1, z: .05, w: 1.5, d: .5, h: 2.05, y: 0, levels: [.07] }] })
+    const p = arrange([...Array.from({ length: 40 }, (_, k) => it(`b${k}`, { place: 'closet', kind: 'book', h: .24, ar: .7 })), ...Array.from({ length: 20 }, (_, k) => it(`c${k}`, { place: 'closet', kind: 'clothes', h: .8, ar: .8 }))], w)
+    expect(p).toHaveLength(1); const hang = p[0]!.filter(x => x.item.kind === 'clothes'); expect(hang.length).toBeGreaterThan(4); for (const x of hang) expect(x.spot.y + displaySize(x.item, x.spot.maxW, x.spot.maxH).h).toBeCloseTo(1.82)
+    expect(p[0]!.some(x => x.item.kind === 'book')).toBe(true)
   })
   test('Bodenartikel bleiben im Raum und überlappen in einer Reihe nicht', () => {
     for (const n of [1, 2, 5, 9, 14]) for (const page of arrange(Array.from({ length: n }, (_, k) => it(String(k), { h: .4 + (k % 4) * .4, ar: 1 + (k % 3) * .5 })), room)) {

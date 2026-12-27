@@ -37,6 +37,7 @@ export interface Item {
   /** Seitenverhältnis Breite/Höhe des Raumbilds, setzt tools/photo.py. */
   ar: number
   mode: 'cutout' | 'card'
+  /** Wie es im Schrank gezeigt wird: Kleidung hängt, Bücher klappen auf. */ kind?: 'clothes' | 'book'
   size?: string; condition?: string; note?: string; tags?: string[]
   /** Zusätzliche Fotos in photos/. Standard ist photos/<id>.webp. */
   more?: string[]

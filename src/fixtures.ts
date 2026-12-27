@@ -7,8 +7,10 @@ export type Fixture =
   | { kind: 'shelf'; x: number; z: number; w: number; d: number; h: number; levels: number[] }
   | { kind: 'counter'; /** Keine Artikel darauf, weil verdeckt. */ bare?: boolean; x: number; z: number; w: number; d: number; h: number }
   | { kind: 'fridge' | 'tub' | 'box'; x: number; z: number; w: number; d: number; h: number }
-  | { kind: 'closet'; x: number; z: number; w: number; d: number; h: number; y: number; levels: number[] }
+  | { kind: 'closet'; /** Kleiderstange oben. */ rail?: boolean; /** Ohne Türen, immer offen. */ bare?: boolean; x: number; z: number; w: number; d: number; h: number; y: number; levels: number[] }
 
+/** Höhe der Kleiderstange im Schrank. */
+export const RAIL = (h: number) => h - .2
 export const WALL_H = 2.6, WALL_T = .06
 const row = (n: number, w: number) => Array.from({ length: n }, (_, i) => (i + .5) / n * w)
 
@@ -44,7 +46,11 @@ export function spotsOf(r: RoomDef): RoomSpots {
     const spots: Spot[] = []; by.push(spots)
     const z = f.z + f.d * .62
     if (f.kind === 'shelf') for (const y of f.levels) for (const x of row(2, f.w)) spots.push({ x: f.x + x, y: y + .02, z, maxW: f.w / 2 - .06, maxH: .4, kind: 'surface' })
-    else if (f.kind === 'closet') for (const y of f.levels) for (const x of row(Math.round(f.w / .5), f.w - .08)) spots.push({ x: f.x + .04 + x, y: f.y + y + .02, z: f.z + f.d * .5, maxW: .44, maxH: f.levels.length > 2 ? .42 : .36, kind: 'closet' })
+    else if (f.kind === 'closet') {
+      // Kleidung hängt dicht an dicht, jede ein Stück vor der nächsten.
+      if (f.rail) { const n = Math.floor((f.w - .5) / .17) + 1; for (let k = 0; k < n; k++) spots.push({ x: f.x + f.w / 2 + (k - (n - 1) / 2) * .17, y: 0, top: f.y + RAIL(f.h) - .03, z: f.z + f.d * .45 + k * .012, maxW: .56, maxH: 1.15, kind: 'closet' }) }
+      for (const y of f.levels) for (const x of row(Math.round(f.w / .5), f.w - .08)) spots.push({ x: f.x + .04 + x, y: f.y + y + .02, z: f.z + f.d * .5, maxW: .44, maxH: f.levels.length > 2 ? .42 : .36, kind: 'closet' })
+    }
     else if (f.kind !== 'fridge' && !(f.kind === 'counter' && f.bare) && f.kind !== 'tub' && f.kind !== 'box') {
       for (const x of row(Math.max(1, Math.floor(f.w / .52)), f.w)) spots.push({ x: f.x + x, y: f.h, z, maxW: .5, maxH: f.kind === 'counter' ? .46 : .62, kind: 'surface' })
       if ((f.kind === 'console' || f.kind === 'dresser') && !r.open?.includes('back')) for (const x of row(Math.max(1, Math.floor(f.w / .95)), f.w)) spots.push({ x: f.x + x, y: 1.72, z: WALL_T + .03, maxW: .9, maxH: .8, kind: 'wall' })

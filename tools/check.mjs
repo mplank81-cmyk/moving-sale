@@ -7,7 +7,7 @@ for (const i of items) {
   const n = `#${i.id} ${i.title}`
   need(/^[a-z0-9]{1,8}$/.test(i.id) && !ids.has(i.id), `${n}: Nummer fehlt, ist ungültig oder doppelt`); ids.add(i.id)
   need(i.title?.trim() && rooms.has(i.room), `${n}: Titel oder Raum stimmt nicht`)
-  need(['floor', 'surface', 'closet', 'wall'].includes(i.place) && ['available', 'pending', 'sold'].includes(i.status) && ['cutout', 'card'].includes(i.mode), `${n}: Platz, Status oder Bildart unbekannt`)
+  need(['floor', 'surface', 'closet', 'wall'].includes(i.place) && ['available', 'pending', 'sold'].includes(i.status) && ['cutout', 'card'].includes(i.mode) && [undefined, 'clothes', 'book'].includes(i.kind), `${n}: Platz, Status oder Bildart unbekannt`)
   need(Number.isInteger(i.price) && i.price >= 0 && i.h > 0 && i.h < 4 && i.ar > 0, `${n}: Preis, Höhe oder Seitenverhältnis stimmt nicht`)
   for (const f of [`photos/${i.id}`, ...(i.mode === 'cutout' ? [`cut/${i.id}`] : []), ...(i.more ?? []).map(m => `photos/${m}`), ...(i.full ? [i.id, ...(i.more ?? [])].map(m => `full/${m}`) : [])]) need(existsSync(at(`public/${f}.webp`)), `${n}: Bild ${f}.webp fehlt`)
 }

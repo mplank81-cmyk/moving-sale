@@ -3,12 +3,12 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import type { Item, Plan, RoomDef, Side } from './types'
 import { TURN, displaySize, type Placed } from './placement'
-import { WALL_H, WALL_T, fixturesOf } from './fixtures'
+import { RAIL, WALL_H, WALL_T, fixturesOf } from './fixtures'
 import { Kit, decorate } from './decor'
 import { SHADE_LOW, SHADE_SIDE, SHADE_TOP, badgeCanvas, loadImage, makeSticker, noteCanvas, shadeCanvas, type Sticker } from './sticker'
 
 export interface SceneItem { item: Item; url: string; note: string | null }
-export interface Callbacks { onItem(id: string): void; onRoom(id: string): void; onCloset(room: string): void; onLabels(p: Record<string, { x: number; y: number }>): void }
+export interface Callbacks { onItem(id: string): void; onRoom(id: string): void; /** false: Hier gibt es nichts zu öffnen. */ onCloset(room: string): boolean; onLabels(p: Record<string, { x: number; y: number }>): void }
 interface Node3 { id: string; room: string; placed: Placed; group: THREE.Group; face: THREE.Group; mesh?: THREE.Mesh; sticker?: Sticker; sharp?: boolean; /** Standplatz im Raum. */ home: THREE.Vector3; shade?: THREE.Mesh; size: THREE.Vector2; dead?: boolean; last: SceneItem }
 /** Jede Wand gibt es zweimal: raumhoch für innen und auf Modellhöhe geschnitten für die Übersicht. Keine blendet sich je nach Blickwinkel aus. */
 interface Wall { full: THREE.Group; low: THREE.Group }
@@ -16,7 +16,7 @@ interface Furniture { room: string; g: THREE.Group; c: THREE.Vector3; w: number;
 /** Hindernis im Grundriss: Wand oder hohes Möbel. */
 interface Solid { x0: number; x1: number; z0: number; z1: number }
 interface Pose { p: THREE.Vector3; q: THREE.Quaternion; f: number }
-interface Closet { doors: { pivot: THREE.Object3D; dir: number }[]; open: number; to: number }
+interface Closet { doors: { pivot: THREE.Object3D; dir: number }[]; open: number; to: number; bare?: boolean }
 
 export function webgl(): boolean { try { return !!document.createElement('canvas').getContext('webgl2') } catch { return false } }
 
@@ -126,7 +126,7 @@ export class Scene {
     for (const x of fixturesOf(r)) {
       const fx = new THREE.Group(); rootFx.add(fx)
       const y0 = x.kind === 'closet' ? x.y : 0
-      this.furniture.push({ room: r.id, g: fx, c: new THREE.Vector3(r.x + x.x + x.w / 2, y0 + x.h / 2, r.z + x.z + x.d / 2), w: x.w, h: x.h, closet: x.kind === 'closet' })
+      this.furniture.push({ room: r.id, g: fx, c: new THREE.Vector3(r.x + x.x + x.w / 2, y0 + x.h / 2, r.z + x.z + x.d / 2), w: x.w, h: x.h, closet: x.kind === 'closet' || (x.kind === 'shelf' && !fixturesOf(r).some(f => f.kind === 'closet')) })
       if (y0 + x.h > 1.2 && y0 < 1) this.solids.push({ x0: r.x + x.x, x1: r.x + x.x + x.w, z0: r.z + x.z, z1: r.z + x.z + x.d })
       const cx = x.x + x.w / 2, cz = x.z + x.d / 2
       if (x.kind === 'closet') this.closet(r, fx, x)
@@ -191,12 +191,14 @@ export class Scene {
     this.scene.add(full, low); this.walls.push({ full, low })
   }
 
-  private closet(r: RoomDef, p: THREE.Group, o: { x: number; z: number; w: number; d: number; h: number; y: number; levels: number[] }) {
+  private closet(r: RoomDef, p: THREE.Group, o: { x: number; z: number; w: number; d: number; h: number; y: number; levels: number[]; rail?: boolean; bare?: boolean }) {
     const g = new THREE.Group(); g.position.set(o.x + o.w / 2, o.y, o.z); p.add(g)
     const { w, h, d } = o
     void (this.box(g, .03, h, d, -w / 2 + .015, 0, d / 2, PLAIN, .005), this.box(g, .03, h, d, w / 2 - .015, 0, d / 2, PLAIN, .005), this.box(g, w, .035, d, 0, h - .02, d / 2, PLAIN, .006), this.box(g, w, .035, d, 0, 0, d / 2, PLAIN, .006))
     this.box(g, w - .05, h - .04, .015, 0, .02, .01, WOOD, 0)
     for (const y of o.levels) this.box(g, w - .06, .02, d - .08, 0, y, d / 2 - .02, WOOD, 0)
+    if (o.rail) { const b = new THREE.Mesh(new THREE.CylinderGeometry(.013, .013, w - .05, 10), new THREE.MeshLambertMaterial({ color: '#8d979d' })); b.rotation.z = Math.PI / 2; b.position.set(0, RAIL(h), d * .45); g.add(b) }
+    if (o.bare) { this.closets[r.id] = { doors: [], open: 1, to: 1, bare: true }; return }
     const doors = [1, -1].map(dir => {
       const pivot = new THREE.Group(); pivot.position.set(-dir * (w / 2 - .005), 0, d); g.add(pivot)
       const dw = w / 2 - .01
@@ -228,7 +230,7 @@ export class Scene {
     this.doors(); this.wake()
   }
   private fresh = true
-  setCloset(room: string, open: boolean) { const c = this.closets[room]; if (!c) return; c.to = open ? 1 : 0; if (this.reduced) c.open = c.to; this.doors(); this.wake() }
+  setCloset(room: string, open: boolean) { const c = this.closets[room]; if (!c || c.bare) return; c.to = open ? 1 : 0; if (this.reduced) c.open = c.to; this.doors(); this.wake() }
   hasCloset(room: string) { return !!this.closets[room] }
   focusCloset(room: string) { const f = this.furniture.find(x => x.closet && x.room === room); if (!f) return; if (this.room?.id === room) this.approach(f); else this.next = f }
   private approach(f: Furniture) { this.fly(this.view(f.c, f.w, f.h, false)) }
@@ -368,7 +370,7 @@ export class Scene {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(want.w, want.h), new THREE.MeshBasicMaterial({ map: tex(st.canvas), alphaTest: .5, toneMapped: false, side: THREE.DoubleSide }))
       m.position.y = p.spot.kind === 'wall' ? 0 : want.h * (.5 - st.pad)
       n.mesh = m; n.sticker = st; n.size.set(want.w, want.h); face.add(m)
-      if (p.spot.kind !== 'wall') {
+      if (p.spot.kind !== 'wall' && p.spot.top === undefined) {
         const b = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, SHADE_ROWS), new THREE.MeshBasicMaterial({ map: tex(shadeCanvas(st.feet, st.aspect)), transparent: true, depthWrite: false, side: THREE.DoubleSide })); b.position.y = floor ? .016 : .006; b.renderOrder = 1; b.frustumCulled = false; face.add(b); n.shade = b
         // Schräg fotografierte Dinge brauchen hinten Platz, damit auch das hintere Rad noch auf dem Boden steht.
         if (p.spot.n !== undefined) { const y = Math.max(0, ...st.feet.map(f => f.y)) * want.h, more = Math.min(.75, Math.max(0, 2.4 * y / (EYE - y) - want.w / 2 * Math.sin(TURN))); n.home.x += Math.sin(p.spot.n) * more; n.home.z += Math.cos(p.spot.n) * more; group.position.copy(n.home) }
@@ -500,8 +502,8 @@ export class Scene {
     if (p.item) this.calls.onItem(p.item)
     else if (p.furniture) {
       const f = p.furniture, id = this.main(f.room); if (!id) return
-      if (f.closet) this.calls.onCloset(f.room)
-      else if (id === this.room?.id) this.approach(f)
+      if (f.closet && this.calls.onCloset(id)) return
+      if (id === this.room?.id) this.approach(f)
       else { this.next = { ...f, room: id }; this.calls.onRoom(id) }
     }
     else if (this.inside) { if (p.floor && p.room) this.goTo(p.floor.x, p.floor.z) }

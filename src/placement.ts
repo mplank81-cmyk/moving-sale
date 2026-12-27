@@ -1,6 +1,6 @@
 import type { Item, Place } from './types'
 
-export interface Spot { x: number; y: number; z: number; maxW: number; maxH: number; kind: Place; /** Steht an einer Wand und schaut in diese Richtung (Drehung um die Hochachse). */ n?: number }
+export interface Spot { x: number; y: number; z: number; maxW: number; maxH: number; kind: Place; /** Hängt von dieser Höhe herunter. */ top?: number; /** Steht an einer Wand und schaut in diese Richtung (Drehung um die Hochachse). */ n?: number }
 /** Freies Stück Wand: Anfang, Länge, Blickrichtung in den Raum. Vor Fenstern nur Niedriges. */
 export interface Run { side: 'back' | 'left' | 'right'; from: number; len: number; maxH: number }
 export interface Placed { item: Item; spot: Spot }
@@ -18,6 +18,7 @@ export function displaySize(i: Pick<Item, 'h' | 'ar'>, maxW = 3, maxH = 2.2) {
 /**
  * Verteilt Artikel ohne Handarbeit: Kleines auf Flächen und in den Schrank, Bilder an die Wand, Großes auf den Boden,
  * hohe Stücke hinten. Was nicht passt, kommt auf eine weitere Seite und bleibt so immer erreichbar.
+ * Schränke zeigen nur, was hineinpasst: Alles darin sieht man im Rondell.
  */
 export function arrange(items: readonly Item[], room: RoomSpots): Placed[][] {
   const pages: Placed[][] = []
@@ -39,13 +40,17 @@ function fill(items: Item[], room: RoomSpots): [Placed[], Item[]] {
 
 function fillAt(items: Item[], room: RoomSpots, k: number): [Placed[], Item[]] {
   const out: Placed[] = [], floor: Item[] = [], left: Item[] = [], free = [...room.spots]
-  const take = (kind: Place) => { const n = free.findIndex(s => s.kind === kind); return n < 0 ? undefined : free.splice(n, 1)[0] }
-  for (const item of items) {
+  const take = (kind: Place, hang?: boolean) => { const n = free.findIndex(s => s.kind === kind && (hang === undefined || (s.top !== undefined) === hang)); return n < 0 ? undefined : free.splice(n, 1)[0] }
+  for (const item of items.filter(i => i.place !== 'closet')) {
     if (item.place === 'floor') { floor.push(item); continue }
-    const spot = take(item.place) ?? (item.place === 'closet' ? take('surface') : undefined)
+    const spot = take(item.place)
     if (spot) out.push({ item, spot })
     else if (item.place === 'wall') floor.push(item) // Bilder lehnen notfalls auf dem Boden.
     else left.push(item)
+  }
+  for (const item of items) if (item.place === 'closet' && item.status !== 'sold') {
+    const hang = item.kind === 'clothes', spot = take('closet', hang) ?? (hang ? take('closet', false) : undefined) ?? take('surface')
+    if (spot) out.push({ item, spot: spot.top === undefined ? spot : { ...spot, y: spot.top - displaySize(item, spot.maxW, spot.maxH).h } })
   }
   const lined = line(floor, room, out), margin = Math.max(SIDE, ...lined), cap = room.w - 2 * margin
   const size = new Map(floor.map(i => { const s = displaySize(i, cap); return [i, { w: s.w * k, h: s.h * k }] }))
