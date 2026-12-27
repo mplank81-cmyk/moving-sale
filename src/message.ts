@@ -1,10 +1,16 @@
-import type { Item, Sale } from './types'
+import type { Deal, Item, Sale } from './types'
+import { bill, dealName, explain, isSet } from './deals'
 
-export interface Pick { id: string; /** Angebot in ganzen Dollar; fehlt = zum genannten Preis. */ offer?: number; /** Betrag, den die Datenbank schon als Zettel kennt. */ shared?: number }
+export interface Pick { id: string; /** Angebot in ganzen Dollar; fehlt = zum genannten Preis. */ offer?: number; /** Betrag, den die Datenbank schon als Zettel kennt. */ shared?: number; /** Bei der Reservierung vereinbart, zum Beispiel im Paket. */ price?: number }
 /** 14:05 */
 export const countdown = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 export const money = (n: number) => (n === 0 ? 'Free' : `$${n.toLocaleString('en-US')}`)
-export const priceOf = (p: Pick, i: Item) => p.offer ?? i.price
+export const priceOf = (p: Pick, i: Item) => p.offer ?? p.price ?? i.price
+/** 28 W × 32 D × 40 H in */
+export function dimsText(d: NonNullable<Item['dims']>): [string, string] {
+  const a = ([['W', d.w], ['D', d.d], ['H', d.h]] as const).filter((x): x is readonly ['W' | 'D' | 'H', number] => !!x[1])
+  return [`${a.map(([k, n]) => `${n} ${k}`).join(' × ')} in`, `${a.map(([, n]) => Math.round(n * 2.54)).join(' × ')} cm`]
+}
 
 /** Nur ganze Dollar über 0. Höher als der Preis ergibt keinen Sinn, dann gilt der Preis. */
 export function parseOffer(raw: string, price: number): { ok: true; offer?: number } | { ok: false; error: string } {
@@ -15,13 +21,17 @@ export function parseOffer(raw: string, price: number): { ok: true; offer?: numb
   return n >= price ? { ok: true } : { ok: true, offer: n }
 }
 
-export function compose(picks: Pick[], items: Item[], o: { name: string; slot: string; question?: string; code?: string }): string {
+/** Ein Paket als eine Zeile für Nachrichten. */
+export const dealLine = (d: Deal, ids: string[], items: Item[]) => `- ${dealName(d)}: ${isSet(d) ? ids.map(x => `#${x}`).join(', ') : ids.map(x => items.find(i => i.id === x)?.title ?? `#${x}`).join(', ')}`
+
+export function compose(picks: Pick[], items: Item[], o: { name: string; slot: string; question?: string; code?: string; deals?: Deal[] }): string {
   const rows = picks.flatMap(p => { const i = items.find(x => x.id === p.id); return i && (o.code || i.status !== 'sold') ? [{ p, i }] : [] })
-  const total = rows.reduce((s, { p, i }) => s + priceOf(p, i), 0)
+  const b = bill(rows.map(({ p, i }) => ({ id: i.id, price: i.price, offer: p.offer })), items, o.deals), item = new Map(items.map(i => [i.id, i]))
+  const lines = explain(rows.map(({ p, i }) => ({ id: i.id, price: b.price[i.id]!, offer: p.offer })), items, o.deals)
   return [
     o.code ? `Hi! I just reserved on your moving sale page. Code ${o.code}` : 'Hi! I found your moving sale page. I would like:',
-    ...rows.map(({ p, i }) => `- #${i.id} ${i.title}: ${p.offer === undefined ? money(i.price) : `my offer ${money(p.offer)} (listed ${money(i.price)})`}`),
-    ...(rows.length > 1 ? [`Total: ${money(total)}`] : []),
+    ...lines.map(e => { const i = item.get(e.ids[0]!)!; return e.deal ? dealLine(e.deal, e.ids, items) : `- #${i.id} ${i.title}: ${e.offer === undefined ? money(e.amount) : `my offer ${money(e.offer)} (listed ${money(i.price)})`}` }),
+    ...(rows.length > 1 ? [`Total: ${money(b.total)}`] : []),
     `Pickup: ${o.slot || 'flexible, please suggest a time'}`,
     ...(o.question?.trim() ? [`Note: ${o.question.trim()}`] : []),
     ...(o.name.trim() ? [`Name: ${o.name.trim()}`] : []),

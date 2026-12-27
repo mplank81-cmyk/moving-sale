@@ -1,5 +1,8 @@
 import type { Item, Place } from './types'
 
+/** Artikel an einer Halterung: Höhe der Mitte, größte Vergrößerung, Rand der Holzwand. */
+export const MOUNT_Y = 1.32, MOUNT_GROW = 1.25, MOUNT_EDGE = .1
+
 export interface Spot { x: number; y: number; z: number; maxW: number; maxH: number; kind: Place; /** Hängt von dieser Höhe herunter. */ top?: number; /** Steht an einer Wand und schaut in diese Richtung (Drehung um die Hochachse). */ n?: number }
 /** Freies Stück Wand: Anfang, Länge, Blickrichtung in den Raum. Vor Fenstern nur Niedriges. */
 export interface Run { side: 'back' | 'left' | 'right'; from: number; len: number; maxH: number }
@@ -42,7 +45,7 @@ function fillAt(items: Item[], room: RoomSpots, k: number): [Placed[], Item[]] {
   const out: Placed[] = [], floor: Item[] = [], left: Item[] = [], free = [...room.spots]
   const take = (kind: Place, hang?: boolean) => { const n = free.findIndex(s => s.kind === kind && (hang === undefined || (s.top !== undefined) === hang)); return n < 0 ? undefined : free.splice(n, 1)[0] }
   for (const item of items.filter(i => i.place !== 'closet')) {
-    if (item.place === 'floor') { floor.push(item); continue }
+    if (item.place === 'floor' || item.mount) { floor.push(item); continue }
     const spot = take(item.place)
     if (spot) out.push({ item, spot })
     else if (item.place === 'wall') floor.push(item) // Bilder lehnen notfalls auf dem Boden.
@@ -91,20 +94,30 @@ const NORMAL = { back: 0, left: Math.PI / 2, right: -Math.PI / 2 }
 /** Stellt Bodenartikel zuerst an freie Wände, Großes zuerst. Entfernt sie aus der Liste und meldet, wie weit sie seitlich in den Raum ragen. */
 function line(floor: Item[], room: RoomSpots, out: Placed[]): number[] {
   const runs = (room.runs ?? []).map(r => ({ ...r, left: r.len, items: [] as { item: Item; w: number; h: number }[] })), deep: number[] = []
+  const wide = (r: { side: string; left: number }) => r.left * (r.side === 'back' ? 2 : 1)
+  // Was an einer Halterung hängt, bekommt zuerst die beste Wand. Passt es nirgends, steht es wie alles andere auf dem Boden.
+  for (const item of floor.filter(i => i.mount)) {
+    const s = displaySize(item), r = runs.filter(r => r.maxH > 2 && r.left >= s.w + MOUNT_EDGE * 2).sort((a, b) => wide(b) - wide(a))[0]
+    if (!r) continue
+    const k = Math.min(MOUNT_GROW, (r.left - MOUNT_EDGE * 2) / s.w, 1.5 / s.h)
+    r.items.push({ item, w: s.w * k, h: s.h * k }); r.left -= s.w * k + GAP; floor.splice(floor.indexOf(item), 1)
+  }
   for (const item of [...floor].sort((a, b) => displaySize(b).w * displaySize(b).h - displaySize(a).w * displaySize(a).h)) {
     const s = displaySize(item), fit = runs.filter(r => s.h <= r.maxH && r.left >= s.w + .04)
     // Die Rückwand sieht man als Erstes, sonst dorthin, wo am meisten Platz ist.
-    const r = fit.sort((a, b) => b.left * (b.side === 'back' ? 2 : 1) - a.left * (a.side === 'back' ? 2 : 1))[0]
+    const r = fit.sort((a, b) => wide(b) - wide(a))[0]
     if (!r) continue
     r.items.push({ item, ...s }); r.left -= s.w + GAP; floor.splice(floor.indexOf(item), 1)
   }
+  // Hängt hinten ein Blickfang, rückt an den Seiten alles nach hinten zu ihm, statt vorn im Weg zu stehen.
+  const star = runs.some(r => r.side === 'back' && r.items.some(i => i.item.mount))
   for (const r of runs) {
-    const gap = (r.len - r.items.reduce((s, i) => s + i.w, 0)) / (r.items.length + 1); let a = r.from + gap
+    const even = (r.len - r.items.reduce((s, i) => s + i.w, 0)) / (r.items.length + 1), gap = star && r.side !== 'back' ? Math.min(GAP, even) : even; let a = r.from + gap
     for (const { item, w, h } of r.items) {
-      const off = w / 2 * Math.sin(TURN) + .1, m = a + w / 2; a += w + gap
+      const off = item.mount ? .2 : w / 2 * Math.sin(TURN) + .1, m = a + w / 2; a += w + gap
       const [x, z] = r.side === 'back' ? [m, off] : r.side === 'left' ? [off, m] : [room.w - off, m]
-      if (r.side !== 'back') deep.push(off * 2 + .2)
-      out.push({ item, spot: { x, y: 0, z, maxW: w, maxH: h, kind: 'floor', n: NORMAL[r.side] } })
+      if (r.side !== 'back' && !item.mount) deep.push(off * 2 + .2)
+      out.push({ item, spot: { x, z, maxW: w, maxH: h, n: NORMAL[r.side], ...(item.mount ? { y: MOUNT_Y, kind: 'wall' } : { y: 0, kind: 'floor' }) } })
     }
   }
   return deep

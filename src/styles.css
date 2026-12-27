@@ -86,7 +86,20 @@ footer a { color: inherit; display: inline-flex; align-items: center; min-height
 .postit.two { font-size: .95rem; gap: .25rem; min-width: 74px; height: 64px } .postit.two small { font: 700 1.05rem/1 Kalam, cursive; color: inherit; text-align: center; font-variant-numeric: tabular-nums }
 .timer { margin-left: .5rem; font-variant-numeric: tabular-nums } .best { font-weight: 600 } .copy { opacity: .8; font-size: .85rem }
 
+/* Pakete, Mengenpreise und Gratis-Ansicht */
+.deals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: .8rem; margin: 1rem 0 .4rem } .deals li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .9rem; align-items: center; background: #fff8cf; border-radius: 12px; padding: .7rem .9rem } .deals li > span:nth-child(2) { display: grid; line-height: 1.3 }
+.pile { display: flex } .pile img { width: 46px; height: 46px; object-fit: cover; border-radius: 6px; background: var(--paper); box-shadow: 0 0 0 2px #fff8cf } .pile img + img { margin-left: -24px }
+.countrow { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 44px; margin: .5rem 0 .7rem } .countrow .count { margin: 0 } .chip { min-height: 44px; padding: .35rem 1rem; border-radius: 99px; background: var(--paper); font-weight: 600; flex: none; white-space: nowrap; box-shadow: inset 0 0 0 1.5px var(--line) } .chip span { color: var(--soft) } .chip[aria-pressed=true] { background: var(--ink); color: #fff }
+.deal { display: grid; gap: .5rem; background: #fff8cf; border-radius: 12px; padding: .8rem 1rem } .deal .err:empty { display: none } .deal > .btn { justify-self: start } .deal .link { justify-self: start }
+.onlist ul { display: grid; gap: 0 } .onlist li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .6rem; align-items: center } .onlist li .link { text-align: left; min-height: 40px; color: inherit; font-weight: 400 } .onlist s { color: var(--soft) }
+.saves { display: flex; justify-content: space-between; color: #1c6b3a; font-weight: 600 } .order li small { display: block } .order li > span { min-width: 0 } .order li > b { flex: none }
+
+header .btn { flex: none } header > div { min-width: 0 } .grid .row strong { min-width: 0; overflow-wrap: break-word; hyphens: auto } .grid .row b { flex: none }
+@media (max-width: 480px) { header .btn .timer { display: block; margin: 0; text-align: center } }
+
 /* Rondell im Schrank */
+.reeltop { display: grid; gap: .4rem; min-width: 0 } .sift { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap } .sift select { width: auto; min-height: 40px; padding: .3rem .6rem; color: var(--ink) }
+.dealbar { justify-self: center; margin: 0; display: flex; align-items: center; gap: .8rem; background: var(--note); color: var(--ink); border-radius: 99px; padding: .15rem .4rem .15rem 1rem; min-height: 40px } .dealbar span, .dealbar[role=alert] { padding-right: .7rem } .dealbar strong:last-child { padding-right: .6rem } .dealbar button { background: var(--ink); color: #fff; border-radius: 99px; padding: .3rem .9rem; min-height: 40px; font-weight: 600; white-space: nowrap }
 .reel { position: absolute; inset: 0; z-index: 4; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: .3rem; padding: .7rem 1rem .8rem; color: #fff; background: radial-gradient(120% 90% at 50% 45%, rgb(16 28 42 / .62), rgb(16 28 42 / .86)); outline: 0; animation: veil .5s .15s both; overflow: hidden }
 @keyframes veil { from { opacity: 0 } }
 .reelbar { display: flex; justify-content: space-between; align-items: center; gap: .6rem } .reelbar .btn { min-height: 40px; white-space: nowrap } .kinds { display: flex; gap: .35rem; overflow-x: auto }
@@ -112,3 +125,4 @@ footer a { color: inherit; display: inline-flex; align-items: center; min-height
 @media (max-width: 900px) { .has-item .reel .caption { min-height: 0 } .has-item .reel .caption p { text-align: center } .reel { padding: .5rem .7rem } }
 @media (max-width: 480px) { .caption { gap: .8rem } .caption p { font-size: .95rem } }
 @media (prefers-reduced-motion: reduce) { .reel, .card3 .pop { animation: none } }
+@media (max-width: 900px) { .has-item .dealbar, .has-item .sift { display: none } }

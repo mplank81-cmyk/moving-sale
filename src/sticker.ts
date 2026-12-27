@@ -73,6 +73,23 @@ function contacts(img: HTMLImageElement): Contact[] {
   }
   return out
 }
+/** Wo eine Halterung untergreift: zwei Punkte an der Unterkante des längsten freien, geraden Stücks, beim Fahrrad das Oberrohr. x von -.5 bis .5, y über der Bildmitte. */
+export function grips(img: HTMLImageElement): { x: number; y: number }[] {
+  const W = 140, H = Math.round(W * img.naturalHeight / img.naturalWidth), c = document.createElement('canvas'); c.width = W; c.height = H
+  const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(img, 0, 0, W, H)
+  const a = g.getImageData(0, 0, W, H).data, full = (x: number, y: number) => a[(y * W + x) * 4 + 3]! > 128, gap = Math.round(H * .09)
+  // Je Spalte die Unterkante des obersten Teils, wenn darunter Luft ist.
+  const low = Array.from({ length: W }, (_, x) => { let y = 0; while (y < H && !full(x, y)) y++; while (y < H && full(x, y)) y++; for (let k = 0; k < gap; k++) if (y + k >= H || full(x, y + k)) return -9; return y })
+  let from = 0, best = [0, 0]
+  for (let x = Math.round(W * .2); x < W * .8; x++) { if (low[x]! < 0 || Math.abs(low[x]! - low[x - 1]!) > 1) from = x; if (low[x]! >= 0 && x - from > best[1]! - best[0]!) best = [from, x] }
+  const [p, q] = best as [number, number]
+  return q - p < W * .06 ? [] : [.25, .75].map(t => { const x = Math.round(p + (q - p) * t); return { x: (x + .5) / W - .5, y: .5 - low[x]! / H } })
+}
+/** Weicher Schatten auf der Wand dahinter, in der Form des Gegenstands. Rundherum ein Achtel Rand. */
+export function castCanvas(img: HTMLImageElement): HTMLCanvasElement {
+  const W = 256, H = Math.round(W * img.naturalHeight / img.naturalWidth), m = W / 8, c = document.createElement('canvas'); c.width = W + 2 * m; c.height = H + 2 * m
+  const g = c.getContext('2d')!; g.shadowColor = 'rgba(38,32,34,.55)'; g.shadowBlur = 11; g.shadowOffsetX = 2000; g.drawImage(img, m - 2000, m, W, H); return c
+}
 /** Schatten in Bildkoordinaten des Fotos: Breite wie der Gegenstand plus Rand, Höhe von -.08 bis SHADE_TOP. */
 export const SHADE_TOP = .5, SHADE_LOW = .08, SHADE_SIDE = .1
 export function shadeCanvas(at: Contact[], ar: number): HTMLCanvasElement {

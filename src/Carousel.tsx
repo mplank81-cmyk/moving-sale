@@ -1,17 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Item } from './types'
+import type { Item, Wear } from './types'
 import { money } from './message'
+import { dealName, isSet, type Offered } from './deals'
 import { circleTurn, mod, near } from './spin'
 
 type Kind = 'clothes' | 'book' | 'other'
 const kindOf = (i: Item): Kind => i.kind ?? 'other', NAMES: Record<Kind, string> = { clothes: 'Clothes', book: 'Books', other: 'More' }
+const WEAR: Record<Wear, string> = { top: 'Tops', pants: 'Pants', dress: 'Dresses', skirt: 'Skirts', jacket: 'Jackets', shoes: 'Shoes', accessory: 'Accessories' }
+/** Ab so vielen Teilen lohnt sich ein Filter. */
+const MANY = 8, LETTERS = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL']
+const sizeOf = (i: Item) => (i.size ?? '').replace(/^size\s+/i, '').trim(), rank = (s: string) => { const k = LETTERS.indexOf(s.toUpperCase()); return k < 0 ? 99 : k }
 const SIDE = 6, PER_TURN = 6
 
 /** Inhalt eines Schranks als Rondell: scrollen, wischen, Leiste ziehen oder mit der Maus Kreise drehen. */
-export function Carousel({ items, at, note, src, open, close, what }: { items: Item[]; at: string | null; note: (i: Item) => string | null; src: (i: Item) => string; open: (id: string) => void; close: () => void; what: string }) {
+export function Carousel({ items, at, note, src, open, close, what, offers, takeSet }: { offers: Offered[]; takeSet: (o: Offered) => Promise<string>; items: Item[]; at: string | null; note: (i: Item) => string | null; src: (i: Item) => string; open: (id: string) => void; close: () => void; what: string }) {
   const kinds = useMemo(() => (['clothes', 'book', 'other'] as const).filter(k => items.some(i => kindOf(i) === k)), [items])
   const picked = items.find(i => i.id === at), [tab, setTab] = useState<Kind>(picked ? kindOf(picked) : kinds[0]!), kind = kinds.includes(tab) ? tab : kinds[0]!
-  const list = useMemo(() => items.filter(i => kindOf(i) === kind), [items, kind]), n = list.length, loop = n > SIDE
+  const [type, setType] = useState(''), [sized, setSized] = useState(''), every = useMemo(() => items.filter(i => kindOf(i) === kind), [items, kind]), many = kind === 'clothes' && every.length >= MANY
+  const types = many ? (Object.keys(WEAR) as Wear[]).filter(t => every.some(i => i.type === t)) : [], ofType = every.filter(i => !type || i.type === type)
+  const sizes = many ? [...new Set(ofType.map(sizeOf).filter(Boolean))].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'en', { numeric: true })) : []
+  const list = useMemo(() => { const f = many ? every.filter(i => (!type || i.type === type) && (!sized || sizeOf(i) === sized)) : every; return f.length ? f : every }, [every, many, type, sized]), n = list.length, loop = n > SIDE
   const start = Math.max(0, list.findIndex(i => i.id === at))
   const box = useRef<HTMLDivElement>(null), cards = useRef(new Map<number, HTMLElement>())
   const s = useRef({ pos: start, to: start, v: 0, raf: 0, idle: 0, H: 260, free: false }), [mid, setMid] = useState(start), [size, setSize] = useState(260)
@@ -47,7 +55,7 @@ export function Carousel({ items, at, note, src, open, close, what }: { items: I
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = s.current; return () => { cancelAnimationFrame(c.raf); clearTimeout(c.idle); c.raf = 0 } }, [])
   // Von außen gewählter Artikel (Liste, Link) kommt nach vorn.
-  useEffect(() => { if (picked && kindOf(picked) !== kind) setTab(kindOf(picked)) }, [at]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (picked && kindOf(picked) !== kind) setTab(kindOf(picked)); if (picked && !list.includes(picked)) { setType(''); setSized('') } }, [at]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const i = list.findIndex(x => x.id === at), c = s.current; if (i >= 0) { c.to = near(c.to, i, n, loop); wake() } else if (c.to > n - 1 && !loop) { c.to = n - 1; wake() } }, [at, list]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const root = useRef<HTMLDivElement>(null)
@@ -71,16 +79,26 @@ export function Carousel({ items, at, note, src, open, close, what }: { items: I
   const click = (k: number, i: Item) => { if (g.current.moved) return; if (Math.round(s.current.to) === k) open(i.id); else { s.current.to = k; settle() } }
   const key = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.stopPropagation(); close(); return }
-    if ((e.target as HTMLElement).tagName === 'INPUT') return
+    if ((e.target as HTMLElement).tagName.match(/^(INPUT|SELECT)$/)) return
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1) } else if (e.key === 'Enter' && e.target === root.current && front) open(front.id)
   }
 
+  const first = () => { s.current.pos = s.current.to = 0; setMid(0) }
+  const here = offers.filter(o => o.ok && o.ids.some(id => every.some(i => i.id === id)))[0], [busy, setBusy] = useState(false), [said, setSaid] = useState('')
+  const need = here ? here.deal.count ?? here.ids.length : 0, have = here ? here.have : 0
   const front = list[mod(mid, n)], text = front ? note(front)?.split('\n') : undefined
   const shown: number[] = []; for (let k = mid - SIDE; k <= mid + SIDE; k++) if (loop || (k >= 0 && k < n)) shown.push(k)
   return <div className={`reel ${kind}`} ref={root} tabIndex={-1} role="group" aria-roledescription="carousel" aria-label={`Inside the ${what}`} onKeyDown={key}>
-    <div className="reelbar">
-      {kinds.length > 1 ? <div className="kinds">{kinds.map(k => <button key={k} aria-pressed={k === kind} onClick={() => { setTab(k); s.current.pos = s.current.to = 0; setMid(0) }}>{NAMES[k]} <span>{items.filter(i => kindOf(i) === k).length}</span></button>)}</div> : <strong>{n} {n === 1 ? 'item' : 'items'}</strong>}
+    <div className="reeltop"><div className="reelbar">
+      {kinds.length > 1 ? <div className="kinds">{kinds.map(k => <button key={k} aria-pressed={k === kind} onClick={() => { setTab(k); first() }}>{NAMES[k]} <span>{items.filter(i => kindOf(i) === k).length}</span></button>)}</div> : <strong>{n} {n === 1 ? 'item' : 'items'}</strong>}
       <button className="btn" onClick={close}>Close {what}</button>
+    </div>
+    {(types.length > 1 || sizes.length > 1) && <div className="sift">
+      {types.length > 1 && <select aria-label="Type of clothing" value={type} onChange={e => { const t = e.target.value; setType(t); if (sized && !every.some(i => (!t || i.type === t) && sizeOf(i) === sized)) setSized(''); first() }}><option value="">All types</option>{types.map(t => <option key={t} value={t}>{WEAR[t]} ({every.filter(i => i.type === t).length})</option>)}</select>}
+      {(sizes.length > 1 || sized) && <select aria-label="Size" value={sized} onChange={e => { setSized(e.target.value); first() }}><option value="">All sizes</option>{sizes.map(z => <option key={z} value={z}>{z} ({ofType.filter(i => sizeOf(i) === z).length})</option>)}</select>}
+      {(type || sized) && <span role="status">{n} of {every.length}</span>}</div>}
+    {here && <p className="dealbar"><strong>{dealName(here.deal)}</strong>{isSet(here.deal) ? (have === need ? <span>On your list</span> : <button disabled={busy} onClick={() => { setBusy(true); setSaid(''); void takeSet(here).then(e => { setSaid(e); setBusy(false) }) }}>{busy ? 'One moment…' : `Take all ${need}`}</button>) : have > 0 && <span>{have} on your list</span>}</p>}
+    {said && <p className="dealbar" role="alert">{said}</p>}
     </div>
     <div className="ring" style={{ '--H': `${size}px` } as React.CSSProperties} ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       {kind === 'clothes' && <i className="rail" />}

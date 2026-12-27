@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Item, RoomDef, Sale } from './types'
 import { ApiError, type Api, type Notes, type Order } from './api'
-import { money, pickupDays, slotLabel } from './message'
+import { dealLine, money, pickupDays, slotLabel } from './message'
+import { dealName, explain } from './deals'
 
 const SAY: Record<string, string> = { network: 'Keine Verbindung. Bitte noch einmal versuchen.', login: 'E-Mail oder Passwort stimmt nicht.', denied: 'Dieses Konto darf hier nichts ändern.', taken: 'Der Artikel ist schon an jemand anderen vergeben.', slot: 'Dieser Termin ist schon vergeben.', in_order: 'Der Artikel gehört zu einer offenen Reservierung. Bitte dort freigeben.', state: 'Das hat sich inzwischen geändert. Die Ansicht ist jetzt aktuell.' }
 const ADDR = 'moving-sale-address-v1'
@@ -36,9 +37,10 @@ export default function Seller({ api, sale, items, rooms, back }: { api: Api; sa
     { t: 'Erledigt', o: list.filter(o => o.state === 'done' || o.state === 'cancelled') },
   ]
   const free = move ? pickupDays({ ...sale, notice: 0 }, list.filter(o => o.state !== 'cancelled').map(o => o.slot)) : []
+  const rowsOf = (o: Order) => o.order_lines.map(l => ({ id: l.item_id, price: l.price, ...(l.offer === null ? {} : { offer: l.offer }) }))
   const reply = (o: Order) => {
     const got = o.order_lines.filter(l => l.state === 'held'), first = o.name.split(' ')[0]
-    return got.length ? [`Hi ${first}, your reservation ${o.code} is confirmed:`, ...got.map(l => `- ${byId.get(l.item_id)?.title ?? `#${l.item_id}`}: ${money(l.offer ?? l.price)}`), `Total: ${money(lineSum(o, 'held')).replace('Free', '$0')}`, o.slot ? `Pickup: ${slotLabel(o.slot)}` : 'When would you like to pick up?', ...(addr.trim() ? [`Address: ${addr.trim()}`] : []), `Pay when you collect: ${sale.payment.join(', ')}.`, ...(o.state === 'new' ? ['Please reply OK so we know you got this.'] : [])].join('\n') : `Hi ${first}, thanks for your message about our moving sale.`
+    return got.length ? [`Hi ${first}, your reservation ${o.code} is confirmed:`, ...explain(rowsOf(o), items, sale.deals, id => got.some(l => l.item_id === id)).map(e => (e.deal ? dealLine(e.deal, e.ids, items) : `- ${byId.get(e.ids[0]!)?.title ?? `#${e.ids[0]}`}: ${money(e.amount)}`)), `Total: ${money(lineSum(o, 'held')).replace('Free', '$0')}`, o.slot ? `Pickup: ${slotLabel(o.slot)}` : 'When would you like to pick up?', ...(addr.trim() ? [`Address: ${addr.trim()}`] : []), `Pay when you collect: ${sale.payment.join(', ')}.`, ...(o.state === 'new' ? ['Please reply OK so we know you got this.'] : [])].join('\n') : `Hi ${first}, thanks for your message about our moving sale.`
   }
   return <div className="seller">
     <div className="top"><h1>Unser Verkauf</h1><span><button className="link" onClick={back}>Zur Verkaufsseite</button>{!api.demo && <> · <button className="link" onClick={() => { api.logout(); setOrders(null); setAuth(false) }}>Abmelden</button></>}</span></div>
@@ -50,16 +52,17 @@ export default function Seller({ api, sale, items, rooms, back }: { api: Api; sa
       <div><label htmlFor="addr">Adresse für die Antwort-SMS</label><input id="addr" value={addr} autoComplete="off" onChange={e => { setAddr(e.target.value); try { localStorage.setItem(ADDR, e.target.value) } catch { /* nur Komfort */ } }} /><small>Bleibt nur auf diesem Gerät und steht nie auf der Verkaufsseite.</small></div>
       {orders === null ? <p>Lädt…</p> : !list.length && <p className="empty">Noch keine Reservierungen.</p>}
       {groups.filter(g => g.o.length).map(g => <section key={g.t} className="group" aria-label={g.t}><h2>{g.t} ({g.o.length})</h2>
-        {g.o.map(o => { const active = o.state === 'new' || o.state === 'confirmed', late = o.state === 'new' && age(o) >= HOLD_MIN; return <article key={o.id} className={`card ${late ? 'late' : ''}`}>
+        {g.o.map(o => { const active = o.state === 'new' || o.state === 'confirmed', late = o.state === 'new' && age(o) >= HOLD_MIN, packs = explain(rowsOf(o), items, sale.deals).filter(e => e.deal), pack = (id: string) => packs.find(e => e.ids.includes(id)); return <article key={o.id} className={`card ${late ? 'late' : ''}`}>
           <div className="row"><h3>{o.name}</h3><small>{o.code}</small></div>
           <p>{o.slot ? <>Abholung <b>{slotLabel(o.slot, 'de-DE')}</b></> : 'Abholung noch offen'} · <a href={`tel:+${o.phone}`}>+{o.phone}</a> · {age(o) < 60 ? `vor ${Math.max(0, age(o))} Min.` : age(o) < 2880 ? `vor ${Math.floor(age(o) / 60)} Std.` : `vor ${Math.floor(age(o) / 1440)} Tagen`}</p>
           {active && (move === o.id ? <div className="acts"><select aria-label="Neuer Termin" disabled={busy} value="" onChange={e => { const s = e.target.value; setMove(null); void run(() => api.move(o.id, s === '-' ? '' : s)) }}><option value="">Neuen Termin wählen</option><option value="-">Noch offen lassen</option>{free.map(d => <optgroup key={d.date} label={slotLabel(d.times[0]!.id, 'de-DE').split(', ').slice(0, 2).join(', ')}>{d.times.map(t => <option key={t.id} value={t.id}>{slotLabel(t.id, 'de-DE')}</option>)}</optgroup>)}</select><button className="link" onClick={() => setMove(null)}>Abbrechen</button></div> : <button className="link" onClick={() => setMove(o.id)}>Termin ändern</button>)}
           {late && <p className="warn">Wartet seit über zwei Stunden auf eure SMS.</p>}
           {o.note && <p>„{o.note}“</p>}
-          <ul className="lines">{o.order_lines.map(l => { const i = byId.get(l.item_id); return <li key={l.item_id}><span className={l.state === 'released' ? 'off' : ''}>#{l.item_id} {i?.title ?? 'Unbekannter Artikel'}{i && i.price !== l.price && <em className="warn"> Achtung: Preis auf der Seite ist {money(i.price)}</em>}</span>
+          <ul className="lines">{o.order_lines.map(l => { const i = byId.get(l.item_id); return <li key={l.item_id}><span className={l.state === 'released' ? 'off' : ''}>#{l.item_id} {i?.title ?? 'Unbekannter Artikel'}{pack(l.item_id) ? <small> · Teil von „{dealName(pack(l.item_id)!.deal!)}“{i && i.price !== l.price && `, einzeln ${money(i.price)}`}</small> : i && i.price !== l.price && <em className="warn"> Achtung: Preis auf der Seite ist {money(i.price)}</em>}</span>
             <b>{l.offer !== null ? `Angebot ${money(l.offer)} (Preis ${money(l.price)})` : money(l.price)}</b>
             {active && l.state === 'offer' && <><button className="btn" disabled={busy} onClick={() => void run(() => api.line(o.id, l.item_id, 'accept'))}>Annehmen</button><button className="btn" disabled={busy} onClick={() => void run(() => api.line(o.id, l.item_id, 'drop'))}>Ablehnen</button></>}
             {active && l.state === 'held' && o.order_lines.length > 1 && <Sure label="Freigeben" sure="Wirklich?" disabled={busy} run={() => void run(() => api.line(o.id, l.item_id, 'drop'))} />}</li> })}</ul>
+          {active && packs.some(e => e.ids.some(id => o.order_lines.some(l => l.item_id === id && l.state === 'released'))) && <p className="warn">Paket nicht mehr vollständig. Für den Rest gilt weiter der Paketanteil, bitte sprecht den Preis bei Bedarf ab.</p>}
           <p>{o.state === 'done' ? `Abgeholt, ${money(lineSum(o, 'sold')).replace('Free', '$0')}` : o.state === 'cancelled' ? 'Freigegeben' : <>Summe: <b>{money(lineSum(o, 'held')).replace('Free', '$0')}</b></>}</p>
           {o.state === 'new' && !addr.trim() && <p className="warn">Eure Adresse fehlt noch in der SMS. Tragt sie oben einmal ein.</p>}
           <div className="acts">

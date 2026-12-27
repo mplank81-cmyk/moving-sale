@@ -2,10 +2,10 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import type { Item, Plan, RoomDef, Side } from './types'
-import { TURN, displaySize, type Placed } from './placement'
+import { MOUNT_EDGE, TURN, displaySize, type Placed } from './placement'
 import { RAIL, WALL_H, WALL_T, fixturesOf } from './fixtures'
 import { Kit, decorate } from './decor'
-import { SHADE_LOW, SHADE_SIDE, SHADE_TOP, badgeCanvas, loadImage, makeSticker, noteCanvas, shadeCanvas, type Sticker } from './sticker'
+import { SHADE_LOW, SHADE_SIDE, SHADE_TOP, badgeCanvas, castCanvas, grips, loadImage, makeSticker, noteCanvas, shadeCanvas, type Sticker } from './sticker'
 
 export interface SceneItem { item: Item; url: string; note: string | null }
 export interface Callbacks { onItem(id: string): void; onRoom(id: string): void; /** false: Hier gibt es nichts zu öffnen. */ onCloset(room: string): boolean; onLabels(p: Record<string, { x: number; y: number }>): void }
@@ -58,7 +58,7 @@ export class Scene {
   private down: { x: number; y: number } | null = null
   private ro: ResizeObserver
   /** Deko, die nur bei raumhohen Wänden zu sehen ist: Lampen, Vorhänge, Spiegel. */
-  private highs: THREE.Mesh[] = []; private skirt = new Kit()
+  private lamps: { m: THREE.Mesh; x: number; z: number }[] = []; private highs: THREE.Mesh[] = []; private skirt = new Kit()
   private sold = tex(badgeCanvas('Sold', '#d93a2b')); private pending = tex(badgeCanvas('On hold', '#51657a'))
   private geo = new Map<string, THREE.BufferGeometry>(); private mats = new Map<string, THREE.Material>()
   private calls: Callbacks
@@ -122,7 +122,8 @@ export class Scene {
     // Die Decke ist nur von unten zu sehen, von oben schaut man hindurch.
     if (r.type !== 'balcony') { const c = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), new THREE.MeshBasicMaterial({ color: '#f7f6f2' })); c.rotation.x = Math.PI / 2; c.position.set(r.x + r.w / 2, WALL_H, r.z + r.d / 2); this.scene.add(c) }
     const rootFx = fx, deco = decorate(r)
-    { const a = deco.always.mesh(), h = deco.high.mesh(); if (a) g.add(a); if (h) { h.castShadow = false; g.add(h); this.highs.push(h) } }
+    { const a = deco.always.mesh(), h = deco.high.mesh(); if (a) g.add(a); if (h) { h.castShadow = false; g.add(h); this.highs.push(h) }
+      for (const l of deco.lamps) { const m = l.kit.mesh(); if (m) { m.castShadow = false; g.add(m); this.lamps.push({ m, x: r.x + l.x, z: r.z + l.z }) } } }
     for (const x of fixturesOf(r)) {
       const fx = new THREE.Group(); rootFx.add(fx)
       const y0 = x.kind === 'closet' ? x.y : 0
@@ -233,7 +234,7 @@ export class Scene {
   setCloset(room: string, open: boolean) { const c = this.closets[room]; if (!c || c.bare) return; c.to = open ? 1 : 0; if (this.reduced) c.open = c.to; this.doors(); this.wake() }
   hasCloset(room: string) { return !!this.closets[room] }
   focusCloset(room: string) { const f = this.furniture.find(x => x.closet && x.room === room); if (!f) return; if (this.room?.id === room) this.approach(f); else this.next = f }
-  private approach(f: Furniture) { this.fly(this.view(f.c, f.w, f.h, false)) }
+  private approach(f: Furniture) { this.fly(this.view(f.c, f.w, f.h, false, undefined, undefined, 2)) }
   focusItem(id: string | null) {
     this.focus = id
     const n = id ? [...this.nodes.values()].find(x => x.id === id) : undefined
@@ -274,38 +275,41 @@ export class Scene {
   private fov() { return Math.min(FOV, 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(43)) / this.cam.aspect))) }
   /** Platz im Raum, von dem aus man am meisten sieht, bevorzugt am vorderen Ende. */
   private entrance(r: RoomDef): Pose {
-    const own = [...this.nodes.values()].filter(n => n.room === r.id && n.placed.spot.kind !== 'closet').map(n => ({ c: this.center(n), low: n.placed.spot.kind === 'floor' ? 0 : n.group.position.y }))
+    const own = [...this.nodes.values()].filter(n => n.room === r.id && n.placed.spot.kind !== 'closet').map(n => ({ c: this.center(n), star: n.placed.spot.kind === 'wall' && n.placed.item.mount ? n.placed.spot.n ?? 0 : null, low: n.placed.spot.kind === 'floor' ? 0 : n.group.position.y }))
     const mid = new THREE.Vector3(r.x + r.w / 2, .9, r.z + .3), cam = new THREE.PerspectiveCamera(this.fov(), this.cam.aspect, .05, 60)
     if (own.length) mid.lerp(own.reduce((s, n) => s.add(n.c), new THREE.Vector3()).divideScalar(own.length), .7)
+    // Hängt etwas an einer Halterung, ist es der Blickfang: möglichst gerade und nah davor.
+    const star = own.find(n => n.star !== null); if (star) mid.lerp(star.c, .6)
     let best: { s: number; pose: Pose } | null = null
     for (const u of [.5, 0, 1, .25, .75]) for (const back of [.35, .7, r.d * .3, r.d * .5]) {
       const x = r.x + .4 + u * (r.w - .8), z = r.z + r.d - back; if (!this.standable(x, z)) continue
       const far = Math.max(.6, Math.hypot(mid.x - x, mid.z - z)), yaw = Math.atan2(x - mid.x, z - mid.z)
-      for (const pitch of [-.12, -.28, -.42]) {
+      for (const pitch of star ? [-.04, -.12, -.2] : [-.12, -.28, -.42]) {
         const pose = this.stance(x, z, yaw, pitch); cam.position.copy(pose.p); cam.quaternion.copy(pose.q); cam.updateMatrixWorld()
         const seen = (v: THREE.Vector3) => { const q = v.clone().project(cam); return q.z < 1 && Math.abs(q.x) < .92 && Math.abs(q.y) < .94 }
         let s = (u === 0 || u === 1 ? .3 : 0) - back * .15 + Math.min(2.7, far) * .25 + pitch
         for (const n of own) { const d = Math.hypot(n.c.x - x, n.c.z - z); s += (d < .8 ? -2 : 0) + (seen(n.c) ? 1 : 0) + (seen(n.c.clone().setY(n.low)) ? .5 : 0) }
+        if (star) { const d = Math.hypot(star.c.x - x, star.c.z - z), front = (Math.sin(star.star!) * (x - star.c.x) + Math.cos(star.star!) * (z - star.c.z)) / d; s += front * 3 - Math.abs(d - 2.5) * 1.2 + ([-.75, .75].every(y => [-.8, .8].every(o => seen(star.c.clone().add(new THREE.Vector3(Math.cos(star.star!) * o, y, -Math.sin(star.star!) * o))))) ? 3 : 0) - own.filter(n => Math.hypot(n.c.x - x, n.c.z - z) < 1.4).length * 2 }
         if (!best || s > best.s) best = { s, pose }
       }
     }
     return best?.pose ?? this.stance(r.x + r.w / 2, r.z + r.d * .7, 0, -.16)
   }
   /** Davorstellen: ganz im Bild, nie hinter einer Wand und möglichst nichts dazwischen. */
-  private view(c: THREE.Vector3, w: number, h: number, floor: boolean, self?: Node3, n?: number): Pose {
+  private view(c: THREE.Vector3, w: number, h: number, floor: boolean, self?: Node3, n?: number, /** Wie wichtig gerade davor ist, bei Schränken wegen der offenen Türen. */ straight = .45): Pose {
     const tv = Math.tan(THREE.MathUtils.degToRad(this.fov() / 2)), asp = this.cam.aspect, want = Math.max(h * 1.2 / 2 / tv, w * 1.2 / 2 / tv / asp, floor ? 1.1 : .8)
     const walls = this.solids.filter(s => !(c.x > s.x0 && c.x < s.x1 && c.z > s.z0 && c.z < s.z1)), room = this.furniture.length ? this.roomAt(c.x, c.z) : null
     let best: { cost: number; x: number; z: number; d: number } | null = null
     for (const k of [1.15, 1, .85, .7, .55, .42]) for (const a of floor && n === undefined ? [0, .4, -.4, .8, -.8, 1.25, -1.25, 1.9, -1.9, 2.6, -2.6, Math.PI] : [0, .3, -.3, .6, -.6]) {
       const d = want * k, x = c.x + Math.sin(a + (n ?? 0)) * d, z = c.z + Math.cos(a + (n ?? 0)) * d
       if (!this.standable(x, z) || walls.some(s => crosses(s, c.x, c.z, x, z))) continue
-      const cost = Math.abs(1.05 - k) * 3 + Math.abs(a) * .45 + (self ? this.between(self, x, z).length * .7 : 0) + (this.roomAt(x, z) === room ? 0 : .3)
+      const cost = Math.abs(1.05 - k) * 3 + Math.abs(a) * straight + (self ? this.between(self, x, z).length * .7 : 0) + (this.roomAt(x, z) === room ? 0 : .3)
       if (!best || cost < best.cost) best = { cost, x, z, d }
     }
     const b = best ?? { x: c.x + Math.sin(n ?? 0) * .7, z: c.z + Math.cos(n ?? 0) * .7, d: .7 }
     // Schräg von oben fotografierte Dinge auch von oben ansehen, sonst hängt ihr hinteres Ende in der Luft.
     const lift = floor && self?.sticker ? Math.max(0, ...self.sticker.feet.map(f => f.y)) * h : 0
-    const p = new THREE.Vector3(b.x, Math.max(THREE.MathUtils.clamp(c.y + b.d * .2, .55, 1.7), Math.min(1.5, .55 + lift * 2.8)), b.z), need = 2 * Math.atan(Math.max(h * 1.2, w * 1.2 / asp) / 2 / p.distanceTo(c))
+    const p = new THREE.Vector3(b.x, Math.max(THREE.MathUtils.clamp(c.y + b.d * (self?.placed.item.mount ? .03 : .2), .55, 1.7), Math.min(1.5, .55 + lift * 2.8)), b.z), need = 2 * Math.atan(Math.max(h * 1.2, w * 1.2 / asp) / 2 / p.distanceTo(c))
     return look(p, c, THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(need), 24, 84))
   }
   /** Bodenartikel, die zwischen Standpunkt und Artikel stehen. */
@@ -361,7 +365,7 @@ export class Scene {
   /* ---------- Artikel ---------- */
   private add(key: string, room: string, p: Placed, d: SceneItem): Node3 {
     const def = this.plan.rooms.find(r => r.id === room)!, group = new THREE.Group(), face = new THREE.Group()
-    group.position.set(def.x + p.spot.x, p.spot.y, def.z + p.spot.z); group.add(face); this.scene.add(group)
+    group.position.set(def.x + p.spot.x, p.spot.y, def.z + p.spot.z); group.add(face); this.scene.add(group); if (p.spot.kind === 'wall') face.rotation.y = p.spot.n ?? 0
     const n: Node3 = { id: p.item.id, room, placed: p, group, face, home: group.position.clone(), size: new THREE.Vector2(.4, .4), last: d }
     this.nodes.set(key, n)
     void loadImage(d.url).then(img => {
@@ -375,10 +379,21 @@ export class Scene {
         // Schräg fotografierte Dinge brauchen hinten Platz, damit auch das hintere Rad noch auf dem Boden steht.
         if (p.spot.n !== undefined) { const y = Math.max(0, ...st.feet.map(f => f.y)) * want.h, more = Math.min(.75, Math.max(0, 2.4 * y / (EYE - y) - want.w / 2 * Math.sin(TURN))); n.home.x += Math.sin(p.spot.n) * more; n.home.z += Math.cos(p.spot.n) * more; group.position.copy(n.home) }
       }
+      if (p.item.mount && p.spot.kind === 'wall') this.mount(n, img, st)
       this.tag(n, n.last); if (this.focus === n.id) this.focusItem(n.id); else if (this.focus) this.doors()
       this.wake()
     }).catch(() => { /* Artikel bleibt über die Liste erreichbar */ })
     return n
+  }
+  /** Holzwand, Halterung und Schatten hinter einem hängenden Artikel. Gehört zum Artikel und verschwindet mit ihm. */
+  private mount(n: Node3, img: HTMLImageElement, st: Sticker) {
+    const { x: w, y: h } = n.size, iw = w * (1 - 2 * st.pad / st.aspect), ih = h * (1 - 2 * st.pad), back = WALL_T - n.placed.spot.z, kit = new Kit(), W = w + MOUNT_EDGE * 2, H = h + MOUNT_EDGE * 2, N = Math.round(H / .19)
+    kit.box(W - .02, H - .02, .012, 0, -H / 2 + .01, back + .006, '#a98f69', 0)
+    for (let i = 0; i < N; i++) kit.box(W, H / N - .007, .02, 0, -H / 2 + i * H / N, back + .02, ['#dcc6a2', '#d3bb95', '#d8c19b'][i * 2 % 3]!, .004)
+    // Zwei Arme greifen unter den Artikel und ragen ein kleines Stück davor heraus.
+    for (const g of grips(img)) { const x = g.x * iw, y = g.y * ih - st.pad * h * .7; kit.box(.06, .17, .016, x, y - .11, back + .036, '#4a5560', .005); kit.box(.034, .03, .05 - back, x, y - .03, (back + .05) / 2, '#4a5560', .008) }
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(iw * 1.25, ih + iw * .25), new THREE.MeshBasicMaterial({ map: tex(castCanvas(img)), transparent: true, depthWrite: false })); s.position.set(.03, -.045, back + .034)
+    const m = kit.mesh()!; m.castShadow = false; n.face.add(m, s)
   }
   private tag(n: Node3, d: SceneItem) {
     n.last = d; if (!n.mesh) return
@@ -445,20 +460,32 @@ export class Scene {
   }
   private draw() {
     const cam = this.cam.position, up = this.grow > .001
-    for (const w of this.walls) { w.full.visible = up; w.low.visible = !up; for (const h of this.highs) h.visible = this.grow > .6; if (up) w.full.scale.y = THREE.MathUtils.lerp(CUT / WALL_H, 1, this.grow) }
+    for (const w of this.walls) { w.full.visible = up; w.low.visible = !up; for (const h of this.highs) h.visible = this.grow > .6; for (const l of this.lamps) l.m.visible = this.grow > .6 && Math.hypot(l.x - this.cam.position.x, l.z - this.cam.position.z) > 1.1; if (up) w.full.scale.y = THREE.MathUtils.lerp(CUT / WALL_H, 1, this.grow) }
+    // An der Halterung hängt es über der Schnitthöhe. In der Übersicht rutscht es so weit herunter, dass es vor der Wand bleibt.
+    for (const n of this.nodes.values()) if (n.placed.spot.kind === 'wall' && n.placed.item.mount) n.group.position.y = n.home.y - (1 - this.grow) * Math.max(0, n.home.y + n.size.y / 2 + MOUNT_EDGE - CUT)
     // Fotos drehen sich zum Betrachter. Auf Möbeln nur ein Stück, damit sie im Regal bleiben.
     for (const n of this.nodes.values()) if (n.placed.spot.kind !== 'wall') {
       const side = n.placed.spot.n, base = side ?? 0, lim = side !== undefined ? THREE.MathUtils.lerp(1.25, TURN, this.grow) : n.placed.spot.kind !== 'floor' ? .6 : this.inside ? Math.PI : 1.15
       // Von oben rücken Artikel an den Seitenwänden etwas vor und drehen sich weiter mit, sonst sähe man sie nur von der Kante.
-      if (side) n.group.position.x = n.home.x + Math.sin(side) * (1 - this.grow) * n.size.x / 2 * (Math.sin(1.25) - Math.sin(TURN))
+      if (side) n.group.position.x = n.home.x + Math.sin(side) * (1 - this.grow) * (n.size.x / 2 * (Math.sin(1.25) - Math.sin(TURN)) + .2)
       const a = Math.atan2(cam.x - n.group.position.x, cam.z - n.group.position.z) - base
       n.face.rotation.y = base + THREE.MathUtils.clamp(Math.atan2(Math.sin(a), Math.cos(a)), -lim, lim); n.face.updateWorldMatrix(true, false); this.ground(n)
     }
     this.r.render(this.scene, this.cam)
-    if (!this.room) this.calls.onLabels(Object.fromEntries(this.plan.rooms.map(x => [x.id, this.project(new THREE.Vector3(x.x + x.w / 2, 0, x.z + x.d - .28))])))
+    // Hängt im Raum davor etwas an der Rückwand, rückt die Beschriftung ein Stück nach hinten, damit sie es nicht verdeckt.
+    const stars = [...this.nodes.values()].filter(n => n.placed.spot.kind === 'wall' && n.placed.item.mount).map(n => n.home)
+    if (!this.room) this.calls.onLabels(Object.fromEntries(this.plan.rooms.map(x => [x.id, this.project(new THREE.Vector3(x.x + x.w / 2, 0, x.z + x.d - (stars.some(p => p.z > x.z + x.d - .1 && p.z < x.z + x.d + 1 && Math.abs(p.x - x.x - x.w / 2) < 2) ? 1.5 : .28)))])))
   }
   private project(v: THREE.Vector3) { v.project(this.cam); return { x: (v.x + 1) / 2 * this.host.clientWidth, y: (1 - v.y) / 2 * this.host.clientHeight } }
   /** Für automatisierte Tests. */
+  /** Für Tests: Steht die Kamera frei vor dem Schrank, ganz im Bild und ohne Wand dazwischen? */
+  frames(room: string) {
+    const f = this.furniture.find(x => x.closet && x.room === room); if (!f) return null
+    this.cam.updateMatrixWorld(); const eye = this.cam.position, dir = f.c.clone().sub(eye), dist = dir.length(), seen = (o: THREE.Object3D | null): boolean => !o || (o.visible && seen(o.parent)), own = (o: THREE.Object3D | null): boolean => !!o && (o === f.g || own(o.parent))
+    const hit = [[0, 0], [-.4, .4], [.4, .4], [-.4, -.4], [.4, -.4]].some(([x, y]) => { const to = f.c.clone().add(new THREE.Vector3(x! * f.w, y! * f.h, 0)).sub(eye), l = to.length(); return new THREE.Raycaster(eye, to.normalize(), .02, l).intersectObjects(this.scene.children, true).some(h => h.object instanceof THREE.Mesh && seen(h.object) && !own(h.object) && h.distance < l - .4) })
+    const inView = [-1, 1].every(x => [-1, 1].every(y => { const v = f.c.clone().add(new THREE.Vector3(x * f.w / 2, y * f.h / 2, 0)).project(this.cam); return v.z < 1 && Math.abs(v.x) <= 1.02 && Math.abs(v.y) <= 1.02 }))
+    return { inView, blocked: hit, facing: Math.round(dir.z / dist * -100) / 100, dist: Math.round(dist * 100) / 100 }
+  }
   screenPos(id: string) { const n = [...this.nodes.values()].find(x => x.id === id); if (!n?.mesh) return null; return { ...this.project(n.mesh.getWorldPosition(new THREE.Vector3())), visible: n.group.visible } }
   get info(): Record<string, unknown> { return { nodes: this.nodes.size, loaded: [...this.nodes.values()].filter(n => n.mesh).length, busy: !!this.tween, room: this.room?.id ?? null, inside: this.inside, at: this.cam.position.toArray(), yaw: this.yaw, walls: this.walls.filter(w => (this.grow > .001 ? w.full : w.low).visible).length, allWalls: this.walls.length, tris: this.r.info.render.triangles, textures: this.r.info.memory.textures, calls: this.r.info.render.calls } }
   private resize() {

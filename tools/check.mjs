@@ -8,8 +8,19 @@ for (const i of items) {
   need(/^[a-z0-9]{1,8}$/.test(i.id) && !ids.has(i.id), `${n}: Nummer fehlt, ist ungültig oder doppelt`); ids.add(i.id)
   need(i.title?.trim() && rooms.has(i.room), `${n}: Titel oder Raum stimmt nicht`)
   need(['floor', 'surface', 'closet', 'wall'].includes(i.place) && ['available', 'pending', 'sold'].includes(i.status) && ['cutout', 'card'].includes(i.mode) && [undefined, 'clothes', 'book'].includes(i.kind), `${n}: Platz, Status oder Bildart unbekannt`)
+  need(i.mount === undefined || (i.mount === true && i.place === 'wall' && i.mode === 'cutout'), `${n}: mount geht nur mit true, place "wall" und freigestelltem Foto`)
   need(Number.isInteger(i.price) && i.price >= 0 && i.h > 0 && i.h < 4 && i.ar > 0, `${n}: Preis, Höhe oder Seitenverhältnis stimmt nicht`)
+  need(i.type === undefined || (i.kind === 'clothes' && ['top', 'pants', 'dress', 'skirt', 'jacket', 'shoes', 'accessory'].includes(i.type)), `${n}: type nur bei Kleidung, erlaubt sind top, pants, dress, skirt, jacket, shoes, accessory`)
+  need(i.dims === undefined || (Object.keys(i.dims).length && Object.entries(i.dims).every(([k, v]) => 'wdh'.includes(k) && Number.isFinite(v) && v > 0 && v <= 200)), `${n}: dims in Zoll angeben, z. B. {"w": 30, "d": 20, "h": 40}`)
   for (const f of [`photos/${i.id}`, ...(i.mode === 'cutout' ? [`cut/${i.id}`] : []), ...(i.more ?? []).map(m => `photos/${m}`), ...(i.full ? [i.id, ...(i.more ?? [])].map(m => `full/${m}`) : [])]) need(existsSync(at(`public/${f}.webp`)), `${n}: Bild ${f}.webp fehlt`)
+}
+for (const d of sale.deals ?? []) {
+  const n = `Paket „${d.title}“`, part = (d.items ?? []).map(x => items.find(i => i.id === x)), sum = part.reduce((s, i) => s + (i?.price ?? 0), 0), fit = items.filter(i => (d.items ? d.items.includes(i.id) : i.price > 0 && (!d.kind || i.kind === d.kind) && (d.upTo === undefined || i.price <= d.upTo)))
+  need(d.id && sale.deals.filter(x => x.id === d.id).length === 1 && d.title?.trim() && !d.title.includes('$'), `${n}: id fehlt oder ist doppelt, oder der Titel enthält einen Preis`)
+  need(Number.isInteger(d.price) && d.price > 0, `${n}: Preis in ganzen Dollar angeben`)
+  need(part.every(Boolean) && new Set(d.items).size === part.length, `${n}: enthält unbekannte oder doppelte Artikel`)
+  if (d.count === undefined) need(part.length >= 2 && part.length <= 30 && sum > d.price, `${n}: braucht 2 bis 30 Artikel und muss billiger sein als einzeln ($${sum})`)
+  else need(Number.isInteger(d.count) && d.count >= 2 && d.count <= 30 && (d.items || d.kind) && fit.length >= d.count, `${n}: count, items oder kind stimmt nicht, oder es passen zu wenige Artikel`)
 }
 const c = sale.contact
 need(c.sms || c.whatsapp || c.email, 'Kein Kontaktweg eingetragen')

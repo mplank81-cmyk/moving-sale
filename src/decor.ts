@@ -29,7 +29,7 @@ export class Kit {
   }
 }
 
-export interface Decor { /** Immer sichtbar. */ always: Kit; /** Nur innen, bei raumhohen Wänden. */ high: Kit }
+export interface Decor { /** Immer sichtbar. */ always: Kit; /** Nur innen, bei raumhohen Wänden. */ high: Kit; /** Hängelampen einzeln, damit keine direkt vor der Nase hängt. */ lamps: { kit: Kit; x: number; z: number }[] }
 
 function plant(k: Kit, x: number, y: number, z: number, s = 1) {
   k.cyl(.15 * s, .11 * s, .26 * s, x, y + .13 * s, z, C.pot); k.cyl(.135 * s, .135 * s, .02, x, y + .255 * s, z, '#a8937c')
@@ -42,7 +42,7 @@ function carton(k: Kit, x: number, y: number, z: number, w = .42, h = .32, d = .
 function onWall(r: RoomDef, s: Side) { return (a: number, off: number): [number, number] => s === 'back' ? [a, off] : s === 'front' ? [a, r.d - off] : s === 'left' ? [off, a] : [r.w - off, a] }
 
 export function decorate(r: RoomDef): Decor {
-  const always = new Kit(), high = new Kit(), k = always, fx = fixturesOf(r), first = (...n: string[]) => fx.find(f => n.includes(f.kind))
+  const lamps: Decor['lamps'] = [], always = new Kit(), high = new Kit(), k = always, fx = fixturesOf(r), first = (...n: string[]) => fx.find(f => n.includes(f.kind))
   const shelf = first('shelf')
   // Vorhänge neben jedem Fenster
   if (r.type === 'living' || r.type === 'bedroom') for (const w of r.window ?? []) {
@@ -72,7 +72,7 @@ export function decorate(r: RoomDef): Decor {
     // Fliesenspiegel
     const cs = fx.filter(f => f.kind === 'counter'); if (cs.length) { const a = Math.min(...cs.map(f => f.x)), b = Math.max(...cs.map(f => f.x + f.w)); k.box(b - a, .5, .012, (a + b) / 2, .94, .068, '#f7f8f6', 0); for (let i = 1; i < 5; i++) k.box(b - a, .004, .014, (a + b) / 2, .94 + i * .1, .069, '#dfe3e2', 0); for (let x = a + .2; x < b; x += .2) k.box(.004, .5, .014, x, .94, .069, '#dfe3e2', 0) }
     if (stove) { k.box(stove.w - .02, .015, stove.d - .04, stove.x + stove.w / 2, stove.h + .015, stove.z + stove.d / 2, '#6f7a82', .004); for (const [a, b] of [[-.14, -.14], [.14, -.14], [-.14, .14], [.14, .14]] as const) k.cyl(.075, .075, .012, stove.x + stove.w / 2 + a, stove.h + .034, stove.z + stove.d / 2 + b, '#98a2a9') }
-    if (isle) for (const t of [.27, .73]) { const x = isle.x + isle.w * t, z = isle.z + isle.d / 2; high.cyl(.004, .004, .7, x, 2.25, z, C.dark, 0, 0, 6); high.cyl(.05, .15, .17, x, 1.86, z, C.slate) }
+    if (isle) for (const t of [.27, .73]) { const x = isle.x + isle.w * t, z = isle.z + isle.d / 2, kit = new Kit(); kit.cyl(.004, .004, .7, x, 2.25, z, C.dark, 0, 0, 6); kit.cyl(.05, .15, .17, x, 1.86, z, C.slate); lamps.push({ kit, x, z }) }
   }
   if (r.type === 'bath') {
     const s = first('sink'), t = first('tub')
@@ -96,7 +96,7 @@ export function decorate(r: RoomDef): Decor {
     plant(k, .26, 0, .3, 1)
   }
   if (r.type === 'garage') garage(r, k, high)
-  return { always, high }
+  return { always, high, lamps }
 }
 
 function garage(r: RoomDef, k: Kit, high: Kit) {

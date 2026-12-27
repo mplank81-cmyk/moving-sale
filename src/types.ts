@@ -38,6 +38,9 @@ export interface Item {
   ar: number
   mode: 'cutout' | 'card'
   /** Wie es im Schrank gezeigt wird: Kleidung hängt, Bücher klappen auf. */ kind?: 'clothes' | 'book'
+  /** Art des Kleidungsstücks, für den Filter im Schrank. */ type?: Wear
+  /** Maße in Zoll: Breite, Tiefe, Höhe. Nur was nachgemessen ist. */ dims?: { w?: number; d?: number; h?: number }
+  /** Hängt groß an einer Halterung an der besten freien Wand, zum Beispiel ein Fahrrad. Nur mit place "wall". */ mount?: boolean
   size?: string; condition?: string; note?: string; tags?: string[]
   /** Zusätzliche Fotos in photos/. Standard ist photos/<id>.webp. */
   more?: string[]
@@ -45,7 +48,14 @@ export interface Item {
   full?: boolean
   credit?: string
 }
+export type Wear = 'top' | 'pants' | 'dress' | 'skirt' | 'jacket' | 'shoes' | 'accessory'
+/**
+ * Paket oder Mengenpreis. Ohne count: alle items zusammen für price. Mit count: beliebige count Teile für price,
+ * gewählt aus items oder nach kind, mit upTo nur Teile bis zu diesem Einzelpreis.
+ */
+export interface Deal { id: string; /** Ohne Preis, z. B. "All 14 books". */ title: string; price: number; items?: string[]; count?: number; kind?: Item['kind']; upTo?: number }
 export interface Sale {
+  deals?: Deal[]
   /** Name im Copyright-Hinweis. */ owner?: string
   title: string; intro: string; area: string
   /** Letzter Tag, JJJJ-MM-TT, Ortszeit. */

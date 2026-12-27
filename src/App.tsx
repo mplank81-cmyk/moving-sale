@@ -2,11 +2,12 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { Item, Plan, Sale } from './types'
 import { arrange, type Placed } from './placement'
 import { fixturesOf, spotsOf } from './fixtures'
-import { countdown, compose, daysLeft, links, matches, dayParts, money, parseOffer, pickupDays, priceOf, slotLabel, slotText, type Pick } from './message'
+import { countdown, compose, daysLeft, dimsText, links, matches, dayParts, money, parseOffer, pickupDays, priceOf, slotLabel, slotText, type Pick } from './message'
 import type { Api, Live, Mine, Notes } from './api'
 import { Scene, webgl } from './scene'
 import { Zoom } from './Zoom'
 import { Carousel } from './Carousel'
+import { bill, dealName, explain, isSet, offered, type Offered } from './deals'
 
 const KEY = 'moving-sale-list-v1'
 /** Eigene Reservierung auf diesem Gerät. id ist geheim: Damit lässt sie sich ansehen und stornieren. */
@@ -69,7 +70,11 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
   const cart = (id: string) => { const c = shared?.carts[id], left = c ? Math.min(900, Math.ceil((c.until - now) / 1000)) : 0; return c && left > 0 ? { mine: c.mine, left, text: countdown(left) } : null }
   /** Alle Angebote unter dem Preis, höchstes zuerst. Das eigene zählt sofort mit. */
   const bidsOn = (i: Item) => { const a = (shared?.bids[i.id] ?? []).filter(n => n < i.price), p = picks.find(x => x.id === i.id)?.offer; return p && !a.includes(p) ? [...a, p].sort((x, y) => y - x) : a }
-  const [q, setQ] = useState(''), [filter, setFilter] = useState('all'), [hideSold, setHideSold] = useState(false)
+  const [q, setQ] = useState(''), [filter, setFilter] = useState('all'), [hideSold, setHideSold] = useState(false), [onlyFree, setOnlyFree] = useState(false), listTop = useRef<HTMLElement>(null)
+  const gifts = items.filter(i => i.price === 0 && i.status !== 'sold'), freeView = onlyFree && gifts.length > 0
+  const showFree = () => { setOnlyFree(true); setQ(''); setFilter('all') }
+  // Direktlink …/#free, zum Beispiel für eine Anzeige.
+  useEffect(() => { if (hash === 'free') { showFree(); listTop.current?.scrollIntoView({ block: 'start' }) } }, [hash])
   const dialog = useRef<HTMLDialogElement>(null), top = useRef<HTMLDivElement>(null)
   const left = daysLeft(sale.lastDay), can = (i?: Item) => !!i && i.status !== 'sold' && !(api && i.status === 'pending') && !(cart(i.id)?.mine === false && !picks.find(p => p.id === i.id)?.offer), open = picks.filter(p => can(items.find(i => i.id === p.id)))
   // Stand der eigenen Reservierungen: Die Verkäufer können sie bestätigen oder freigeben.
@@ -97,6 +102,27 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
       await refresh()
     })()
   }
+  const dropAll = (ids: string[]) => {
+    setMine(m => ({ ...m, picks: m.picks.filter(x => !ids.includes(x.id)) }))
+    if (api && shared) void Promise.all(ids.filter(id => shared.carts[id]?.mine).map(id => api.hold(id, false))).catch(() => {}).then(refresh)
+  }
+  /** Ganzes Paket nehmen: entweder alle Teile oder keines. Gibt zurück, was dazwischenkam. */
+  const takeSet = async (o: Offered): Promise<string> => {
+    const ids = [...o.ids].sort(), before = new Map(picks.map(p => [p.id, p]))
+    if (api && shared) {
+      const fresh = ids.filter(id => !shared.carts[id]?.mine), got: string[] = []
+      const grab = async (id: string) => { const r = await api.hold(id, true); if (r) got.push(id); return r !== false }
+      try {
+        // Das erste Teil entscheidet, wer schneller war. Sonst könnten sich zwei gegenseitig blockieren.
+        const all = !fresh.length || (await grab(fresh[0]!) && (await Promise.all(fresh.slice(1).map(grab))).every(Boolean))
+        if (!all) { await Promise.all(got.map(id => api.hold(id, false))); await refresh(); return 'Someone just took one of these. The set is no longer complete.' }
+        await Promise.all(ids.filter(id => before.get(id)?.offer).map(id => api.bid(id, null)))
+      } catch { await Promise.all(got.map(id => api.hold(id, false))).catch(() => {}); return 'No connection. Please try again.' }
+    }
+    setMine(m => ({ ...m, picks: [...m.picks.filter(p => !ids.includes(p.id)), ...ids.map(id => ({ id }))] }))
+    await refresh(); return ''
+  }
+  const offers = offered(sale.deals, items, i => can(i) && i.status === 'available' && cart(i.id)?.mine !== false, id => picks.some(p => p.id === id && !p.offer))
   // Angebote, die nur auf diesem Gerät liegen (Funkloch oder ältere Version), nachreichen.
   const tried = useRef(new Set<string>())
   useEffect(() => {
@@ -113,7 +139,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
   }
   const notes = Object.fromEntries(items.map(i => [i.id, noteOf(i)])), soon = open.map(p => cart(p.id)).filter(c => c?.mine).sort((a, b) => a!.left - b!.left)[0]
 
-  const found = items.filter(i => (filter === 'all' || i.room === filter) && (!hideSold || i.status !== 'sold') && matches(i, q))
+  const found = items.filter(i => (!freeView || (i.price === 0 && i.status !== 'sold')) && (filter === 'all' || i.room === filter) && (!hideSold || i.status !== 'sold') && matches(i, q))
     .sort((a, b) => Number(a.status === 'sold') - Number(b.status === 'sold'))
   const names = Object.fromEntries(plan.rooms.map(r => [r.id, r.name])), used = plan.rooms.filter(r => items.some(i => i.room === r.id))
 
@@ -125,18 +151,23 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
     </header>
     {down && <p className="sample">Reservations are not available right now. You can still send us your list as a message.</p>}
     <div className={`view ${item ? 'has-item' : ''}`} ref={top}>
-      <Stage plan={plan} items={items} room={room} item={item} notes={notes} go={go} names={names} />
-      {item && <Detail key={item.id} item={item} pick={picks.find(p => p.id === item.id)} set={p => setPick(item.id, p)} close={() => go(item.room)} openList={openList} roomName={names[item.room] ?? ''} reserve={!!api} mine={own.has(item.id)} sale={sale} cart={cart(item.id)} bids={bidsOn(item)} shared={!!shared} />}
+      <Stage plan={plan} items={items} room={room} item={item} notes={notes} go={go} names={names} offers={offers} takeSet={takeSet} />
+      {item && <Detail key={item.id} item={item} pick={picks.find(p => p.id === item.id)} set={p => setPick(item.id, p)} close={() => go(item.room)} openList={openList} roomName={names[item.room] ?? ''} reserve={!!api} mine={own.has(item.id)} sale={sale} cart={cart(item.id)} bids={bidsOn(item)} shared={!!shared} offers={offers.filter(o => o.ids.includes(item.id))} takeSet={takeSet} />}
     </div>
     <main>
-      <section aria-labelledby="all">
+      <section aria-labelledby="all" ref={listTop}>
         <div className="tools">
           <h2 id="all">Everything for sale</h2>
           <input id="q" type="search" placeholder="Search, for example desk" aria-label="Search items" value={q} onChange={e => setQ(e.target.value)} />
           <select id="room" aria-label="Room" value={filter} onChange={e => setFilter(e.target.value)}><option value="all">All rooms</option>{used.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
           <label className="check"><input id="hide" type="checkbox" checked={hideSold} onChange={e => setHideSold(e.target.checked)} /> Hide sold</label>
         </div>
-        <p className="count" aria-live="polite">{found.length} {found.length === 1 ? 'item' : 'items'}</p>
+        {offers.some(o => o.ok) && !freeView && !q && filter === 'all' && <ul className="deals" aria-label="Deals">{offers.filter(o => o.ok).map(o => <li key={o.deal.id}>
+          <span className="pile">{o.ids.slice(0, 3).map(id => <img key={id} src={photo(id)} alt="" loading="lazy" />)}</span>
+          <span><strong>{dealName(o.deal)}</strong><small>{isSet(o.deal) ? `${money(o.was)} one by one` : 'Comes off by itself on your list'}</small></span>
+          <button className="btn" onClick={() => show(o.ids[0]!)}>{isSet(o.deal) ? 'See the set' : 'Browse'}</button></li>)}</ul>}
+        <div className="countrow"><p className="count" aria-live="polite">{freeView ? `${found.length} free ${found.length === 1 ? 'item' : 'items'}, yours if you pick ${found.length === 1 ? 'it' : 'them'} up` : `${found.length} ${found.length === 1 ? 'item' : 'items'}`}</p>
+          {!!gifts.length && <button className="chip" aria-pressed={freeView} onClick={() => { if (freeView) { setOnlyFree(false); if (hash === 'free') go('') } else showFree() }}>{freeView ? 'Show everything' : <>Free stuff <span>{gifts.length}</span></>}</button>}</div>
         {found.length ? <ul className="grid">{found.map(i => { const p = picks.find(x => x.id === i.id); const n = notes[i.id]?.split('\n'); return <li key={i.id} className={i.status}>
           <button onClick={() => show(i.id)}>
             <img src={photo(i.id)} alt="" loading="lazy" />
@@ -144,7 +175,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
             {n && <span className={`postit ${n[1] ? 'two' : ''}`}>{n[0]}{n[1] && <small>{n[1]}</small>}</span>}
             <span className="row"><strong>{i.title}</strong><b>{money(i.price)}</b></span><small>{names[i.room]} · #{i.id}{p && can(i) ? ' · On your list' : ''}</small>
           </button></li> })}</ul>
-          : !items.length ? <p className="empty">No items yet.</p> : <p className="empty">Nothing matches “{q}”. <button className="link" onClick={() => { setQ(''); setFilter('all') }}>Show everything</button></p>}
+          : !items.length ? <p className="empty">No items yet.</p> : <p className="empty">Nothing matches “{q}”. <button className="link" onClick={() => { setQ(''); setFilter('all'); setOnlyFree(false) }}>Show everything</button></p>}
       </section>
       <section className="how" aria-labelledby="how">
         <h2 id="how">How it works</h2>
@@ -159,11 +190,11 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
       </section>
     </main>
     <footer><p>Private moving sale, {sale.area}. Room layout is simplified and not to scale. Only items listed here are for sale.{api && ' We use your name and phone number only for this sale and delete them afterwards.'}</p><p className="copy">© 2026{sale.owner ? ` ${sale.owner}` : ''}. All rights reserved. Concept, design and software of this page may not be copied or reused without permission.</p>{(api || down) && <a href="#seller">Seller login</a>}</footer>
-    <ListDialog refer={dialog} sale={sale} items={items} picks={picks} mine={mine} setMine={setMine} setPick={setPick} show={id => { dialog.current?.close(); show(id) }} api={api} refresh={refresh} can={can} states={states} booked={booked} cart={cart} />
+    <ListDialog refer={dialog} sale={sale} items={items} picks={picks} mine={mine} setMine={setMine} setPick={setPick} show={id => { dialog.current?.close(); show(id) }} api={api} refresh={refresh} can={can} states={states} booked={booked} cart={cart} dropAll={dropAll} />
   </>
 }
 
-function Stage({ plan: given, items, room, item, notes, go, names }: { plan: Plan; items: Item[]; room: string | null; item: Item | null; notes: Record<string, string | null>; go: (h: string) => void; names: Record<string, string> }) {
+function Stage({ plan: given, items, room, item, notes, go, names, offers, takeSet }: { offers: Offered[]; takeSet: (o: Offered) => Promise<string>; plan: Plan; items: Item[]; room: string | null; item: Item | null; notes: Record<string, string | null>; go: (h: string) => void; names: Record<string, string> }) {
   const [narrow] = useState(() => window.matchMedia('(max-width: 640px) and (orientation: portrait)').matches), plan = useMemo(() => (narrow ? { rooms: given.rooms.map(r => (r.narrow ? { ...r, ...r.narrow } : r)) } : given), [given, narrow])
   const host = useRef<HTMLDivElement>(null), scene = useRef<Scene | null>(null)
   const [gl] = useState(webgl), [closets, setClosets] = useState<Record<string, boolean>>({}), [pages, setPages] = useState<Record<string, number>>({})
@@ -222,7 +253,7 @@ function Stage({ plan: given, items, room, item, notes, go, names }: { plan: Pla
     {gl ? <div className="canvas" ref={host} onPointerUp={e => { if (room && e.target instanceof HTMLCanvasElement) setMoved(true) }}>
       {room && !item && !moved && !reel && <p className="tip">Drag to look around. Tap the floor to walk.</p>}
       {!room && shown.map(r => labels[r.id] && <button key={r.id} className="label" style={{ transform: `translate(-50%,-50%) translate(${labels[r.id]!.x}px,${labels[r.id]!.y}px)` }} onClick={() => go(r.id)}>{names[r.id]} <span>{count(r.id)}</span></button>)}
-      {reel && <Carousel key={room} items={stash} at={item?.id ?? null} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? photo(i.id) : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} />}
+      {reel && <Carousel key={room} items={stash} at={item?.id ?? null} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? photo(i.id) : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} offers={offers} takeSet={takeSet} />}
       <div className="over">
         {!!closet && !item && !reel && <button className="btn" onClick={() => toggle(room!)}>{doored ? `Open ${what} (${closet} inside)` : `Browse ${what} (${closet})`}</button>}
         {room && !item && layouts[room]!.length > 1 && <button className="btn" onClick={() => setPages(p => ({ ...p, [room]: (page + 1) % layouts[room]!.length }))}>More items ({page + 1} of {layouts[room]!.length})</button>}
@@ -232,10 +263,10 @@ function Stage({ plan: given, items, room, item, notes, go, names }: { plan: Pla
   </div>
 }
 
-function Detail({ item: i, pick, set, close, openList, roomName, reserve, mine, sale, cart, bids, shared }: { cart: { mine: boolean; left: number; text: string } | null; bids: number[]; shared: boolean; reserve: boolean; mine: boolean; sale: Sale; item: Item; pick?: Pick; set: (p: Pick | null) => void; close: () => void; openList: () => void; roomName: string }) {
+function Detail({ item: i, pick, set, close, openList, roomName, reserve, mine, sale, cart, bids, shared, offers, takeSet }: { offers: Offered[]; takeSet: (o: Offered) => Promise<string>; cart: { mine: boolean; left: number; text: string } | null; bids: number[]; shared: boolean; reserve: boolean; mine: boolean; sale: Sale; item: Item; pick?: Pick; set: (p: Pick | null) => void; close: () => void; openList: () => void; roomName: string }) {
   const [raw, setRaw] = useState(pick?.offer ? String(pick.offer) : ''), [err, setErr] = useState(''), [img, setImg] = useState(0), [zoom, setZoom] = useState(false)
   const next = links(sale.contact, `Hi! Is #${i.id} ${i.title} still on hold? I would take it if it becomes available.`), ask = next.sms ?? next.whatsapp ?? next.email
-  const all = [i.id, ...(i.more ?? [])], offers = i.offers !== false && i.price > 1
+  const all = [i.id, ...(i.more ?? [])], haggle = i.offers !== false && i.price > 1
   const send = (e: React.FormEvent) => { e.preventDefault(); const r = parseOffer(raw, i.price); if (!r.ok) { setErr(r.error); return } if (!r.offer && cart?.mine === false) { setErr(`Your offer must be below ${money(i.price)}.`); return } setErr(''); set({ id: i.id, ...(r.offer ? { offer: r.offer } : {}) }) }
   const best = !bids.length ? null : pick?.offer ? (pick.offer >= bids[0]! ? (bids.length > 1 ? `Yours is the highest of ${bids.length} offers.` : 'So far yours is the only offer.') : `The highest offer is ${money(bids[0]!)}.`) : `${bids.length === 1 ? '1 offer' : `${bids.length} offers`} so far, highest ${money(bids[0]!)}.`
   return <aside className="detail" aria-label={i.title}>
@@ -244,7 +275,7 @@ function Detail({ item: i, pick, set, close, openList, roomName, reserve, mine, 
     {zoom && <Zoom srcs={all.map(p => ({ small: photo(p), big: i.full ? large(p) : photo(p) }))} start={img} title={i.title} close={() => setZoom(false)} />}
     {all.length > 1 && <div className="thumbs">{all.map((p, n) => <button key={p} aria-label={`Photo ${n + 1}`} aria-pressed={n === img} onClick={() => setImg(n)}><img src={photo(p)} alt="" /></button>)}</div>}
     <div className="row"><h2>{i.title}</h2><b className="price">{money(i.price)}</b></div>
-    <dl>{i.condition && <><dt>Condition</dt><dd>{i.condition}</dd></>}{i.size && <><dt>Size</dt><dd>{i.size}</dd></>}<dt>Where</dt><dd>{roomName}, item #{i.id}</dd></dl>
+    <dl>{i.condition && <><dt>Condition</dt><dd>{i.condition}</dd></>}{i.size && <><dt>Size</dt><dd>{i.size}</dd></>}{i.dims && <><dt>Dimensions</dt><dd>{dimsText(i.dims)[0]} <small>({dimsText(i.dims)[1]})</small></dd></>}<dt>Where</dt><dd>{roomName}, item #{i.id}</dd></dl>
     {i.note && <p>{i.note}</p>}
     {i.status === 'sold' ? <p className="info">Sold. This one has found a new home.</p> : reserve && i.status === 'pending' ? (mine ? <><p className="info">Reserved for you.</p><button className="btn main" onClick={openList}>See my reservation</button></>
       : <><p className="info">Someone has reserved this. It becomes available again if they do not pick it up.</p>{ask && <a className="btn" href={ask}>Ask to be next in line</a>}</>) : pick && (pick.offer || cart?.mine !== false) ? <div className="picked">
@@ -256,21 +287,32 @@ function Detail({ item: i, pick, set, close, openList, roomName, reserve, mine, 
       {cart?.mine === false && <p className="info">Someone is reserving this right now. If they do not finish, it is free again in <b>{cart.text}</b>.</p>}
       {cart?.mine !== false && <button className="btn main" onClick={() => set({ id: i.id })}>{i.price === 0 ? 'I’ll take it' : `I’ll take it for ${money(i.price)}`}</button>}
       {best && <p className="best">{best}</p>}
-      {offers && <form onSubmit={send} noValidate><label htmlFor="offer">Or make an offer</label><div className="offer"><span>$</span><input id="offer" inputMode="numeric" autoComplete="off" value={raw} onChange={e => setRaw(e.target.value)} aria-invalid={!!err} aria-describedby="oerr" /><button className="btn note">Stick it on</button></div>{shared && <small className="hint">Everyone sees the amount, never who it is from.</small>}<p id="oerr" className="err" role="alert">{err}</p></form>}
+      {haggle && <form onSubmit={send} noValidate><label htmlFor="offer">Or make an offer</label><div className="offer"><span>$</span><input id="offer" inputMode="numeric" autoComplete="off" value={raw} onChange={e => setRaw(e.target.value)} aria-invalid={!!err} aria-describedby="oerr" /><button className="btn note">Stick it on</button></div>{shared && <small className="hint">Everyone sees the amount, never who it is from.</small>}<p id="oerr" className="err" role="alert">{err}</p></form>}
     </>}
+    {i.status === 'available' && offers.map(o => <DealBox key={o.deal.id} o={o} take={takeSet} openList={openList} />)}
     {i.credit && <small className="credit">{i.credit}</small>}
   </aside>
 }
 
-interface ListProps { refer: React.RefObject<HTMLDialogElement | null>; sale: Sale; items: Item[]; picks: Pick[]; mine: Stored; setMine: React.Dispatch<React.SetStateAction<Stored>>; setPick: (id: string, p: Pick | null) => void; show: (id: string) => void; api: Api | null; refresh: () => Promise<void>; can: (i?: Item) => boolean; states: Record<string, Mine | null>; booked: string[]; cart: (id: string) => { mine: boolean; text: string } | null }
+/** Paket oder Mengenpreis auf der Artikelkarte. */
+function DealBox({ o, take, openList }: { o: Offered; take: (o: Offered) => Promise<string>; openList: () => void }) {
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(''), set = isSet(o.deal), n = o.deal.count ?? o.ids.length, miss = n - o.have
+  if (!o.ok) return set ? <p className="hint">{o.deal.title} are no longer available as a set.</p> : null
+  return <div className="deal"><p><strong>{dealName(o.deal)}</strong> {set ? (o.have === n ? 'The whole set is on your list.' : `instead of ${money(o.was)} one by one.`) : !o.have ? 'Mix as you like, the price drops on your list.' : o.used ? 'The lower price is on your list.' : miss > 0 ? `${miss} more to go.` : 'Your picks cost less one by one.'}</p>
+    {set && (o.have === n ? <button className="btn" onClick={openList}>Go to my list</button> : <button className="btn note" disabled={busy} onClick={() => { setBusy(true); setErr(''); void take(o).then(e => { setErr(e); setBusy(false) }) }}>{busy ? 'One moment…' : `Take all ${n} for ${money(o.deal.price)}`}</button>)}
+    <p className="err" role="alert">{err}</p></div>
+}
+
+interface ListProps { dropAll: (ids: string[]) => void; refer: React.RefObject<HTMLDialogElement | null>; sale: Sale; items: Item[]; picks: Pick[]; mine: Stored; setMine: React.Dispatch<React.SetStateAction<Stored>>; setPick: (id: string, p: Pick | null) => void; show: (id: string) => void; api: Api | null; refresh: () => Promise<void>; can: (i?: Item) => boolean; states: Record<string, Mine | null>; booked: string[]; cart: (id: string) => { mine: boolean; text: string } | null }
 const WHY = { slot: 'That pickup time was just taken. Nothing has been reserved yet. Please pick another time.', name: 'Please enter your name.', phone: 'Please enter a phone number with area code.', items: 'Something is wrong with your list. Please reload the page and try again.', limit: 'You already have three open reservations. Text us if you want to add something.', busy: 'Too many reservations right now. Please try again in a few minutes.' }
 
-function ListDialog({ refer, sale, items, picks, mine, setMine, setPick, show, api, refresh, can, states, booked, cart }: ListProps) {
+function ListDialog({ refer, sale, items, picks, mine, setMine, setPick, show, api, refresh, can, states, booked, cart, dropAll }: ListProps) {
   const [question, setQuestion] = useState(''), [copied, setCopied] = useState(''), [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState('')
   const rows = picks.map(p => ({ p, i: items.find(x => x.id === p.id)! })), ready = rows.filter(r => can(r.i)), settled = mine.orders.filter(o => !o.unsure)
+  const sum = bill(ready.map(({ p, i }) => ({ id: i.id, price: i.price, offer: p.offer })), items, sale.deals), dealt = new Map(sum.applied.flatMap((a, k) => a.ids.map(id => [id, k] as const)))
   const days = useMemo(() => pickupDays(sale, booked), [sale, booked]), slot = slotText(days, mine.slot), [day, setDay] = useState(mine.slot.slice(0, 10)), shown = slot ? mine.slot.slice(0, 10) : day
   const setSlot = (s: string) => setMine(m => ({ ...m, slot: s })), sheet = useRef<HTMLDivElement>(null)
-  const text = compose(picks, items, { name: mine.name, slot, question }), to = links(sale.contact, text)
+  const text = compose(picks, items, { name: mine.name, slot, question, deals: sale.deals }), to = links(sale.contact, text)
   const copy = async (t: string) => { try { await navigator.clipboard.writeText(t); setCopied('Copied.') } catch { setCopied('Copying is blocked here. Select the text instead.') } }
   // Gleicher Inhalt behält seine Nummer, damit ein zweiter Versuch nach Funkloch nichts doppelt reserviert.
   const attempt = useRef({ key: '', id: '' })
@@ -280,21 +322,23 @@ function ListDialog({ refer, sale, items, picks, mine, setMine, setPick, show, a
     if (mine.phone.replace(/\D/g, '').length < 10) return setErr(WHY.phone)
     if (days.some(d => d.date === shown) && !slot) return setErr('Please pick a time for your day, or choose “Other time”.')
     if (!sure) return setErr('Please confirm that you will pick up the items.')
+    if (ready.length > 30) return setErr('You can reserve up to 30 items at once. Please remove a few and reserve them afterwards.')
     setErr(''); setBusy(true)
-    const lines = ready.map(({ p, i }) => ({ id: i.id, price: i.price, ...(p.offer ? { offer: p.offer } : {}) })), body = { name: mine.name.trim(), phone: mine.phone, slot: slot ? mine.slot : '', note: question.trim(), lines }
+    // Im Paket trägt jedes Teil seinen Anteil, so stimmt die Summe überall.
+    const lines = ready.map(({ p, i }) => ({ id: i.id, price: p.offer ? i.price : sum.price[i.id]!, ...(p.offer ? { offer: p.offer } : {}) })), body = { name: mine.name.trim(), phone: mine.phone, slot: slot ? mine.slot : '', note: question.trim(), lines }
     const key = JSON.stringify(body); if (attempt.current.key !== key) attempt.current = { key, id: crypto.randomUUID() }
     const id = attempt.current.id
     try {
       const r = await api.reserve({ id, ...body })
       if (r.ok) {
         const ids = new Set(lines.map(l => l.id))
-        setMine(m => ({ ...m, slot: '', picks: m.picks.filter(p => !ids.has(p.id)), orders: [{ id, code: r.code, slot: body.slot, name: body.name, phone: body.phone, lines: lines.map(l => ({ id: l.id, ...(l.offer ? { offer: l.offer } : {}) })) }, ...m.orders.filter(o => o.id !== id)] }))
+        setMine(m => ({ ...m, slot: '', picks: m.picks.filter(p => !ids.has(p.id)), orders: [{ id, code: r.code, slot: body.slot, name: body.name, phone: body.phone, lines: lines.map(l => ({ id: l.id, ...(l.offer ? { offer: l.offer } : { price: l.price }) })) }, ...m.orders.filter(o => o.id !== id)] }))
         setQuestion(''); setSure(false); setDay(''); sheet.current?.parentElement?.scrollTo({ top: 0 })
-      } else if (r.error === 'taken') setErr(`Someone was faster: ${(r.items ?? []).map(x => items.find(i => i.id === x)?.title ?? x).join(', ')}. Nothing has been reserved yet. Tap again to reserve the rest.`)
+      } else if (r.error === 'taken') setErr(`Someone was faster: ${(r.items ?? []).map(x => items.find(i => i.id === x)?.title ?? x).join(', ')}. Nothing has been reserved yet. ${sum.applied.length ? 'Your deal may no longer apply, so please check the total. Then tap' : 'Tap'} again to reserve the rest.`)
       else setErr(WHY[r.error])
     } catch {
       setErr('No connection. Please try again.')
-      setMine(m => ({ ...m, orders: [{ id, code: id.replace(/-/g, '').slice(0, 5).toUpperCase(), slot: body.slot, name: body.name, phone: body.phone, unsure: true, lines: lines.map(l => ({ id: l.id, ...(l.offer ? { offer: l.offer } : {}) })) }, ...m.orders.filter(o => o.id !== id)] }))
+      setMine(m => ({ ...m, orders: [{ id, code: id.replace(/-/g, '').slice(0, 5).toUpperCase(), slot: body.slot, name: body.name, phone: body.phone, unsure: true, lines: lines.map(l => ({ id: l.id, ...(l.offer ? { offer: l.offer } : { price: l.price }) })) }, ...m.orders.filter(o => o.id !== id)] }))
     }
     await refresh(); setBusy(false)
   }
@@ -304,10 +348,15 @@ function ListDialog({ refer, sale, items, picks, mine, setMine, setPick, show, a
       {settled.map(o => <Reserved key={o.id} o={o} now={states[o.id]} api={api} sale={sale} items={items} refresh={refresh} drop={() => setMine(m => ({ ...m, orders: m.orders.filter(x => x.id !== o.id) }))} />)}
       {!rows.length ? (!settled.length && <p>Your list is empty. Tap an item and choose “I’ll take it” or make an offer.</p>) : <>
         {!!settled.length && <h3>Not reserved yet</h3>}
-        <ul className="mine">{rows.map(({ p, i }) => { const gone = !can(i), c = cart(i.id); return <li key={i.id} className={gone ? 'sold' : i.status}>
+        {sum.applied.map((a, k) => <section key={k} className="deal onlist"><div className="row"><strong>{a.deal.title}</strong><b>{money(a.deal.price)}</b></div>
+          <ul>{a.ids.map(id => { const i = items.find(x => x.id === id)!; return <li key={id}><button className="link" onClick={() => show(id)}>{i.title}</button><s>{money(i.price)}</s><button className="x" aria-label={`Remove ${i.title}`} onClick={() => setPick(id, null)}>×</button></li> })}</ul>
+          {a.ids.every(id => cart(id)?.mine) && <small>Held for you, {a.ids.map(id => cart(id)!.text).sort()[0]} left</small>}
+          <button className="link" onClick={() => dropAll(a.ids)}>Remove all {a.ids.length}</button></section>)}
+        <ul className="mine">{rows.filter(r => !dealt.has(r.i.id)).map(({ p, i }) => { const gone = !can(i), c = cart(i.id); return <li key={i.id} className={gone ? 'sold' : i.status}>
           <button onClick={() => show(i.id)}><img src={photo(i.id)} alt="" /><span><strong>{i.title}</strong><small>{i.status === 'sold' ? 'Sold in the meantime' : gone ? 'Reserved by someone else' : p.offer ? `Your offer, listed ${money(i.price)}` : c?.mine ? `Held for you, ${c.text} left` : 'Listed price'}{i.status === 'pending' && !gone ? ', currently on hold' : ''}</small></span></button>
           <b>{gone ? '–' : money(priceOf(p, i))}</b><button className="x" aria-label={`Remove ${i.title}`} onClick={() => setPick(i.id, null)}>×</button></li> })}</ul>
-        <p className="total"><span>Total</span><b>{money(ready.reduce((s, r) => s + priceOf(r.p, r.i), 0)).replace('Free', '$0')}</b></p>
+        {sum.saves > 0 && <p className="saves"><span>You save</span><b>{money(sum.saves)}</b></p>}
+        <p className="total"><span>Total</span><b>{money(sum.total).replace('Free', '$0')}</b></p>
         {!!ready.length && <form className="form" onSubmit={e => void reserve(e)} noValidate>
           <fieldset><legend>When can you pick up?</legend>
             <div className="days">{days.map(d => <button key={d.date} type="button" aria-pressed={shown === d.date} onClick={() => { setDay(d.date); if (!mine.slot.startsWith(d.date)) setSlot('') }}><small>{d.weekday}</small><b>{d.day}</b></button>)}
@@ -350,10 +399,14 @@ function Reserved({ o, now, api, sale, items, refresh, drop }: { o: Own; now: Mi
   const state = now === null ? 'done' : now?.state ?? 'new', active = state === 'new' || state === 'confirmed'
   const when = now?.slot ?? o.slot, offers = o.lines.every(l => l.offer), pay = sale.payment.length > 1 ? `${sale.payment.slice(0, -1).join(', ')} or ${sale.payment.at(-1)}` : sale.payment[0]
   const d = (o.phone ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''), phone = d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : o.phone
+  const paid = o.lines.map(l => ({ id: l.id, price: l.price ?? items.find(i => i.id === l.id)?.price ?? 0, offer: l.offer })), on = (id: string) => now?.lines[id] !== 'released'
+  const groups = explain(paid, items, sale.deals, on).filter(e => e.deal), grouped = new Set(groups.flatMap(g => g.ids))
+  const fixed = paid.filter(l => on(l.id)).flatMap(l => (l.offer === undefined ? [l] : now?.lines[l.id] === 'held' ? [{ ...l, price: l.offer }] : []))
   const cancel = async () => { try { await api!.cancel(o.id); await refresh(); drop() } catch { setErr('No connection. Please try again.') } }
   return <section className={`order ${state}`} aria-label={`Reservation ${o.code}`}>
     <div className="row"><h3>{state === 'new' ? (offers ? 'Offer sent' : 'Reserved for you') : state === 'confirmed' ? 'Confirmed' : state === 'done' ? 'Completed' : 'Released'}</h3><small>Code {o.code}</small></div>
-    <ul>{o.lines.map(l => { const i = items.find(x => x.id === l.id), s = now?.lines[l.id]; return i && <li key={l.id}><span>{i.title}{active && (l.offer ? (s === 'held' ? ' (offer accepted)' : s === 'released' ? ' (offer declined)' : ' (waiting for our answer)') : s === 'released' ? ' (released)' : '')}</span><b>{money(priceOf(l, i))}</b></li> })}</ul>
+    <ul>{groups.map((g, k) => <li key={k}><span>{g.deal!.title}<small>{g.ids.map(id => items.find(x => x.id === id)?.title).join(', ')}</small></span><b>{money(g.amount)}</b></li>)}{o.lines.filter(l => !grouped.has(l.id)).map(l => { const i = items.find(x => x.id === l.id), s = now?.lines[l.id]; return i && <li key={l.id}><span>{i.title}{active && (l.offer ? (s === 'held' ? ' (offer accepted)' : s === 'released' ? ' (offer declined)' : ' (waiting for our answer)') : s === 'released' ? ' (released)' : '')}</span><b>{money(priceOf(l, i))}</b></li> })}</ul>
+    {fixed.length > 1 && <p className="total"><span>Total</span><b>{money(fixed.reduce((n, l) => n + l.price, 0)).replace('Free', '$0')}</b></p>}
     <p>{state === 'cancelled' ? 'This reservation has been released. The items may be available again.' : when ? `Pickup: ${slotLabel(when)}` : 'Pickup: we will text you to find a time.'}</p>
     {state === 'new' && <div className="next"><p><strong>You’re all set. Nothing to send.</strong></p><ol>
       <li>We text you{phone ? <> at <b>{phone}</b></> : ''} {offers ? 'to answer your offer. If we say yes, you also get the address.' : 'to confirm and send you the address.'}</li>
