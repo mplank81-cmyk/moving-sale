@@ -1,0 +1,126 @@
+import type { Sale } from './types'
+
+export type Live = Record<string, 'held' | 'sold'>
+export type LineState = 'held' | 'offer' | 'released' | 'sold'
+export type OrderState = 'new' | 'confirmed' | 'done' | 'cancelled'
+export interface ReqLine { id: string; price: number; offer?: number }
+export interface Request { id: string; name: string; phone: string; slot: string; note: string; lines: ReqLine[] }
+export type Result = { ok: true; code: string } | { ok: false; error: 'name' | 'phone' | 'items' | 'limit' | 'busy' | 'taken'; items?: string[] }
+export interface Order { id: string; code: string; name: string; phone: string; slot: string; note: string; state: OrderState; created_at: string; order_lines: { item_id: string; price: number; offer: number | null; state: LineState }[] }
+export interface Mine { state: OrderState; lines: Record<string, LineState> }
+export type OrderAction = 'confirm' | 'release' | 'done' | 'undo'
+
+export interface Api {
+  demo: boolean
+  live(): Promise<Live>
+  reserve(r: Request): Promise<Result>
+  cancel(id: string): Promise<boolean>
+  mine(id: string): Promise<Mine | null>
+  signedIn(): boolean
+  login(email: string, password: string): Promise<void>
+  logout(): void
+  orders(): Promise<Order[]>
+  order(id: string, a: OrderAction): Promise<void>
+  line(id: string, item: string, a: 'accept' | 'drop'): Promise<void>
+  item(id: string, s: 'available' | 'held' | 'sold'): Promise<void>
+  purge(): Promise<number>
+}
+/** code: network, login, denied oder die Meldung der Datenbank (taken, in_order, state). */
+export class ApiError extends Error { constructor(readonly code: string) { super(code) } }
+
+export const digits = (s: string) => { const d = s.replace(/\D/g, ''); return d.length === 10 ? `1${d}` : d }
+export function connect(b: Sale['backend']): Api | null { return !b ? null : 'demo' in b ? demo() : rest(b.url.replace(/\/$/, ''), b.key) }
+
+const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v) } catch { /* gesperrt */ } } }
+
+/* ---------- Supabase ---------- */
+interface Session { access: string; refresh: string; until: number }
+function rest(url: string, key: string): Api {
+  const K = 'moving-sale-seller-v1'
+  let s: Session | null = null; try { s = JSON.parse(store.get(K) ?? 'null') as Session | null } catch { /* neu anmelden */ }
+  const keep = (x: Session | null) => { s = x; store.set(K, x && JSON.stringify(x)) }
+  const http = async (path: string, body?: unknown, token?: string) => {
+    let r: Response
+    try { r = await fetch(url + path, { method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(15000), headers: { apikey: key, ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }) } catch { throw new ApiError('network') }
+    const t = await r.text(); let j: unknown = null; try { j = t ? JSON.parse(t) : null } catch { /* kein JSON */ }
+    return { status: r.status, ok: r.ok, j }
+  }
+  const call = async <T,>(path: string, body?: unknown, token?: string): Promise<T> => {
+    const r = await http(path, body, token)
+    if (r.ok) return r.j as T
+    throw new ApiError(r.status === 401 || r.status === 403 ? 'denied' : r.status >= 500 ? 'network' : (r.j as { message?: string } | null)?.message ?? 'network')
+  }
+  const auth = async (grant: string, body: unknown) => {
+    const r = await http(`/auth/v1/token?grant_type=${grant}`, body), j = r.j as { access_token?: string; refresh_token?: string; expires_in?: number } | null
+    if (r.status >= 500 || r.status === 429) throw new ApiError('network')
+    if (!r.ok || !j?.access_token) { keep(null); throw new ApiError('login') }
+    keep({ access: j.access_token, refresh: j.refresh_token ?? '', until: Date.now() + (j.expires_in ?? 3600) * 1000 })
+  }
+  let renewing: Promise<void> | null = null
+  // Verkäuferaufrufe tragen das Login; kurz vor Ablauf wird es einmal erneuert.
+  const seller = async <T,>(path: string, body?: unknown): Promise<T> => {
+    if (!s) throw new ApiError('login')
+    if (s.until < Date.now() + 60000) await (renewing ??= auth('refresh_token', { refresh_token: s.refresh }).finally(() => { renewing = null }))
+    return call<T>(path, body, s!.access)
+  }
+  const rpc = (f: string) => `/rest/v1/rpc/${f}`
+  return {
+    demo: false,
+    live: async () => Object.fromEntries((await call<{ item_id: string; state: 'held' | 'sold' }[]>('/rest/v1/holds?select=item_id,state')).map(h => [h.item_id, h.state])),
+    reserve: r => call<Result>(rpc('reserve'), { p_id: r.id, p_name: r.name, p_phone: r.phone, p_slot: r.slot, p_note: r.note, p_lines: r.lines }),
+    cancel: id => call<boolean>(rpc('cancel_order'), { p_id: id }),
+    mine: id => call<Mine | null>(rpc('my_order'), { p_id: id }),
+    signedIn: () => !!s, login: (email, password) => auth('password', { email, password }), logout: () => keep(null),
+    orders: () => seller<Order[]>('/rest/v1/orders?select=*,order_lines(item_id,price,offer,state)&order=created_at.desc&limit=500'),
+    order: (id, a) => seller<void>(rpc('seller_order'), { p_id: id, p_action: a }),
+    line: (id, item, a) => seller<void>(rpc('seller_line'), { p_id: id, p_item: item, p_action: a }),
+    item: (id, st) => seller<void>(rpc('seller_item'), { p_item: id, p_state: st }),
+    purge: () => seller<number>(rpc('seller_purge'), {}),
+  }
+}
+
+/* ---------- Testmodus: gleiche Regeln, aber nur auf diesem Gerät ---------- */
+export function demo(): Api {
+  const K = 'moving-sale-demo-v1'
+  interface Db { orders: Order[]; holds: Record<string, { state: 'held' | 'sold'; order: string | null }> }
+  let mem: Db = { orders: [], holds: {} }
+  const read = (): Db => { try { const v = JSON.parse(store.get(K) ?? '') as Db; if (Array.isArray(v.orders)) mem = v } catch { /* Speicher leer oder gesperrt */ } return mem }
+  const write = (d: Db) => { mem = d; store.set(K, JSON.stringify(d)) }
+  const act = async (f: (d: Db) => void) => { const d = structuredClone(read()); f(d); write(d) }
+  const isOpen = (o?: Order) => o?.state === 'new' || o?.state === 'confirmed'
+  const get = (d: Db, id: string, need = true) => { const o = d.orders.find(x => x.id === id); if (!o || (need && !isOpen(o))) throw new ApiError('state'); return o }
+  const release = (d: Db, o: Order) => { for (const [k, h] of Object.entries(d.holds)) if (h.order === o.id && h.state === 'held') delete d.holds[k]; for (const l of o.order_lines) if (l.state === 'held' || l.state === 'offer') l.state = 'released'; o.state = 'cancelled' }
+  return {
+    demo: true, signedIn: () => true, login: async () => {}, logout: () => {},
+    live: async () => Object.fromEntries(Object.entries(read().holds).map(([k, h]) => [k, h.state])),
+    reserve: async r => {
+      const d = structuredClone(read()), phone = digits(r.phone), code = r.id.replace(/-/g, '').slice(0, 5).toUpperCase()
+      if (d.orders.some(o => o.id === r.id)) return { ok: true, code }
+      if (!r.name.trim()) return { ok: false, error: 'name' }
+      if (phone.length < 11 || phone.length > 15) return { ok: false, error: 'phone' }
+      if (!r.lines.length || r.lines.length > 30) return { ok: false, error: 'items' }
+      if (d.orders.filter(o => o.phone === phone && isOpen(o)).length >= 3) return { ok: false, error: 'limit' }
+      const taken = r.lines.filter(l => d.holds[l.id]).map(l => l.id)
+      if (taken.length) return { ok: false, error: 'taken', items: taken }
+      for (const l of r.lines) if (l.offer === undefined) d.holds[l.id] = { state: 'held', order: r.id }
+      d.orders.unshift({ id: r.id, code, name: r.name.trim(), phone, slot: r.slot, note: r.note, state: 'new', created_at: new Date().toISOString(), order_lines: r.lines.map(l => ({ item_id: l.id, price: l.price, offer: l.offer ?? null, state: l.offer === undefined ? 'held' : 'offer' })) })
+      write(d); return { ok: true, code }
+    },
+    cancel: async id => { const d = structuredClone(read()), o = d.orders.find(x => x.id === id); if (!isOpen(o)) return false; release(d, o!); write(d); return true },
+    mine: async id => { const o = read().orders.find(x => x.id === id); return o ? { state: o.state, lines: Object.fromEntries(o.order_lines.map(l => [l.item_id, l.state])) } : null },
+    orders: async () => read().orders,
+    order: (id, a) => act(d => {
+      const o = get(d, id, a !== 'undo'), mine = Object.values(d.holds).filter(h => h.order === id)
+      if (a === 'confirm') { if (o.state !== 'new') throw new ApiError('state'); o.state = 'confirmed' } else if (a === 'release') release(d, o)
+      else if (a === 'done') { for (const h of mine) h.state = 'sold'; for (const l of o.order_lines) l.state = l.state === 'held' ? 'sold' : l.state === 'offer' ? 'released' : l.state; o.state = 'done' }
+      else { if (o.state !== 'done') throw new ApiError('state'); for (const h of mine) h.state = 'held'; for (const l of o.order_lines) if (l.state === 'sold') l.state = 'held'; o.state = 'confirmed' }
+    }),
+    line: (id, item, a) => act(d => {
+      const l = get(d, id).order_lines.find(x => x.item_id === item)
+      if (a === 'accept' && l?.state === 'offer') { if (d.holds[item]) throw new ApiError('taken'); d.holds[item] = { state: 'held', order: id }; l.state = 'held' }
+      else if (a === 'drop' && (l?.state === 'held' || l?.state === 'offer')) { if (d.holds[item]?.order === id) delete d.holds[item]; l.state = 'released' } else throw new ApiError('state')
+    }),
+    item: (id, st) => act(d => { const h = d.holds[id]; if (h?.order && isOpen(d.orders.find(o => o.id === h.order))) throw new ApiError('in_order'); if (st === 'available') delete d.holds[id]; else d.holds[id] = { state: st, order: null } }),
+    purge: async () => { let n = 0; await act(d => { const k = d.orders.filter(isOpen); n = d.orders.length - k.length; d.orders = k; for (const h of Object.values(d.holds)) if (h.order && !k.some(o => o.id === h.order)) h.order = null }); return n },
+  }
+}

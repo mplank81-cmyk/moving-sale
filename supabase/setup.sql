@@ -1,0 +1,168 @@
+-- Reservierungen für den Wohnungsverkauf. Einmal im Supabase SQL Editor ausführen, NACHDEM unter
+-- Authentication > Users die Verkäufer angelegt sind. Kann gefahrlos wiederholt werden.
+-- Fremde dürfen: sehen, was reserviert oder verkauft ist, reservieren, die eigene Reservierung stornieren. Sonst nichts.
+
+create table if not exists public.sellers (user_id uuid primary key references auth.users(id) on delete cascade);
+create table if not exists public.orders (
+  id uuid primary key, code text not null, name text not null, phone text not null, slot text not null default '', note text not null default '',
+  state text not null default 'new' check (state in ('new', 'confirmed', 'done', 'cancelled')), created_at timestamptz not null default now()
+);
+create table if not exists public.order_lines (
+  order_id uuid not null references public.orders(id) on delete cascade, item_id text not null, price int not null, offer int,
+  state text not null check (state in ('held', 'offer', 'released', 'sold')), primary key (order_id, item_id)
+);
+-- Eine Zeile = Artikel ist nicht mehr frei. Der Primärschlüssel sorgt dafür, dass immer nur eine Person ihn bekommt.
+create table if not exists public.holds (
+  item_id text primary key, state text not null check (state in ('held', 'sold')), order_id uuid references public.orders(id) on delete set null
+);
+create index if not exists orders_phone on public.orders (phone);
+create index if not exists orders_created on public.orders (created_at);
+
+alter table public.sellers enable row level security;
+alter table public.orders enable row level security;
+alter table public.order_lines enable row level security;
+alter table public.holds enable row level security;
+revoke all on public.sellers, public.orders, public.order_lines, public.holds from public, anon, authenticated;
+-- order_id bleibt verborgen: Wer die Nummer kennt, kann stornieren.
+grant select (item_id, state) on public.holds to anon, authenticated;
+grant select on public.orders, public.order_lines to authenticated;
+
+create or replace function public.is_seller() returns boolean language sql stable security definer set search_path = '' as
+$$ select exists (select 1 from public.sellers where user_id = (select auth.uid())) $$;
+
+drop policy if exists holds_read on public.holds;
+create policy holds_read on public.holds for select to anon, authenticated using (true);
+drop policy if exists orders_read on public.orders;
+create policy orders_read on public.orders for select to authenticated using (public.is_seller());
+drop policy if exists lines_read on public.order_lines;
+create policy lines_read on public.order_lines for select to authenticated using (public.is_seller());
+
+-- Alles oder nichts: Ist ein Artikel schon weg, wird nichts reserviert und der Käufer erfährt, welcher.
+create or replace function public.reserve(p_id uuid, p_name text, p_phone text, p_slot text, p_note text, p_lines jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_phone text := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+  v_name text := btrim(coalesce(p_name, ''));
+  v_code text; v_taken text[]; v_n int;
+begin
+  if p_id is null then return jsonb_build_object('ok', false, 'error', 'items'); end if;
+  select code into v_code from public.orders where id = p_id;
+  if found then return jsonb_build_object('ok', true, 'code', v_code); end if;
+  if length(v_name) not between 1 and 60 then return jsonb_build_object('ok', false, 'error', 'name'); end if;
+  if length(v_phone) = 10 then v_phone := '1' || v_phone; end if;
+  if length(v_phone) not between 11 and 15 then return jsonb_build_object('ok', false, 'error', 'phone'); end if;
+  if p_lines is null or jsonb_typeof(p_lines) <> 'array' then return jsonb_build_object('ok', false, 'error', 'items'); end if;
+  v_n := jsonb_array_length(p_lines);
+  if v_n not between 1 and 30 or exists (
+    select 1 from jsonb_array_elements(p_lines) l
+    where coalesce(l ->> 'id', '') !~ '^[a-z0-9]{1,8}$' or coalesce(l ->> 'price', '') !~ '^[0-9]{1,6}$' or coalesce(l ->> 'offer', '1') !~ '^[1-9][0-9]{0,5}$'
+  ) or (select count(distinct l ->> 'id') from jsonb_array_elements(p_lines) l) <> v_n
+  then return jsonb_build_object('ok', false, 'error', 'items'); end if;
+  -- Einfacher Schutz gegen Missbrauch
+  if (select count(*) from public.orders where phone = v_phone and state in ('new', 'confirmed')) >= 3 then return jsonb_build_object('ok', false, 'error', 'limit'); end if;
+  if (select count(*) from public.orders where created_at > now() - interval '1 hour') >= 40 then return jsonb_build_object('ok', false, 'error', 'busy'); end if;
+
+  v_code := upper(substr(replace(p_id::text, '-', ''), 1, 5));
+  begin
+    insert into public.orders (id, code, name, phone, slot, note) values (p_id, v_code, v_name, v_phone, left(coalesce(p_slot, ''), 40), left(btrim(coalesce(p_note, '')), 400));
+    insert into public.holds (item_id, state, order_id)
+      select l ->> 'id', 'held', p_id from jsonb_array_elements(p_lines) l where l ->> 'offer' is null order by l ->> 'id'
+      on conflict (item_id) do nothing;
+    select array_agg(h.item_id) into v_taken from public.holds h join jsonb_array_elements(p_lines) l on l ->> 'id' = h.item_id where h.order_id is distinct from p_id;
+    if v_taken is not null then raise exception 'taken' using errcode = 'P0001'; end if;
+    insert into public.order_lines (order_id, item_id, price, offer, state)
+      select p_id, l ->> 'id', (l ->> 'price')::int, (l ->> 'offer')::int, case when l ->> 'offer' is null then 'held' else 'offer' end from jsonb_array_elements(p_lines) l;
+  exception
+    when unique_violation then return jsonb_build_object('ok', true, 'code', v_code); -- doppelt gesendet
+    when raise_exception then return jsonb_build_object('ok', false, 'error', 'taken', 'items', to_jsonb(v_taken));
+  end;
+  return jsonb_build_object('ok', true, 'code', v_code);
+end $$;
+
+-- Gemeinsamer innerer Schritt, von außen nicht aufrufbar.
+create or replace function public.release_order(p_id uuid) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.holds where order_id = p_id and state = 'held';
+  update public.order_lines set state = 'released' where order_id = p_id and state in ('held', 'offer');
+  update public.orders set state = 'cancelled' where id = p_id;
+end $$;
+
+create or replace function public.cancel_order(p_id uuid) returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  perform 1 from public.orders where id = p_id and state in ('new', 'confirmed') for update;
+  if not found then return false; end if;
+  perform public.release_order(p_id); return true;
+end $$;
+
+-- Stand der eigenen Reservierung. Nur wer die geheime Nummer hat, bekommt etwas zurück, und nie Name oder Telefon.
+create or replace function public.my_order(p_id uuid) returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('state', o.state, 'lines', (select jsonb_object_agg(l.item_id, l.state) from public.order_lines l where l.order_id = o.id)) from public.orders o where o.id = p_id
+$$;
+
+create or replace function public.seller_order(p_id uuid, p_action text) returns void language plpgsql security definer set search_path = '' as $$
+declare v_state text;
+begin
+  if not public.is_seller() then raise exception 'not allowed' using errcode = '42501'; end if;
+  select state into v_state from public.orders where id = p_id for update;
+  if p_action = 'confirm' and v_state = 'new' then update public.orders set state = 'confirmed' where id = p_id;
+  elsif p_action = 'release' and v_state in ('new', 'confirmed') then perform public.release_order(p_id);
+  elsif p_action = 'done' and v_state in ('new', 'confirmed') then
+    update public.holds set state = 'sold' where order_id = p_id;
+    update public.order_lines set state = case state when 'held' then 'sold' when 'offer' then 'released' else state end where order_id = p_id;
+    update public.orders set state = 'done' where id = p_id;
+  elsif p_action = 'undo' and v_state = 'done' then
+    update public.holds set state = 'held' where order_id = p_id;
+    update public.order_lines set state = 'held' where order_id = p_id and state = 'sold';
+    update public.orders set state = 'confirmed' where id = p_id;
+  else raise exception 'state' using errcode = 'P0001'; end if;
+end $$;
+
+create or replace function public.seller_line(p_id uuid, p_item text, p_action text) returns void language plpgsql security definer set search_path = '' as $$
+declare v_line text;
+begin
+  if not public.is_seller() then raise exception 'not allowed' using errcode = '42501'; end if;
+  perform 1 from public.orders where id = p_id and state in ('new', 'confirmed') for update;
+  if not found then raise exception 'state' using errcode = 'P0001'; end if;
+  select state into v_line from public.order_lines where order_id = p_id and item_id = p_item for update;
+  if p_action = 'accept' and v_line = 'offer' then
+    insert into public.holds (item_id, state, order_id) values (p_item, 'held', p_id) on conflict (item_id) do nothing;
+    if not found then raise exception 'taken' using errcode = 'P0001'; end if;
+    update public.order_lines set state = 'held' where order_id = p_id and item_id = p_item;
+  elsif p_action = 'drop' and v_line in ('held', 'offer') then
+    delete from public.holds where item_id = p_item and order_id = p_id;
+    update public.order_lines set state = 'released' where order_id = p_id and item_id = p_item;
+  else raise exception 'state' using errcode = 'P0001'; end if;
+end $$;
+
+-- Verkauf außerhalb der Seite, zum Beispiel über Marketplace.
+create or replace function public.seller_item(p_item text, p_state text) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_seller() then raise exception 'not allowed' using errcode = '42501'; end if;
+  if p_item !~ '^[a-z0-9]{1,8}$' or p_state not in ('available', 'held', 'sold') then raise exception 'state' using errcode = 'P0001'; end if;
+  delete from public.holds h where h.item_id = p_item and not exists (select 1 from public.orders o where o.id = h.order_id and o.state in ('new', 'confirmed'));
+  perform 1 from public.holds where item_id = p_item;
+  if found then raise exception 'in_order' using errcode = 'P0001'; end if;
+  if p_state <> 'available' then
+    insert into public.holds (item_id, state) values (p_item, p_state) on conflict (item_id) do nothing;
+    if not found then raise exception 'in_order' using errcode = 'P0001'; end if;
+  end if;
+end $$;
+
+-- Löscht Namen und Nummern aller abgeschlossenen und freigegebenen Reservierungen. Verkauft bleibt verkauft.
+create or replace function public.seller_purge() returns int language plpgsql security definer set search_path = '' as $$
+declare v int;
+begin
+  if not public.is_seller() then raise exception 'not allowed' using errcode = '42501'; end if;
+  delete from public.orders where state in ('done', 'cancelled'); get diagnostics v = row_count; return v;
+end $$;
+
+-- Nur die eigenen Funktionen anfassen, nichts anderes im Projekt.
+revoke execute on function public.is_seller(), public.reserve(uuid, text, text, text, text, jsonb), public.cancel_order(uuid), public.my_order(uuid), public.release_order(uuid),
+  public.seller_order(uuid, text), public.seller_line(uuid, text, text), public.seller_item(text, text), public.seller_purge() from public, anon, authenticated;
+grant execute on function public.reserve(uuid, text, text, text, text, jsonb), public.cancel_order(uuid), public.my_order(uuid) to anon, authenticated;
+grant execute on function public.is_seller(), public.seller_order(uuid, text), public.seller_line(uuid, text, text), public.seller_item(text, text), public.seller_purge() to authenticated;
+
+-- Alle bis jetzt angelegten Nutzer sind Verkäufer. Wer sich später selbst registriert, ist es nicht.
+insert into public.sellers (user_id) select id from auth.users where not exists (select 1 from public.sellers) on conflict do nothing;
+notify pgrst, 'reload schema';
+select u.email as verkaeufer from public.sellers s join auth.users u on u.id = s.user_id;

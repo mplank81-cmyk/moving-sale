@@ -1,0 +1,17 @@
+{
+  "title": "Moving sale in Santa Clara",
+  "intro": "We are moving and almost everything has to go. Walk through our apartment, tap what you like, pick it up in person.",
+  "area": "Santa Clara, CA 95051",
+  "lastDay": "2027-01-10",
+  "contact": {},
+  "payment": [
+    "Zelle",
+    "Venmo",
+    "cash"
+  ],
+  "pickup": [],
+  "backend": {
+    "url": "https://cyeyaoabnwjirgcfvfoy.supabase.co",
+    "key": "sb_publishable_nCNabUqwwL3xHg8aKiM33A_0XpmGxeU"
+  }
+}

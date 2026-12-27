@@ -1,0 +1,5 @@
+node_modules
+dist
+tests/output
+private-words.txt
+inbox

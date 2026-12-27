@@ -1,0 +1,57 @@
+import { describe, expect, test } from 'vitest'
+import { compose, daysLeft, links, matches, parseOffer, pickupDays, slotText } from './message'
+import { arrange, displaySize, type RoomSpots } from './placement'
+import { WALL_T, spotsOf } from './fixtures'
+import type { Item } from './types'
+
+const it = (id: string, o: Partial<Item> = {}): Item => ({ id, title: `Item ${id}`, room: 'r', place: 'floor', price: 20, status: 'available', h: .8, ar: 1, mode: 'cutout', ...o })
+const room: RoomSpots = { w: 4, d: 4, floorFrom: 1, spots: [{ x: 1, y: 1, z: .3, maxW: .5, maxH: .5, kind: 'surface' }, { x: 2, y: 1.6, z: .1, maxW: .8, maxH: .8, kind: 'wall' }] }
+
+describe('Angebot', () => {
+  test('gültig', () => { expect(parseOffer('$15', 20)).toEqual({ ok: true, offer: 15 }); expect(parseOffer('1,200', 2000)).toEqual({ ok: true, offer: 1200 }) })
+  test('gleich oder höher wird zum Listenpreis', () => expect(parseOffer('25', 20)).toEqual({ ok: true }))
+  test('ungültig', () => { for (const x of ['', '0', '-5', '12.50', 'abc', '1e9']) expect(parseOffer(x, 20).ok, x).toBe(false) })
+})
+describe('Nachricht', () => {
+  const items = [it('01', { title: 'Lamp & shade' }), it('02', { price: 40 }), it('03', { status: 'sold' })]
+  const text = compose([{ id: '01' }, { id: '02', offer: 30 }, { id: '03' }, { id: 'weg' }], items, { name: 'Sam', slot: 'Sat 10 am' })
+  test('Inhalt und Summe ohne Verkauftes', () => {
+    expect(text).toContain('#01 Lamp & shade: $20'); expect(text).toContain('my offer $30 (listed $40)'); expect(text).toContain('Total: $50')
+    expect(text).not.toContain('#03'); expect(text).toContain('Name: Sam')
+  })
+  test('Links sind vollständig kodiert', () => {
+    const l = links({ sms: '+1 (555) 010-0123', whatsapp: '+1 555 010 0123', email: 'a@example.com' }, text)
+    expect(l.sms).toMatch(/^sms:\+15550100123\?&body=/); expect(l.whatsapp).toMatch(/^https:\/\/wa\.me\/15550100123\?text=/)
+    expect(decodeURIComponent(l.whatsapp!.split('text=')[1]!)).toBe(text); expect(l.email).toContain('%26')
+    expect(links({}, text)).toEqual({ sms: null, whatsapp: null, email: null })
+  })
+  test('Tage', () => { expect(daysLeft('2027-01-10', new Date(2026, 11, 27, 23, 59))).toBe(14); expect(daysLeft('2027-01-10', new Date(2027, 0, 11))).toBe(-1) })
+})
+test('Abholzeiten: halbstündig, ohne Vergangenes und Volles', () => {
+  const d = pickupDays([{ date: '2027-01-03', from: '11:30', to: '13:00', full: ['12:00'] }, { date: '2027-01-02', from: '10:00', to: '11:00' }, { date: '2027-01-01', from: '10:00', to: '11:00' }], new Date(2027, 0, 2, 10, 0))
+  expect(d.map(x => [x.weekday, x.day, x.times.map(t => t.label)])).toEqual([['Sat', 'Jan 2', ['10:30 am']], ['Sun', 'Jan 3', ['11:30 am', '12:30 pm']]])
+  expect(slotText(d, '2027-01-03 12:30')).toBe('Sun, Jan 3, 12:30 pm'); expect(slotText(d, '2027-01-03 12:00')).toBe('')
+})
+test('Suche', () => { const i = it('07', { title: 'Oak desk', tags: ['table', 'office'] }); expect(matches(i, 'desk office')).toBe(true); expect(matches(i, 'desks')).toBe(true); expect(matches(i, 'sofa')).toBe(false); expect(matches(i, '')).toBe(true) })
+describe('Anordnung', () => {
+  test('kein Artikel geht verloren, auch bei Überfüllung', () => {
+    const items = Array.from({ length: 70 }, (_, n) => it(String(n), { place: (['floor', 'surface', 'closet', 'wall'] as const)[n % 4], h: .2 + (n % 7) * .3, ar: .5 + (n % 5) * .6 }))
+    const pages = arrange(items, room)
+    expect(pages.length).toBeGreaterThan(1); expect(pages.flat().map(p => p.item.id).sort()).toEqual(items.map(i => i.id).sort())
+  })
+  test('Bodenartikel bleiben im Raum und überlappen in einer Reihe nicht', () => {
+    for (const n of [1, 2, 5, 9, 14]) for (const page of arrange(Array.from({ length: n }, (_, k) => it(String(k), { h: .4 + (k % 4) * .4, ar: 1 + (k % 3) * .5 })), room)) {
+      const b = page.map(p => { const s = displaySize(p.item, p.spot.maxW, p.spot.maxH); return { l: p.spot.x - s.w / 2, r: p.spot.x + s.w / 2, z: p.spot.z } })
+      for (const x of b) { expect(x.l).toBeGreaterThan(0); expect(x.r).toBeLessThan(4); expect(x.z).toBeLessThanOrEqual(3.66) }
+      for (const x of b) for (const y of b) if (x !== y && x.z === y.z) expect(x.r <= y.l || y.r <= x.l).toBe(true)
+    }
+  })
+  test('kleiner Balkon: Leiter und Fahrrad stehen zusammen auf einer Seite', () => {
+    const b = spotsOf({ id: 'b', name: 'B', type: 'balcony', x: 0, z: 0, w: 2.5, d: 2 })
+    expect(arrange([it('1', { h: 1.75, ar: .4 }), it('2', { h: 1, ar: 1.6 })], b)).toHaveLength(1)
+  })
+  test('Wandbilder hängen vor der Wand, nicht darin', () => {
+    for (const type of ['living', 'bedroom'] as const) for (const s of spotsOf({ id: 'b', name: 'B', type, x: 0, z: 0, w: 4, d: 4 }).spots.filter(x => x.kind === 'wall')) expect(s.z).toBeGreaterThan(WALL_T)
+  })
+  test('leerer Raum', () => expect(arrange([], room)).toEqual([[]]))
+})

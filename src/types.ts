@@ -1,0 +1,54 @@
+import type { Fixture } from './fixtures'
+
+export type RoomType = 'living' | 'kitchen' | 'bedroom' | 'bath' | 'balcony' | 'hall' | 'garage'
+export type Side = 'back' | 'front' | 'left' | 'right'
+/** Raum in Metern. x nach rechts, z nach vorn (zum Betrachter). */
+export interface RoomDef {
+  id: string; name: string; type: RoomType
+  x: number; z: number; w: number; d: number
+  /** Seiten ohne Wand (offener Grundriss). */
+  open?: Side[]
+  window?: { side: Side; from: number; to: number }[]
+  /** Garagentor, geschlossen dargestellt. */
+  gate?: { side: Side; from: number; to: number }
+  /** Nische oder Flur, der optisch zu einem anderen Raum gehört. */
+  partOf?: string
+  /** Eigene Einbauten statt der Vorlage des Raumtyps. */
+  fixtures?: Fixture[]
+  /** Abstand von der Rückwand, ab dem Bodenartikel stehen. */
+  floorFrom?: number
+  doors?: { side: Side; at: number; w?: number }[]
+}
+export interface Plan { rooms: RoomDef[] }
+
+export type Place = 'floor' | 'surface' | 'closet' | 'wall'
+export type Status = 'available' | 'pending' | 'sold'
+export interface Item {
+  id: string; title: string; room: string; place: Place
+  /** Ganze Dollar, 0 = zu verschenken. */
+  price: number
+  /** false: Festpreis, kein Angebotsfeld. */
+  offers?: boolean
+  status: Status
+  /** Reale Höhe in Metern, nur für den Maßstab im Raum. */
+  h: number
+  /** Seitenverhältnis Breite/Höhe des Raumbilds, setzt tools/photo.py. */
+  ar: number
+  mode: 'cutout' | 'card'
+  size?: string; condition?: string; note?: string; tags?: string[]
+  /** Zusätzliche Fotos in photos/. Standard ist photos/<id>.webp. */
+  more?: string[]
+  credit?: string
+}
+export interface Sale {
+  title: string; intro: string; area: string
+  /** Letzter Tag, JJJJ-MM-TT, Ortszeit. */
+  lastDay: string
+  sample?: boolean
+  contact: { sms?: string; whatsapp?: string; email?: string }
+  payment: string[]
+  /** Datenbank für Reservierungen. demo: alles nur auf diesem Gerät. Fehlt sie, bleibt es bei Anfragen per Nachricht. */
+  backend?: { url: string; key: string } | { demo: true }
+  /** Abholfenster in Ortszeit. full: Uhrzeiten, die schon voll sind. */
+  pickup: { date: string; from: string; to: string; full?: string[] }[]
+}

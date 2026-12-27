@@ -1,0 +1,73 @@
+import type { Item, Sale } from './types'
+
+export interface Pick { id: string; /** Angebot in ganzen Dollar; fehlt = zum genannten Preis. */ offer?: number }
+export const money = (n: number) => (n === 0 ? 'Free' : `$${n.toLocaleString('en-US')}`)
+export const priceOf = (p: Pick, i: Item) => p.offer ?? i.price
+
+/** Nur ganze Dollar über 0. Höher als der Preis ergibt keinen Sinn, dann gilt der Preis. */
+export function parseOffer(raw: string, price: number): { ok: true; offer?: number } | { ok: false; error: string } {
+  const t = raw.trim().replace(/^\$\s*/, '')
+  if (!/^\d{1,3}(,?\d{3})*$/.test(t)) return { ok: false, error: 'Enter a whole dollar amount, for example 25.' }
+  const n = Number(t.replace(/,/g, ''))
+  if (n < 1) return { ok: false, error: 'Enter at least $1.' }
+  return n >= price ? { ok: true } : { ok: true, offer: n }
+}
+
+export function compose(picks: Pick[], items: Item[], o: { name: string; slot: string; question?: string; code?: string }): string {
+  const rows = picks.flatMap(p => { const i = items.find(x => x.id === p.id); return i && (o.code || i.status !== 'sold') ? [{ p, i }] : [] })
+  const total = rows.reduce((s, { p, i }) => s + priceOf(p, i), 0)
+  return [
+    o.code ? `Hi! I just reserved on your moving sale page. Code ${o.code}` : 'Hi! I found your moving sale page. I would like:',
+    ...rows.map(({ p, i }) => `- #${i.id} ${i.title}: ${p.offer === undefined ? money(i.price) : `my offer ${money(p.offer)} (listed ${money(i.price)})`}`),
+    ...(rows.length > 1 ? [`Total: ${money(total)}`] : []),
+    `Pickup: ${o.slot || 'flexible, please suggest a time'}`,
+    ...(o.question?.trim() ? [`Note: ${o.question.trim()}`] : []),
+    ...(o.name.trim() ? [`Name: ${o.name.trim()}`] : []),
+  ].join('\n')
+}
+
+export function links(c: Sale['contact'], text: string) {
+  const t = encodeURIComponent(text), digits = (s: string) => s.replace(/[^\d]/g, '')
+  return {
+    // "?&body=" verstehen sowohl iOS als auch Android.
+    sms: c.sms ? `sms:+${digits(c.sms)}?&body=${t}` : null,
+    whatsapp: c.whatsapp ? `https://wa.me/${digits(c.whatsapp)}?text=${t}` : null,
+    email: c.email ? `mailto:${c.email}?subject=${encodeURIComponent('Moving sale: my list')}&body=${t}` : null,
+  }
+}
+
+export function daysLeft(lastDay: string, now = new Date()): number {
+  const [y, m, d] = lastDay.split('-').map(Number) as [number, number, number]
+  return Math.round((new Date(y, m - 1, d).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 864e5)
+}
+
+const clock = (t: string) => { const [h, m] = t.split(':').map(Number) as [number, number]; return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'am' : 'pm'}` }
+export interface Day { date: string; weekday: string; day: string; times: { id: string; label: string }[] }
+/** Halbstündige Abholzeiten. Vergangenes und Volles fällt weg, ebenso Tage ohne freie Zeit. */
+export function pickupDays(pickup: Sale['pickup'], now = new Date()): Day[] {
+  const days = new Map<string, Day>()
+  for (const w of [...pickup].sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from))) {
+    const [y, mo, d] = w.date.split('-').map(Number) as [number, number, number], at = new Date(y, mo - 1, d)
+    const min = (t: string) => { const [h, m] = t.split(':').map(Number) as [number, number]; return h * 60 + m }
+    for (let t = min(w.from); t < min(w.to); t += 30) {
+      const hm = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`
+      if (w.full?.includes(hm) || new Date(y, mo - 1, d, 0, t) <= now) continue
+      const day = days.get(w.date) ?? { date: w.date, weekday: at.toLocaleDateString('en-US', { weekday: 'short' }), day: at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), times: [] }
+      day.times.push({ id: `${w.date} ${hm}`, label: clock(hm) }); days.set(w.date, day)
+    }
+  }
+  return [...days.values()]
+}
+/** Beschriftung auch für vergangene oder inzwischen entfernte Zeiten. */
+export function slotLabel(id: string, lang = 'en-US'): string {
+  const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)$/.exec(id); if (!m) return ''
+  const d = new Date(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!)
+  return `${d.toLocaleDateString(lang, { weekday: 'short', month: 'short', day: 'numeric' })}, ${lang === 'en-US' ? clock(`${m[4]}:${m[5]}`) : `${m[4]}:${m[5]} Uhr`}`
+}
+export function slotText(days: Day[], id: string): string { for (const d of days) { const t = d.times.find(x => x.id === id); if (t) return `${d.weekday}, ${d.day}, ${t.label}` } return '' }
+
+/** Alle Wörter müssen vorkommen, kleine Tippfehler am Wortende sind egal. */
+export function matches(i: Item, q: string): boolean {
+  const hay = [i.title, i.id, i.note, i.condition, ...(i.tags ?? [])].join(' ').toLowerCase()
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w) || (w.length > 4 && hay.includes(w.slice(0, -1))))
+}

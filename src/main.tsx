@@ -1,0 +1,21 @@
+import { createRoot } from 'react-dom/client'
+import '@fontsource-variable/bricolage-grotesque/wght.css'
+import '@fontsource-variable/figtree/wght.css'
+import '@fontsource/kalam/latin-700.css'
+import './styles.css'
+import { App } from './App'
+import { connect } from './api'
+import type { Item, Plan, Sale } from './types'
+
+const root = createRoot(document.getElementById('root')!)
+const get = async <T,>(f: string): Promise<T> => { const r = await fetch(`./data/${f}.json`, { cache: 'no-cache' }); if (!r.ok) throw new Error(f); return r.json() as Promise<T> }
+
+function start() {
+  root.render(<p className="boot">Opening the apartment…</p>)
+  // Die Handschrift der Post-its muss vor dem ersten Zeichnen geladen sein.
+  const font = Promise.race([document.fonts.load('700 40px Kalam'), new Promise(r => setTimeout(r, 1500))]).catch(() => null)
+  Promise.all([get<Sale>('sale'), get<Item[]>('items'), get<Plan>('plan'), font])
+    .then(([sale, items, plan]) => root.render(<App sale={sale} items={items} plan={plan} api={connect(sale.backend)} />))
+    .catch(() => root.render(<div className="boot"><p>The item list could not be loaded.</p><button className="btn" onClick={start}>Try again</button></div>))
+}
+start()
