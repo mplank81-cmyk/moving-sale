@@ -146,7 +146,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
   return <>
     {!items.length ? <p className="sample">Opening soon. We are still adding our items, please come back in a few days.</p> : sale.sample && <p className="sample">Preview with sample items. Nothing shown here is for sale yet.</p>}
     <header>
-      <div><h1>{sale.title}</h1><p>{!items.length ? '' : left < 0 ? 'This sale has ended.' : left === 0 ? 'Last day today.' : `${left} ${left === 1 ? 'day' : 'days'} left.`} Local pickup, pay when you collect.</p></div>
+      <div><h1>{sale.title}</h1><p>{!items.length ? '' : left < 0 ? 'This sale has ended.' : left === 0 ? 'Last day today.' : `${left} ${left === 1 ? 'day' : 'days'} left.`} Local pickup, pay when you collect.</p>{!!sale.home?.length && <ul className="home">{sale.home.map(h => <li key={h}>{h}</li>)}</ul>}</div>
       <button className="btn note" onClick={openList}>My list <b>{open.length}</b>{soon && <span className="timer">{soon.text}</span>}</button>
     </header>
     {down && <p className="sample">Reservations are not available right now. You can still send us your list as a message.</p>}
@@ -275,7 +275,7 @@ function Detail({ item: i, pick, set, close, openList, roomName, reserve, mine, 
     {zoom && <Zoom srcs={all.map(p => ({ small: photo(p), big: i.full ? large(p) : photo(p) }))} start={img} title={i.title} close={() => setZoom(false)} />}
     {all.length > 1 && <div className="thumbs">{all.map((p, n) => <button key={p} aria-label={`Photo ${n + 1}`} aria-pressed={n === img} onClick={() => setImg(n)}><img src={photo(p)} alt="" /></button>)}</div>}
     <div className="row"><h2>{i.title}</h2><b className="price">{money(i.price)}</b></div>
-    <dl>{i.condition && <><dt>Condition</dt><dd>{i.condition}</dd></>}{i.size && <><dt>Size</dt><dd>{i.size}</dd></>}{i.dims && <><dt>Dimensions</dt><dd>{dimsText(i.dims)[0]} <small>({dimsText(i.dims)[1]})</small></dd></>}<dt>Where</dt><dd>{roomName}, item #{i.id}</dd></dl>
+    <dl>{i.condition && <><dt>Condition</dt><dd>{i.condition}</dd></>}{i.size && <><dt>Size</dt><dd>{i.size}</dd></>}{i.dims && <><dt>Dimensions</dt><dd>{dimsText(i.dims)[0]} <small>({dimsText(i.dims)[1]})</small></dd></>}{!!sale.home?.length && <><dt>Home</dt><dd>{sale.home.join(', ')}</dd></>}<dt>Where</dt><dd>{roomName}, item #{i.id}</dd></dl>
     {i.note && <p>{i.note}</p>}
     {i.status === 'sold' ? <p className="info">Sold. This one has found a new home.</p> : reserve && i.status === 'pending' ? (mine ? <><p className="info">Reserved for you.</p><button className="btn main" onClick={openList}>See my reservation</button></>
       : <><p className="info">Someone has reserved this. It becomes available again if they do not pick it up.</p>{ask && <a className="btn" href={ask}>Ask to be next in line</a>}</>) : pick && (pick.offer || cart?.mine !== false) ? <div className="picked">

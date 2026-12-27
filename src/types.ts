@@ -65,6 +65,7 @@ export interface Sale {
   sample?: boolean
   contact: { sms?: string; whatsapp?: string; email?: string }
   payment: string[]
+  /** Angaben zum Haushalt, z. B. "Smoke-free home". Stehen oben und bei jedem Artikel. */ home?: string[]
   /** Datenbank für Reservierungen. demo: alles nur auf diesem Gerät. Fehlt sie, bleibt es bei Anfragen per Nachricht. */
   backend?: { url: string; key: string } | { demo: true }
   /** Abholfenster in Ortszeit. full: Uhrzeiten, die schon voll sind. */
