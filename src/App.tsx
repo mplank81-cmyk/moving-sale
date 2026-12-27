@@ -116,13 +116,14 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked }: { boo
   </>
 }
 
-function Stage({ plan, items, room, item, picks, go, names }: { plan: Plan; items: Item[]; room: string | null; item: Item | null; picks: Pick[]; go: (h: string) => void; names: Record<string, string> }) {
+function Stage({ plan: given, items, room, item, picks, go, names }: { plan: Plan; items: Item[]; room: string | null; item: Item | null; picks: Pick[]; go: (h: string) => void; names: Record<string, string> }) {
+  const [narrow] = useState(() => window.matchMedia('(max-width: 640px) and (orientation: portrait)').matches), plan = useMemo(() => (narrow ? { rooms: given.rooms.map(r => (r.narrow ? { ...r, ...r.narrow } : r)) } : given), [given, narrow])
   const host = useRef<HTMLDivElement>(null), scene = useRef<Scene | null>(null)
   const [gl] = useState(webgl), [closets, setClosets] = useState<Record<string, boolean>>({}), [pages, setPages] = useState<Record<string, number>>({})
   const [labels, setLabels] = useState<Record<string, { x: number; y: number }>>({})
   const layouts = useMemo(() => Object.fromEntries(plan.rooms.map(r => [r.id, arrange(items.filter(i => i.room === r.id), spotsOf(r))])) as Record<string, Placed[][]>, [plan, items])
   const act = useRef({ go, toggle: (_: string) => {} })
-  const toggle = (id: string) => { const next = !closets[id]; setClosets(c => ({ ...c, [id]: next })); if (item) go(id); if (next) requestAnimationFrame(() => scene.current?.focusCloset(id)); else scene.current?.home() }
+  const toggle = (id: string) => { const next = !closets[id]; setClosets(c => ({ ...c, [id]: next })); if (item || room !== id) go(id); if (next) requestAnimationFrame(() => scene.current?.focusCloset(id)) }
   useEffect(() => { act.current = { go, toggle } })
   useEffect(() => {
     if (!gl || !host.current) return
@@ -147,22 +148,25 @@ function Stage({ plan, items, room, item, picks, go, names }: { plan: Plan; item
 
   const count = (id: string) => items.filter(i => i.room === id && i.status !== 'sold').length
   const closet = room && layouts[room]?.[page]?.filter(p => p.spot.kind === 'closet').length
-  const shown = plan.rooms.filter(r => items.some(i => i.room === r.id))
+  const shown = plan.rooms.filter(r => r.id === room || items.some(i => i.room === r.id))
+  // Hinweis zur Bedienung, bis man sich einmal bewegt hat.
+  const [moved, setMoved] = useState(false)
   const tabs = useRef<HTMLElement>(null)
   useEffect(() => { const t = tabs.current, b = t?.querySelector<HTMLElement>('[aria-pressed=true]'); if (t && b) t.scrollLeft = b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2 }, [room])
   const what = plan.rooms.find(r => r.id === room)?.type === 'kitchen' ? 'cabinet' : 'closet'
   return <div className="stage">
     <nav className="rooms" ref={tabs} aria-label="Rooms">
       <button aria-pressed={!room} onClick={() => go('')}>Whole apartment</button>
-      {shown.map(r => <button key={r.id} aria-pressed={room === r.id} onClick={() => go(r.id)}>{r.name} <span>{count(r.id)}</span></button>)}
+      {shown.map(r => <button key={r.id} aria-pressed={room === r.id} onClick={() => go(r.id)}>{r.name}{count(r.id) > 0 && <> <span>{count(r.id)}</span></>}</button>)}
     </nav>
-    {gl ? <div className="canvas" ref={host}>
+    {gl ? <div className="canvas" ref={host} onPointerUp={e => { if (room && e.target instanceof HTMLCanvasElement) setMoved(true) }}>
+      {room && !item && !moved && <p className="tip">Drag to look around. Tap the floor to walk.</p>}
       {!room && shown.map(r => labels[r.id] && <button key={r.id} className="label" style={{ transform: `translate(-50%,-50%) translate(${labels[r.id]!.x}px,${labels[r.id]!.y}px)` }} onClick={() => go(r.id)}>{names[r.id]} <span>{count(r.id)}</span></button>)}
       <div className="over">
         {!!closet && !item && <button className="btn" onClick={() => toggle(room!)}>{isOpen(room!) ? `Close ${what}` : `Open ${what} (${closet} inside)`}</button>}
         {room && !item && layouts[room]!.length > 1 && <button className="btn" onClick={() => setPages(p => ({ ...p, [room]: (page + 1) % layouts[room]!.length }))}>More items ({page + 1} of {layouts[room]!.length})</button>}
       </div>
-      <div className="zoom"><button aria-label="Zoom in" onClick={() => scene.current?.zoom(.75)}>+</button><button aria-label="Zoom out" onClick={() => scene.current?.zoom(1.33)}>−</button></div>
+      <div className="zoom"><button aria-label={room ? 'Step forward' : 'Zoom in'} onClick={() => scene.current?.zoom(.75)}>+</button><button aria-label={room ? 'Step back' : 'Zoom out'} onClick={() => scene.current?.zoom(1.33)}>−</button></div>
     </div> : <p className="nogl">Your browser cannot show the 3D view. All items are in the list below.</p>}
   </div>
 }

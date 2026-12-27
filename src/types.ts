@@ -6,6 +6,8 @@ export type Side = 'back' | 'front' | 'left' | 'right'
 export interface RoomDef {
   id: string; name: string; type: RoomType
   x: number; z: number; w: number; d: number
+  /** Andere Lage auf hochkant gehaltenen Bildschirmen, damit die Übersicht groß genug bleibt. */
+  narrow?: { x: number; z: number }
   /** Seiten ohne Wand (offener Grundriss). */
   open?: Side[]
   window?: { side: Side; from: number; to: number }[]

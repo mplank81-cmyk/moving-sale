@@ -81,3 +81,5 @@ fieldset .hint { margin-top: .4rem }
 footer a { color: inherit; display: inline-flex; align-items: center; min-height: 44px } .seller a { color: var(--blue-d) }
 
 .order .next ol { margin: .4rem 0 .6rem; padding-left: 1.4rem; list-style: decimal } .order .next li { display: list-item; margin: .3rem 0; padding: 0; border: 0 } .order .next b { white-space: nowrap } .order .next small { display: block }
+.tip { position: absolute; z-index: 2; top: .8rem; left: 50%; transform: translateX(-50%); margin: 0; padding: .35rem .9rem; border-radius: 99px; background: rgb(22 40 58 / .82); color: #fff; font-size: .9rem; white-space: nowrap; pointer-events: none }
+@keyframes tipout { to { opacity: 0; visibility: hidden } } .tip { animation: tipout .6s 7s forwards }

@@ -70,8 +70,10 @@ async function zoom() {
   const { p, c, done } = await open('Zoom', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, '#item-01'); await ready(p)
   const cdp = await c.newCDPSession(p), pinch = async (x, y, a, b) => { const at = d => [{ x: x - d, y, id: 0 }, { x: x + d, y, id: 1 }]; await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(a) }); for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(a + (b - a) * i / 8) }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(200) }
   const k = () => p.evaluate(() => Number(/scale\(([\d.]+)/.exec(document.querySelector('.pan img').style.transform)?.[1] ?? 1))
-  const box = await p.locator('.canvas').boundingBox(), dist = () => p.evaluate(() => { const s = window.__scene; return s.cam.position.distanceTo(s.ctl.target) }), d0 = await dist()
-  await pinch(box.x + 190, box.y + 120, 30, 90); is('3D-Raum: mit zwei Fingern näher heran', await dist() < d0 * .8, `${d0} ${await dist()}`)
+  const box = await p.locator('.canvas').boundingBox(), at = () => p.evaluate(() => window.__scene.info.at)
+  await p.evaluate(id => { location.hash = id }, rm('living')); await p.waitForTimeout(300); const a0 = await at()
+  await pinch(box.x + 190, box.y + 120, 30, 90); const a1 = await at(); is('3D-Raum: mit zwei Fingern vorwärts', Math.hypot(a1[0] - a0[0], a1[2] - a0[2]) > .4, `${a0} ${a1}`)
+  await p.evaluate(() => { location.hash = 'item-01' }); await p.waitForSelector('.shot')
   await p.tap('.shot'); await p.waitForSelector('dialog.zoomer[open]'); is('Foto füllt den Bildschirm', await p.evaluate(() => { const r = document.querySelector('.pan img').getBoundingClientRect(); return r.width >= innerWidth - 1 || r.height >= innerHeight - 1 }))
   await pinch(195, 400, 40, 120); const z = await k(); is('Foto: mit zwei Fingern vergrößern', z > 2.4 && z < 3.6, z); await p.screenshot({ path: 'tests/output/zoom.png' })
   await pinch(195, 400, 150, 20); is('… und wieder verkleinern', await k() === 1, await k())
@@ -82,5 +84,28 @@ async function flat() {
   const { p, c } = await open('Ohne 3D', { nogl: true }); is('Ohne 3D bleibt die Liste nutzbar', await p.locator('.nogl').isVisible() && await p.locator('.grid li').count() === items.length)
   await p.locator('.grid button', { hasText: 'Oak desk' }).click(); await p.click('text=I’ll take it for $100'); is('Ohne 3D kann man bestellen', (await p.locator('header .btn b').textContent()) === '1'); await c.close()
 }
-await Promise.all([desktop(), phone(), flat(), zoom()].map(x => x.catch(e => is('Testlauf', false, e.message))))
+// Übersicht und Laufen: Wände bleiben immer stehen, durch Türen geht es in andere Räume, durch Wände nicht.
+async function tour() {
+  const { p, done } = await open('Rundgang'); await ready(p); await p.waitForTimeout(300)
+  const info = () => p.evaluate(() => window.__scene.info), box = await p.locator('.canvas').boundingBox(), L = plan.rooms.find(r => r.id === rm('living')), K = plan.rooms.find(r => r.id === rm('kitchen'))
+  const on = (x, y, z) => p.evaluate(([x, y, z]) => { const s = window.__scene, v = s.cam.position.clone().set(x, y, z); return s.project(v) }, [x, y, z]), click = async (x, y, z) => { const q = await on(x, y, z); await p.mouse.click(box.x + q.x, box.y + q.y); await p.waitForTimeout(350) }
+  const all = async t => { const i = await info(); is(`Alle Wände stehen: ${t}`, i.walls === i.allWalls && i.walls > 20, `${i.walls}/${i.allWalls}`) }
+  await all('Übersicht'); await p.mouse.move(box.x + 60, box.y + 300); await p.mouse.down(); await p.mouse.move(box.x + 400, box.y + 200, { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(200); await all('Übersicht gedreht')
+  await p.keyboard.press('Escape'); await p.reload(); await p.waitForSelector('h1'); await ready(p); await p.waitForTimeout(300)
+  const pos = await p.evaluate(() => window.__scene.screenPos('02')); await p.mouse.click(box.x + pos.x, box.y + pos.y); await p.waitForTimeout(300); is('Übersicht: Artikel direkt anklicken', p.url().endsWith('#item-02'), p.url())
+  await p.goto(p.url().split('#')[0]); await p.reload(); await p.waitForSelector('h1'); await ready(p); await p.waitForTimeout(300)
+  const c = K.fixtures.find(f => f.kind === 'closet'); await click(K.x + c.x + c.w * .3, c.y + c.h * .5, K.z + c.z + c.d); is('Übersicht: Schrank anklicken öffnet ihn und stellt mich davor', p.url().endsWith(`#${K.id}`) && await p.evaluate(() => window.__scene.screenPos('03')?.visible === true) && (await info()).inside && await p.locator('text=Close cabinet').isVisible(), p.url())
+  await all('Küche')
+  await p.evaluate(id => { location.hash = id }, L.id); await p.waitForTimeout(400); await all('Wohnzimmer')
+  const a = (await info()).at; is('Man steht im Raum auf Augenhöhe', a[1] === 1.5 && a[0] > L.x && a[0] < L.x + L.w && a[2] > L.z && a[2] < L.z + L.d, a)
+  await p.screenshot({ path: 'tests/output/room.png' })
+  await p.evaluate(([x, z]) => window.__scene.goTo(x, z), [K.x + K.w - .5, K.z + K.d * .5]); await p.waitForTimeout(400); is('Durch die Öffnung in die Küche laufen, der Knopf oben wechselt mit', p.url().endsWith(`#${K.id}`) && (await p.locator('.rooms [aria-pressed=true]').textContent()).startsWith('Kitchen'), p.url())
+  const b = (await info()).at; is('Kamera bleibt dabei stehen, wo man hingelaufen ist', Math.abs(b[0] - (K.x + K.w - .5)) < .4, b)
+  // Zufällig umherlaufen: nie durch eine Wand oder nach draußen
+  const bad = await p.evaluate(() => { const s = window.__scene; let n = 0, seen = new Set(), k = 7; const rnd = () => (k = k * 16807 % 2147483647) / 2147483647; let o = s.cam.position.clone(); for (let i = 0; i < 1500; i++) { s.yaw += (rnd() - .5) * 2; s.walk(rnd() * .4); const q = s.cam.position; if (!s.standable(q.x, q.z) || q.distanceTo(o) > .6) n++; o = q.clone(); seen.add(s.roomAt(q.x, q.z)) } return [n, [...seen]] })
+  is('1500 zufällige Schritte: nie durch Wände, mehrere Räume erreicht', bad[0] === 0 && bad[1].length >= 4 && !bad[1].includes('garage'), JSON.stringify(bad))
+  const far = await p.evaluate(() => { const s = window.__scene; return s.plan.rooms.filter(r => r.name).map(r => [r.id, ...[...s.nodes.values()].filter(n => n.room === r.id).map(n => { const v = s.view(s.center(n), n.size.x, n.size.y, n.placed.spot.kind === 'floor', n), c = s.center(n); return s.standable(v.p.x, v.p.z) && Math.hypot(v.p.x - c.x, v.p.z - c.z) > .3 })]) }); is('Vor jedem Artikel gibt es einen freien Standplatz', far.flat().every(x => x !== false), JSON.stringify(far))
+  await p.click('text=Whole apartment'); await p.waitForTimeout(300); is('Zurück zur Übersicht', !(await info()).inside && await p.locator('.label').count() >= 3); await done()
+}
+await Promise.all([desktop(), tour(), phone(), flat(), zoom()].map(x => x.catch(e => is('Testlauf', false, e.message))))
 await browser.close(); await server.close(); console.log(`${ok} von ${ok + fail} Prüfungen bestanden`); process.exit(fail ? 1 : 0)
