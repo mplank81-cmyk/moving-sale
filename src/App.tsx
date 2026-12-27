@@ -9,7 +9,7 @@ import { Zoom } from './Zoom'
 
 const KEY = 'moving-sale-list-v1'
 /** Eigene Reservierung auf diesem Gerät. id ist geheim: Damit lässt sie sich ansehen und stornieren. */
-interface Own { id: string; code: string; slot: string; name: string; lines: Pick[]; /** Verbindung brach ab: Wir wissen noch nicht, ob sie ankam. */ unsure?: boolean }
+interface Own { id: string; code: string; slot: string; name: string; phone?: string; lines: Pick[]; /** Verbindung brach ab: Wir wissen noch nicht, ob sie ankam. */ unsure?: boolean }
 interface Stored { picks: Pick[]; name: string; phone: string; slot: string; orders: Own[] }
 const load = (): Stored => {
   try { const v = JSON.parse(localStorage.getItem(KEY) ?? '') as Partial<Stored>; if (Array.isArray(v.picks)) return { picks: v.picks, name: String(v.name ?? ''), phone: String(v.phone ?? ''), slot: String(v.slot ?? ''), orders: Array.isArray(v.orders) ? v.orders : [] } } catch { /* leer oder gesperrt */ }
@@ -104,7 +104,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked }: { boo
         <ol>
           <li><h3>Collect</h3><p>Tap an item, take it at the listed price or stick your offer on it. Offers stay private.</p></li>
           {api ? <><li><h3>Reserve</h3><p>Enter your name and phone and pick a pickup time. Your items are on hold for you right away, nobody else can take them.</p></li>
-          <li><h3>Text us</h3><p>Send the prepared text so we know it is really you. We confirm and send the address. Without a text we may release your items after two hours.</p></li></>
+          <li><h3>Get our text</h3><p>We text you to confirm and send the address. You do not need to do anything until then.</p></li></>
           : <><li><h3>Send your list</h3><p>One message with all your items goes straight to us. Your list alone does not reserve anything.</p></li>
           <li><h3>We confirm</h3><p>We reply with a yes, a pickup time and the address. First confirmed, first served.</p></li></>}
           <li><h3>Look, pay, take</h3><p>Check the item in person, then pay by {sale.payment.length > 1 ? `${sale.payment.slice(0, -1).join(', ')} or ${sale.payment.at(-1)}` : sale.payment[0]}. No deposits, no shipping. Used items, sold as is.</p></li>
@@ -220,20 +220,20 @@ function ListDialog({ refer, sale, items, picks, mine, setMine, setPick, show, a
       const r = await api.reserve({ id, ...body })
       if (r.ok) {
         const ids = new Set(lines.map(l => l.id))
-        setMine(m => ({ ...m, slot: '', picks: m.picks.filter(p => !ids.has(p.id)), orders: [{ id, code: r.code, slot: body.slot, name: body.name, lines: lines.map(l => ({ id: l.id, ...(l.offer ? { offer: l.offer } : {}) })) }, ...m.orders.filter(o => o.id !== id)] }))
+        setMine(m => ({ ...m, slot: '', picks: m.picks.filter(p => !ids.has(p.id)), orders: [{ id, code: r.code, slot: body.slot, name: body.name, phone: body.phone, lines: lines.map(l => ({ id: l.id, ...(l.offer ? { offer: l.offer } : {}) })) }, ...m.orders.filter(o => o.id !== id)] }))
         setQuestion(''); setSure(false); setDay(''); sheet.current?.parentElement?.scrollTo({ top: 0 })
       } else if (r.error === 'taken') setErr(`Someone was faster: ${(r.items ?? []).map(x => items.find(i => i.id === x)?.title ?? x).join(', ')}. Nothing has been reserved yet. Tap again to reserve the rest.`)
       else setErr(WHY[r.error])
     } catch {
       setErr('No connection. Please try again.')
-      setMine(m => ({ ...m, orders: [{ id, code: id.replace(/-/g, '').slice(0, 5).toUpperCase(), slot: body.slot, name: body.name, unsure: true, lines: lines.map(l => ({ id: l.id, ...(l.offer ? { offer: l.offer } : {}) })) }, ...m.orders.filter(o => o.id !== id)] }))
+      setMine(m => ({ ...m, orders: [{ id, code: id.replace(/-/g, '').slice(0, 5).toUpperCase(), slot: body.slot, name: body.name, phone: body.phone, unsure: true, lines: lines.map(l => ({ id: l.id, ...(l.offer ? { offer: l.offer } : {}) })) }, ...m.orders.filter(o => o.id !== id)] }))
     }
     await refresh(); setBusy(false)
   }
   return <dialog ref={refer} aria-labelledby="mylist" onClick={e => { if (e.target === refer.current) refer.current.close() }} onClose={() => { setCopied(''); setErr('') }}>
     <div className="sheet" ref={sheet}>
       <div className="row"><h2 id="mylist">My list</h2><button className="x" onClick={() => refer.current?.close()} aria-label="Close">×</button></div>
-      {settled.map(o => <Reserved key={o.id} o={o} now={states[o.id]} api={api} sale={sale} items={items} copy={copy} refresh={refresh} drop={() => setMine(m => ({ ...m, orders: m.orders.filter(x => x.id !== o.id) }))} />)}
+      {settled.map(o => <Reserved key={o.id} o={o} now={states[o.id]} api={api} sale={sale} items={items} refresh={refresh} drop={() => setMine(m => ({ ...m, orders: m.orders.filter(x => x.id !== o.id) }))} />)}
       {!rows.length ? (!settled.length && <p>Your list is empty. Tap an item and choose “I’ll take it” or make an offer.</p>) : <>
         {!!settled.length && <h3>Not reserved yet</h3>}
         <ul className="mine">{rows.map(({ p, i }) => { const gone = !can(i); return <li key={i.id} className={gone ? 'sold' : i.status}>
@@ -277,16 +277,22 @@ function Send({ sale, to, copy, copied }: { sale: Sale; to: ReturnType<typeof li
   <p className="hint" role="status">{copied || (to.sms || to.whatsapp || to.email ? <>Your app opens with the message filled in. Press send there. On a computer, copy it and send it to {[sale.contact.sms, sale.contact.email].filter(Boolean).join(' or ')}.</> : 'Contact buttons appear here once the sale is live.')}</p></>
 }
 
-function Reserved({ o, now, api, sale, items, copy, refresh, drop }: { o: Own; now: Mine | null | undefined; api: Api | null; sale: Sale; items: Item[]; copy: (t: string) => Promise<void>; refresh: () => Promise<void>; drop: () => void }) {
-  const [ask, setAsk] = useState(false), [err, setErr] = useState(''), [done, setDone] = useState(false)
+function Reserved({ o, now, api, sale, items, refresh, drop }: { o: Own; now: Mine | null | undefined; api: Api | null; sale: Sale; items: Item[]; refresh: () => Promise<void>; drop: () => void }) {
+  const [ask, setAsk] = useState(false), [err, setErr] = useState('')
   const state = now === null ? 'done' : now?.state ?? 'new', active = state === 'new' || state === 'confirmed'
-  const when = now?.slot ?? o.slot, text = compose(o.lines, items, { name: o.name, slot: slotLabel(when), code: o.code })
+  const when = now?.slot ?? o.slot, offers = o.lines.every(l => l.offer), pay = sale.payment.length > 1 ? `${sale.payment.slice(0, -1).join(', ')} or ${sale.payment.at(-1)}` : sale.payment[0]
+  const d = (o.phone ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''), phone = d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : o.phone
   const cancel = async () => { try { await api!.cancel(o.id); await refresh(); drop() } catch { setErr('No connection. Please try again.') } }
   return <section className={`order ${state}`} aria-label={`Reservation ${o.code}`}>
-    <div className="row"><h3>{state === 'new' ? (o.lines.every(l => l.offer) ? 'Offer sent' : 'Reserved for you') : state === 'confirmed' ? 'Confirmed' : state === 'done' ? 'Completed' : 'Released'}</h3><small>Code {o.code}</small></div>
+    <div className="row"><h3>{state === 'new' ? (offers ? 'Offer sent' : 'Reserved for you') : state === 'confirmed' ? 'Confirmed' : state === 'done' ? 'Completed' : 'Released'}</h3><small>Code {o.code}</small></div>
     <ul>{o.lines.map(l => { const i = items.find(x => x.id === l.id), s = now?.lines[l.id]; return i && <li key={l.id}><span>{i.title}{active && (l.offer ? (s === 'held' ? ' (offer accepted)' : s === 'released' ? ' (offer declined)' : ' (waiting for our answer)') : s === 'released' ? ' (released)' : '')}</span><b>{money(priceOf(l, i))}</b></li> })}</ul>
     <p>{state === 'cancelled' ? 'This reservation has been released. The items may be available again.' : when ? `Pickup: ${slotLabel(when)}` : 'Pickup: we will text you to find a time.'}</p>
-    {state === 'new' && <><p><strong>One more step:</strong> send us this text so we know it is you. Without it we may release your items after two hours.</p><Send sale={sale} to={links(sale.contact, text)} copy={() => { void copy(text); setDone(true) }} copied={done ? 'Copied.' : ''} /></>}
+    {state === 'new' && <div className="next"><p><strong>You’re all set. Nothing to send.</strong></p><ol>
+      <li>We text you{phone ? <> at <b>{phone}</b></> : ''} {offers ? 'to answer your offer. If we say yes, you also get the address.' : 'to confirm and send you the address.'}</li>
+      <li>{when ? 'Come by at your pickup time and check the items.' : 'We agree on a pickup time, you come by and check the items.'}</li>
+      <li>Pay at pickup with {pay}.</li></ol>
+      {phone && <small>Wrong number? Cancel below and reserve again, or we cannot reach you.</small>}</div>}
+    {state === 'confirmed' && <p>We have confirmed your pickup. The address comes by text message. Pay at pickup with {pay}.</p>}
     {active ? (ask ? <div className="row"><span>Give the items back?</span><span><button type="button" className="btn" onClick={() => void cancel()}>Yes, cancel</button> <button type="button" className="link" onClick={() => setAsk(false)}>No</button></span></div> : api && <button type="button" className="link" onClick={() => setAsk(true)}>Cancel reservation</button>)
       : <button type="button" className="link" onClick={drop}>Remove from this list</button>}
     <p className="err" role="alert">{err}</p>

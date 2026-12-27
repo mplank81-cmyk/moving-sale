@@ -46,7 +46,7 @@ try {
     const [w, l] = (await won(a)) ? [a, b] : [b, a]; is('Zweite Person erfährt, welcher Artikel weg ist', (await err(l)).includes('Oak desk'), await err(l))
     is('Weg ist weg, Rest bleibt reservierbar', await l.locator('.mine li', { hasText: 'Reserved by someone else' }).count() === 1); await l.screenshot({ path: 'tests/output/reserve-taken.png' }); await send(l); is('Rest reserviert', await won(l) === 1); void w
   }
-  is('Bestätigung mit Code und SMS', /Code [0-9A-F]{5}/.test(await a.locator('dialog .order').first().textContent()) && decodeURIComponent(await a.locator('dialog .order a[href^="sms:"]').first().getAttribute('href')).includes('I just reserved'))
+  { const t = await a.locator('dialog .order').first().textContent(); is('Bestätigung sagt, wie es weitergeht, Käufer muss nichts senden', /Code [0-9A-F]{5}/.test(t) && /Nothing to send/.test(t) && /We text you at \(\d{3}\) \d{3}-\d{4}/.test(t) && !(await a.locator('dialog .order .send').count()), t) }
   await a.screenshot({ path: `tests/output/reserved-${mode}.png` })
   await a.reload(); await a.waitForSelector('h1'); await a.click('header .btn'); is('Reservierung bleibt nach Neuladen', await won(a) === 1); await a.click('dialog [aria-label=Close]')
 
@@ -58,7 +58,7 @@ try {
   if (deskMine) is('Antwort-SMS mit Adresse', decodeURIComponent(await card.locator('a[href^="sms:"]').getAttribute('href')).includes('Address: Teststraße 1'))
   await s.screenshot({ path: `tests/output/seller-${mode}.png`, fullPage: true })
   await card.locator('li', { hasText: 'Floor lamp' }).locator('text=Annehmen').click(); await s.waitForTimeout(400); is('Angebot angenommen', !(await card.locator('text=Annehmen').count()))
-  await card.locator('.btn', { hasText: 'Bestätigen' }).click(); await s.waitForTimeout(400)
+  await card.locator('.btn', { hasText: 'Ohne SMS bestätigen' }).click(); await s.waitForTimeout(400)
   await a.click('header .btn'); await a.waitForSelector('.order.confirmed'); is('Käufer sieht Bestätigung und angenommenes Angebot', (await a.locator('.order.confirmed').first().textContent()).includes('offer accepted')); await a.click('dialog [aria-label=Close]')
   if (db) { await card.locator('text=Termin ändern').click(); const opts = await card.locator('option').allTextContents(); is('Verschieben zeigt nur freie Zeiten', opts.some(x => x.includes('12:00')) && !opts.some(x => x.includes('10:30')) && !opts.some(x => x.includes('11:30')), opts.join('|')); await card.locator('select').selectOption('2099-01-03 12:00'); await s.waitForTimeout(500); is('Termin verschoben', (await card.textContent()).includes('12:00 Uhr'))
     const g = await (await person()).page(); await add(g, 'Free plant'); await g.click('header .btn'); await g.locator('.days button', { hasText: 'Jan 3' }).click(); is('Vergebene Zeiten sind für andere weg, alte wieder frei', (await g.locator('.times button').allTextContents()).join() === '10 am,10:30 am,11 am,12:30 pm', (await g.locator('.times button').allTextContents()).join()); await g.close() }

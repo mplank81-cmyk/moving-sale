@@ -79,3 +79,5 @@ fieldset .hint { margin-top: .4rem }
 .seller .lines li { display: flex; flex-wrap: wrap; gap: .3rem .8rem; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding: .35rem 0; min-height: 44px } .seller .lines li > span:first-child { flex: 1 1 200px } .seller .lines .btn { min-height: 44px; padding: .3rem .8rem } .seller .off { color: var(--soft); text-decoration: line-through }
 .seller .stock li { display: grid; grid-template-columns: 48px minmax(0, 1fr) 150px; gap: .8rem; align-items: center; background: var(--paper); padding: .4rem .6rem; border-radius: 10px } .seller .stock { display: grid; gap: .4rem } .seller .stock img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px } .seller .login { max-width: 380px; display: grid; gap: .6rem }
 footer a { color: inherit; display: inline-flex; align-items: center; min-height: 44px } .seller a { color: var(--blue-d) }
+
+.next ol { margin: .4rem 0 .6rem; padding-left: 1.3rem } .next li { margin: .3rem 0 } .next small { display: block }

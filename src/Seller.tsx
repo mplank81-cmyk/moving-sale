@@ -38,7 +38,7 @@ export default function Seller({ api, sale, items, rooms, back }: { api: Api; sa
   const free = move ? pickupDays({ ...sale, notice: 0 }, list.filter(o => o.state !== 'cancelled').map(o => o.slot)) : []
   const reply = (o: Order) => {
     const got = o.order_lines.filter(l => l.state === 'held'), first = o.name.split(' ')[0]
-    return got.length ? [`Hi ${first}, your reservation ${o.code} is confirmed:`, ...got.map(l => `- ${byId.get(l.item_id)?.title ?? `#${l.item_id}`}: ${money(l.offer ?? l.price)}`), `Total: ${money(lineSum(o, 'held')).replace('Free', '$0')}`, o.slot ? `Pickup: ${slotLabel(o.slot)}` : 'When would you like to pick up?', ...(addr.trim() ? [`Address: ${addr.trim()}`] : []), `Pay when you collect: ${sale.payment.join(', ')}.`].join('\n') : `Hi ${first}, thanks for your message about our moving sale.`
+    return got.length ? [`Hi ${first}, your reservation ${o.code} is confirmed:`, ...got.map(l => `- ${byId.get(l.item_id)?.title ?? `#${l.item_id}`}: ${money(l.offer ?? l.price)}`), `Total: ${money(lineSum(o, 'held')).replace('Free', '$0')}`, o.slot ? `Pickup: ${slotLabel(o.slot)}` : 'When would you like to pick up?', ...(addr.trim() ? [`Address: ${addr.trim()}`] : []), `Pay when you collect: ${sale.payment.join(', ')}.`, ...(o.state === 'new' ? ['Please reply OK so we know you got this.'] : [])].join('\n') : `Hi ${first}, thanks for your message about our moving sale.`
   }
   return <div className="seller">
     <div className="top"><h1>Unser Verkauf</h1><span><button className="link" onClick={back}>Zur Verkaufsseite</button>{!api.demo && <> · <button className="link" onClick={() => { api.logout(); setOrders(null); setAuth(false) }}>Abmelden</button></>}</span></div>
@@ -54,16 +54,17 @@ export default function Seller({ api, sale, items, rooms, back }: { api: Api; sa
           <div className="row"><h3>{o.name}</h3><small>{o.code}</small></div>
           <p>{o.slot ? <>Abholung <b>{slotLabel(o.slot, 'de-DE')}</b></> : 'Abholung noch offen'} · <a href={`tel:+${o.phone}`}>+{o.phone}</a> · {age(o) < 60 ? `vor ${Math.max(0, age(o))} Min.` : age(o) < 2880 ? `vor ${Math.floor(age(o) / 60)} Std.` : `vor ${Math.floor(age(o) / 1440)} Tagen`}</p>
           {active && (move === o.id ? <div className="acts"><select aria-label="Neuer Termin" disabled={busy} value="" onChange={e => { const s = e.target.value; setMove(null); void run(() => api.move(o.id, s === '-' ? '' : s)) }}><option value="">Neuen Termin wählen</option><option value="-">Noch offen lassen</option>{free.map(d => <optgroup key={d.date} label={slotLabel(d.times[0]!.id, 'de-DE').split(', ').slice(0, 2).join(', ')}>{d.times.map(t => <option key={t.id} value={t.id}>{slotLabel(t.id, 'de-DE')}</option>)}</optgroup>)}</select><button className="link" onClick={() => setMove(null)}>Abbrechen</button></div> : <button className="link" onClick={() => setMove(o.id)}>Termin ändern</button>)}
-          {late && <p className="warn">Seit über zwei Stunden nicht bestätigt. Keine SMS bekommen? Dann freigeben.</p>}
+          {late && <p className="warn">Wartet seit über zwei Stunden auf eure SMS.</p>}
           {o.note && <p>„{o.note}“</p>}
           <ul className="lines">{o.order_lines.map(l => { const i = byId.get(l.item_id); return <li key={l.item_id}><span className={l.state === 'released' ? 'off' : ''}>#{l.item_id} {i?.title ?? 'Unbekannter Artikel'}{i && i.price !== l.price && <em className="warn"> Achtung: Preis auf der Seite ist {money(i.price)}</em>}</span>
             <b>{l.offer !== null ? `Angebot ${money(l.offer)} (Preis ${money(l.price)})` : money(l.price)}</b>
             {active && l.state === 'offer' && <><button className="btn" disabled={busy} onClick={() => void run(() => api.line(o.id, l.item_id, 'accept'))}>Annehmen</button><button className="btn" disabled={busy} onClick={() => void run(() => api.line(o.id, l.item_id, 'drop'))}>Ablehnen</button></>}
             {active && l.state === 'held' && o.order_lines.length > 1 && <Sure label="Freigeben" sure="Wirklich?" disabled={busy} run={() => void run(() => api.line(o.id, l.item_id, 'drop'))} />}</li> })}</ul>
           <p>{o.state === 'done' ? `Abgeholt, ${money(lineSum(o, 'sold')).replace('Free', '$0')}` : o.state === 'cancelled' ? 'Freigegeben' : <>Summe: <b>{money(lineSum(o, 'held')).replace('Free', '$0')}</b></>}</p>
+          {o.state === 'new' && !addr.trim() && <p className="warn">Eure Adresse fehlt noch in der SMS. Tragt sie oben einmal ein.</p>}
           <div className="acts">
-            {active && <a className="btn" href={`sms:+${o.phone}?&body=${encodeURIComponent(reply(o))}`}>SMS antworten</a>}
-            {o.state === 'new' && <button className="btn main" disabled={busy} onClick={() => void run(() => api.order(o.id, 'confirm'))}>Bestätigen</button>}
+            {active && <a className={`btn ${o.state === 'new' && o.order_lines.some(l => l.state === 'held') ? 'main' : ''}`} href={`sms:+${o.phone}?&body=${encodeURIComponent(reply(o))}`} onClick={() => { if (o.state === 'new' && o.order_lines.some(l => l.state === 'held')) void run(() => api.order(o.id, 'confirm')) }}>{o.state === 'new' && o.order_lines.some(l => l.state === 'held') ? 'Per SMS bestätigen' : 'SMS schreiben'}</a>}
+            {o.state === 'new' && <button className="btn" disabled={busy} onClick={() => void run(() => api.order(o.id, 'confirm'))}>Ohne SMS bestätigen</button>}
             {active && o.order_lines.some(l => l.state === 'held') && <Sure label="Abgeholt und bezahlt" sure="Als verkauft eintragen?" disabled={busy} run={() => void run(() => api.order(o.id, 'done'))} />}
             {active && <Sure label="Alles freigeben" sure="Wirklich alles freigeben?" disabled={busy} run={() => void run(() => api.order(o.id, 'release'))} />}
             {o.state === 'done' && <Sure label="Doch nicht verkauft" sure="Zurück auf reserviert?" disabled={busy} run={() => void run(() => api.order(o.id, 'undo'))} />}
