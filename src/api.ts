@@ -15,6 +15,10 @@ export interface Offer { amount: number; left: number | null; mine: boolean }
 export interface Notes { timed: boolean; offers: Record<string, Offer[]>; carts: Record<string, { left: number; mine: boolean; /** Lässt sich noch einmal verlängern. Fehlt bei älterer Datenbank. */ more?: boolean }> }
 /** Hinweis der Verkäufer an Claude. done_at: erledigt, answer ist die kurze Antwort. */
 export interface Hint { id: string; item_id: string; body: string; created_at: string; done_at: string | null; answer: string }
+/** Frage von Claude zu einem Foto. replied_at: von euch beantwortet, done_at: von Claude erledigt. */
+export interface Card { id: string; item_id: string | null; question: string; has_photo: boolean; created_at: string; reply: string; choice: '' | 'sell' | 'keep'; replied_at: string | null; done_at: string | null; answer: string }
+/** Alles zwischen Verkäufern und Claude. request: letzte Bitte um ein Update. */
+export interface Board { hints: Hint[]; cards: Card[]; request: { requested_at: string; handled_at: string | null; message: string } | null }
 export const HOLD_SECONDS = 900
 export type OrderAction = 'confirm' | 'release' | 'done' | 'undo'
 
@@ -44,11 +48,19 @@ export interface Api {
   item(id: string, s: 'available' | 'held' | 'sold'): Promise<void>
   /** Alle Zettel eines Artikels abnehmen. */
   clear(item: string): Promise<void>
-  /** Neueste zuerst. null: Die Datenbank kennt noch keine Hinweise (update-2.sql fehlt). */
-  hints(): Promise<Hint[] | null>
+  /** Hinweise neueste zuerst, Karten älteste zuerst. null: Die Datenbank kennt das noch nicht (update-2.sql fehlt). */
+  board(): Promise<Board | null>
   /** Gleiche Nummer noch einmal: ersetzt den Text, statt doppelt zu speichern. */
   hint(id: string, item: string, text: string): Promise<void>
   dropHint(id: string): Promise<void>
+  /** Karte beantworten. */
+  answer(id: string, reply: string, choice: Card['choice']): Promise<void>
+  /** Vorschaubild einer Karte, Base64. */
+  photo(id: string): Promise<string>
+  /** Um ein Update bitten. */
+  request(): Promise<void>
+  /** Eigenes Passwort ändern. old nur, wenn der Server es verlangt (Meldung pw_old). */
+  password(next: string, old?: string): Promise<void>
   purge(): Promise<number>
 }
 /** code: network, login, denied oder die Meldung der Datenbank (taken, in_order, state). */
@@ -68,10 +80,10 @@ function rest(url: string, key: string): Api {
   const K = 'moving-sale-seller-v1'
   let s: Session | null = null; try { s = JSON.parse(store.get(K) ?? 'null') as Session | null } catch { /* neu anmelden */ }
   const keep = (x: Session | null) => { s = x; store.set(K, x && JSON.stringify(x)) }
-  const http = async (path: string, body?: unknown, token?: string) => {
+  const http = async (path: string, body?: unknown, token?: string, method = body ? 'POST' : 'GET') => {
     // AbortSignal.timeout fehlt in älteren Browsern.
     let r: Response, t: string; const stop = new AbortController(), clock = setTimeout(() => stop.abort(), 15000)
-    try { r = await fetch(url + path, { method: body ? 'POST' : 'GET', cache: 'no-store', signal: stop.signal, headers: { apikey: key, ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); t = await r.text() } catch { throw new ApiError('network') } finally { clearTimeout(clock) }
+    try { r = await fetch(url + path, { method, cache: 'no-store', signal: stop.signal, headers: { apikey: key, ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); t = await r.text() } catch { throw new ApiError('network') } finally { clearTimeout(clock) }
     let j: unknown = null; try { j = t ? JSON.parse(t) : null } catch { /* kein JSON */ }
     return { status: r.status, ok: r.ok, j }
   }
@@ -88,10 +100,13 @@ function rest(url: string, key: string): Api {
   }
   let renewing: Promise<void> | null = null
   // Verkäuferaufrufe tragen das Login; kurz vor Ablauf wird es einmal erneuert.
-  const seller = async <T,>(path: string, body?: unknown): Promise<T> => {
+  const fresh = async () => {
     if (!s) throw new ApiError('login')
     if (s.until < Date.now() + 60000) await (renewing ??= auth('refresh_token', { refresh_token: s.refresh }).finally(() => { renewing = null }))
-    return call<T>(path, body, s!.access)
+    return s!.access
+  }
+  const seller = async <T,>(path: string, body?: unknown): Promise<T> => {
+    return call<T>(path, body, await fresh())
   }
   const rpc = (f: string) => `/rest/v1/rpc/${f}`
   let shared: boolean | null = null
@@ -125,7 +140,21 @@ function rest(url: string, key: string): Api {
     move: (id, slot) => seller<void>(rpc('seller_slot'), { p_id: id, p_slot: slot }),
     item: (id, st) => seller<void>(rpc('seller_item'), { p_item: id, p_state: st }),
     clear: id => seller<void>(rpc('seller_clear'), { p_item: id }),
-    hints: () => seller<Hint[]>('/rest/v1/seller_notes?select=*&order=done_at.desc.nullsfirst,created_at.desc&limit=1000').catch(e => { if (e instanceof ApiError && e.code.includes('seller_notes')) return null; throw e }),
+    board: async () => {
+      try {
+        const [hints, cards, request] = await Promise.all([seller<Hint[]>('/rest/v1/seller_notes?select=*&order=done_at.desc.nullsfirst,created_at.desc&limit=1000'), seller<Card[]>('/rest/v1/review_cards?select=id,item_id,question,has_photo,created_at,reply,choice,replied_at,done_at,answer&order=created_at,id&limit=1000'), seller<NonNullable<Board['request']>[]>('/rest/v1/claude_request?select=requested_at,handled_at,message')])
+        return { hints, cards, request: request[0] ?? null }
+      } catch (e) { if (e instanceof ApiError && /seller_notes|review_cards|claude_request/.test(e.code)) return null; throw e }
+    },
+    answer: (id, reply, choice) => seller<void>(rpc('seller_card'), { p_id: id, p_reply: reply, p_choice: choice }),
+    photo: id => seller<string>(rpc('card_photo'), { p_id: id }),
+    request: () => seller<void>(rpc('seller_request'), {}),
+    password: async (next, old) => {
+      const r = await http('/auth/v1/user', { password: next, ...(old ? { current_password: old } : {}) }, await fresh(), 'PUT'); if (r.ok) return
+      const j = r.j as { error_code?: string; code?: unknown; msg?: string; message?: string } | null, why = `${j?.error_code ?? j?.code ?? ''} ${j?.msg ?? j?.message ?? ''}`.toLowerCase()
+      if (r.status >= 500 || r.status === 429) throw new ApiError('network')
+      throw new ApiError(/current.?password/.test(why) ? 'pw_old' : /reauth|session/.test(why) ? 'pw_fresh' : /same_password|different from/.test(why) ? 'pw_same' : /weak|pwned|should (be|contain)/.test(why) ? 'pw_weak' : r.status === 401 || r.status === 403 ? 'pw_fresh' : 'pw_other')
+    },
     hint: (id, item, text) => seller<void>(rpc('seller_note'), { p_id: id, p_item: item, p_text: text }),
     dropHint: id => seller<void>(rpc('seller_note_drop'), { p_id: id }),
     purge: () => seller<number>(rpc('seller_purge'), {}),
@@ -135,7 +164,7 @@ function rest(url: string, key: string): Api {
 /* ---------- Testmodus: gleiche Regeln, aber nur auf diesem Gerät ---------- */
 export function demo(): Api {
   const K = 'moving-sale-demo-v1'
-  interface Db { orders: Order[]; holds: Record<string, { state: 'held' | 'sold'; order: string | null }>; notes?: Record<string, { n: number; until: number }>; carts?: Record<string, number>; /** Schon verlängert. */ longer?: Record<string, boolean>; hints?: Hint[] }
+  interface Db { orders: Order[]; holds: Record<string, { state: 'held' | 'sold'; order: string | null }>; notes?: Record<string, { n: number; until: number }>; carts?: Record<string, number>; /** Schon verlängert. */ longer?: Record<string, boolean>; hints?: Hint[]; request?: Board['request'] }
   let mem: Db = { orders: [], holds: {} }
   const read = (): Db => { try { const v = JSON.parse(store.get(K) ?? '') as Db; if (Array.isArray(v.orders)) mem = v } catch { /* Speicher leer oder gesperrt */ } return mem }
   const write = (d: Db) => { mem = d; store.set(K, JSON.stringify(d)) }
@@ -193,7 +222,9 @@ export function demo(): Api {
     }),
     move: (id, slot) => act(d => { const o = get(d, id); if (slot && booked(d, id).includes(slot)) throw new ApiError('slot'); o.slot = slot }),
     item: (id, st) => act(d => { const h = d.holds[id]; if (h?.order && isOpen(d.orders.find(o => o.id === h.order))) throw new ApiError('in_order'); if (st === 'available') delete d.holds[id]; else d.holds[id] = { state: st, order: null }; if (st === 'sold') sold(d, [id]) }),
-    hints: async () => read().hints ?? [],
+    board: async () => ({ hints: read().hints ?? [], cards: [], request: read().request ?? null }),
+    answer: async () => { throw new ApiError('state') }, photo: async () => { throw new ApiError('state') }, password: async () => { throw new ApiError('state') },
+    request: () => act(d => { d.request = { requested_at: new Date().toISOString(), handled_at: null, message: '' } }),
     hint: (id, item, text) => act(d => { d.hints = [{ id, item_id: item, body: text, created_at: new Date().toISOString(), done_at: null, answer: '' }, ...(d.hints ?? []).filter(h => h.id !== id)] }),
     dropHint: id => act(d => { d.hints = (d.hints ?? []).filter(h => h.id !== id) }),
     purge: async () => { let n = 0; await act(d => { const k = d.orders.filter(isOpen); n = d.orders.length - k.length; d.orders = k; for (const h of Object.values(d.holds)) if (h.order && !k.some(o => o.id === h.order)) h.order = null }); return n },

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { Item, RoomDef } from './types'
-import type { Api, Hint, Live, Notes, Order } from './api'
+import type { Api, Board, Live, Notes, Order } from './api'
 import { matches, money, slotLabel } from './message'
 
-export interface Data { orders: Order[]; live: Live; notes: Notes | null; hints: Hint[] | null }
+export interface Data { orders: Order[]; live: Live; notes: Notes | null; board: Board | null }
+export type Drafts = Record<string, { id: string; text: string }>
 type State = 'available' | 'held' | 'sold'
 const NAMES: Record<State, string> = { available: 'Frei', held: 'Reserviert', sold: 'Verkauft' }
-const when = (s: string) => new Date(s).toLocaleString('de-DE', { timeZone: 'America/Los_Angeles', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
+export const when = (s: string) => new Date(s).toLocaleString('de-DE', { timeZone: 'America/Los_Angeles', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 /** Was mit einem Artikel gerade ist. order: die Reservierung, zu der er gehört. */
 function look(i: Item, d: Data) {
@@ -19,13 +20,11 @@ function look(i: Item, d: Data) {
 const risk = (i: Item, d: Data) => { const x = look(i, d); return [x.st, x.order?.id, !!x.cart, x.sent].join() }
 
 /** Alle Artikel für die Verkäufer: Fotos, Verkauft-Knopf, Hinweise an Claude. */
-export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load, open }: { api: Api; /** Ohne den Stand der Datenbank, der steht in data. */ items: Item[]; rooms: RoomDef[]; data: Data; busy: boolean; err: string; clearErr: () => void; run: (f: () => Promise<unknown>) => Promise<void>; load: () => Promise<Data | null>; /** Zur Reservierung springen. */ open: (order: string) => void }) {
+export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load, open, draft, setDraft }: { api: Api; /** Ohne den Stand der Datenbank, der steht in data. */ items: Item[]; rooms: RoomDef[]; data: Data; busy: boolean; err: string; clearErr: () => void; run: (f: () => Promise<unknown>) => Promise<void>; load: () => Promise<Data | null>; /** Zur Reservierung springen. */ open: (order: string) => void; /** Angefangene Hinweise. Sie bleiben auch beim Filtern und Wechseln stehen. */ draft: Drafts; setDraft: React.Dispatch<React.SetStateAction<Drafts>> }) {
   const [q, setQ] = useState(''), [room, setRoom] = useState(''), [show, setShow] = useState<'' | State | 'hint'>('')
   const [ask, setAsk] = useState<string | null>(null), [note, setNote] = useState(''), [undo, setUndo] = useState<{ i: Item; back: State } | null>(null)
-  // Angefangene Hinweise bleiben stehen, auch wenn der Filter den Artikel gerade ausblendet.
-  const [draft, setDraft] = useState<Record<string, { id: string; text: string }>>({})
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 15000); return () => clearTimeout(t) }, [undo])
-  const roomName = new Map(rooms.map(r => [r.id, r.name])), hintsOf = (id: string) => (data.hints ?? []).filter(h => h.item_id === id), waiting = (id: string) => hintsOf(id).some(h => !h.done_at)
+  const roomName = new Map(rooms.map(r => [r.id, r.name])), hintsOf = (id: string) => (data.board?.hints ?? []).filter(h => h.item_id === id), waiting = (id: string) => hintsOf(id).some(h => !h.done_at)
   const fits = (i: Item, f: typeof show) => !f || (f === 'hint' ? waiting(i.id) : look(i, data).st === f), base = items.filter(i => (!room || i.room === room) && matches(i, q.replace('#', ''))), seen = base.filter(i => fits(i, show))
   const put = (id: string, d: { id: string; text: string } | null) => setDraft(o => { const n = { ...o }; if (d) n[id] = d; else delete n[id]; return n })
   // Vor der Rückfrage und direkt vor dem Eintragen neu nachsehen, damit keine Reservierung übersehen wird.
@@ -39,8 +38,8 @@ export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load,
   return <>
     <div className="find"><input type="search" aria-label="Artikel suchen" placeholder="Suchen: Titel oder Nummer" value={q} onChange={e => setQ(e.target.value)} />
       <select aria-label="Raum" value={room} onChange={e => setRoom(e.target.value)}><option value="">Alle Räume</option>{rooms.filter(r => items.some(i => i.room === r.id)).map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></div>
-    <div className="tabs chips">{([['', 'Alle'], ['available', 'Frei'], ['held', 'Reserviert'], ['sold', 'Verkauft'], ...(data.hints ? [['hint', 'Offener Hinweis']] : [])] as [typeof show, string][]).map(([k, t]) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{t} {base.filter(i => fits(i, k)).length}</button>)}</div>
-    {!data.hints && <p className="info">Hinweise an Claude sind noch nicht eingeschaltet. Dafür fehlt das Datenbank-Update „update-2.sql“. Alles andere geht schon.</p>}
+    <div className="tabs chips">{([['', 'Alle'], ['available', 'Frei'], ['held', 'Reserviert'], ['sold', 'Verkauft'], ...(data.board ? [['hint', 'Offener Hinweis']] : [])] as [typeof show, string][]).map(([k, t]) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{t} {base.filter(i => fits(i, k)).length}</button>)}</div>
+    {!data.board && <p className="info">Hinweise und Fragen von Claude sind noch nicht eingeschaltet. Dafür fehlt das Datenbank-Update „update-2.sql“. Alles andere geht schon.</p>}
     {!seen.length && <p className="empty">Kein Artikel passt dazu.</p>}
     <ul className="stock">{seen.map(i => {
       const { st, fixed, order, cart, sent } = look(i, data), offers = data.notes?.offers[i.id] ?? [], timed = data.notes?.timed, d = draft[i.id], mine = hintsOf(i.id)
@@ -67,7 +66,7 @@ export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load,
             : st === 'available' && <Sure label="Reservieren" sure={cart ? 'Hält gerade jemand frei. Trotzdem?' : 'Als reserviert eintragen?'} disabled={busy} run={() => void run(() => api.item(i.id, 'held'))} />}
           {(offers.some(x => !timed || x.left !== null) || data.notes?.carts[i.id]) && <Sure label="Zettel abnehmen" sure="Alle Zettel abnehmen?" disabled={busy} run={() => void run(() => api.clear(i.id))} />}
         </div>}
-        {data.hints && <div className="hints">
+        {data.board && <div className="hints">
           {mine.map(h => <div key={h.id} className={h.done_at ? 'done' : ''}><p>{h.body}</p><small>{when(h.created_at)} · {h.done_at ? 'erledigt' : <>offen <Sure link label="Löschen" sure="Wirklich löschen?" disabled={busy} run={() => void run(() => api.dropHint(h.id))} /></>}</small>{h.done_at && h.answer && <p className="answer"><b>Claude:</b> {h.answer}</p>}</div>)}
           {d ? <form onSubmit={e => { e.preventDefault(); if (d.text.trim()) void run(async () => { await api.hint(d.id, i.id, d.text.trim()); put(i.id, null) }) }}>
             <label htmlFor={`h-${i.id}`}>Hinweis an Claude</label><textarea id={`h-${i.id}`} rows={3} maxLength={1000} autoFocus placeholder="Zum Beispiel: Preis 40, oder: Kratzer links" value={d.text} onChange={e => put(i.id, { ...d, text: e.target.value })} />
@@ -80,7 +79,7 @@ export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load,
 }
 
 /** Fotos zum Wischen, am Computer mit Pfeilen. Geladen wird erst, was in die Nähe des Bildschirms kommt. */
-function Photos({ ids, title }: { ids: string[]; title: string }) {
+export function Photos({ ids, title }: { ids: string[]; title: string }) {
   const [n, set] = useState(0), [strip, setStrip] = useState<HTMLDivElement | null>(null), go = (k: number) => strip?.scrollTo({ left: k * strip.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   return <div className="photos"><div className="strip" ref={setStrip} onScroll={e => set(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>{ids.map((p, k) => <img key={p} src={`./photos/${p}.webp`} alt={ids.length > 1 ? `${title}, Foto ${k + 1}` : title} loading="lazy" decoding="async" />)}</div>
     {ids.length > 1 && <><button aria-label="Voriges Foto" disabled={!n} onClick={() => go(n - 1)}>‹</button><button aria-label="Nächstes Foto" disabled={n === ids.length - 1} onClick={() => go(n + 1)}>›</button><span>{n + 1} von {ids.length}</span></>}</div>

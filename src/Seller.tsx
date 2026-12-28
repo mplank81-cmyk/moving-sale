@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Item, RoomDef, Sale } from './types'
-import { ApiError, type Api, type Hint, type Notes, type Order } from './api'
-import { Stock, Sure, type Data } from './Stock'
+import { ApiError, type Api, type Board, type Notes, type Order } from './api'
+import { Stock, Sure, type Data, type Drafts } from './Stock'
+import { Review, Update } from './Review'
 import { dealLine, money, pickupDays, slotLabel } from './message'
 import { dealName, explain } from './deals'
 
@@ -10,11 +11,12 @@ const ADDR = 'moving-sale-address-v1'
 const HOLD_MIN = 120
 
 export default function Seller({ api, sale, items, rooms, back }: { api: Api; sale: Sale; items: Item[]; rooms: RoomDef[]; back: () => void }) {
-  const [auth, setAuth] = useState(() => api.signedIn()), [orders, setOrders] = useState<Order[] | null>(null), [live, setLive] = useState<Record<string, 'held' | 'sold'>>({}), [notes, setNotes] = useState<Notes | null>(null), [hints, setHints] = useState<Hint[] | null>(null), [jump, setJump] = useState('')
-  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [move, setMove] = useState<string | null>(null), [tab, setTab] = useState<'orders' | 'items'>('orders'), [now, setNow] = useState(() => Date.now())
+  const [auth, setAuth] = useState(() => api.signedIn()), [orders, setOrders] = useState<Order[] | null>(null), [live, setLive] = useState<Record<string, 'held' | 'sold'>>({}), [notes, setNotes] = useState<Notes | null>(null), [board, setBoard] = useState<Board | null>(null), [jump, setJump] = useState('')
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [move, setMove] = useState<string | null>(null), [tab, setTab] = useState<'review' | 'orders' | 'items'>('orders'), [now, setNow] = useState(() => Date.now())
+  const [draft, setDraft] = useState<Drafts>({}), [replies, setReplies] = useState<Record<string, string>>({}), [pw, setPw] = useState(false)
   const [addr, setAddr] = useState(() => { try { return localStorage.getItem(ADDR) ?? '' } catch { return '' } })
   const fail = useCallback((e: unknown) => { const c = e instanceof ApiError ? e.code : 'network'; setErr(SAY[c] ?? `Fehler: ${c}`); if (c === 'login') setAuth(false) }, [])
-  const load = useCallback(async (): Promise<Data | null> => { try { const [o, l, n, h] = await Promise.all([api.orders(), api.live(), api.notes(), api.hints()]); setNotes(n); setOrders(o); setLive(l); setHints(h); setNow(Date.now()); return { orders: o, live: l, notes: n, hints: h } } catch (e) { fail(e); return null } }, [api, fail])
+  const load = useCallback(async (): Promise<Data | null> => { try { const [o, l, n, h] = await Promise.all([api.orders(), api.live(), api.notes(), api.board()]); setNotes(n); setOrders(o); setLive(l); setBoard(h); setNow(Date.now()); return { orders: o, live: l, notes: n, board: h } } catch (e) { fail(e); return null } }, [api, fail])
   useEffect(() => { if (jump && tab === 'orders') { document.getElementById(`o-${jump}`)?.scrollIntoView({ block: 'center' }); setJump('') } }, [jump, tab])
   useEffect(() => {
     if (!auth) return
@@ -25,6 +27,7 @@ export default function Seller({ api, sale, items, rooms, back }: { api: Api; sa
   const byId = useMemo(() => new Map(items.map(i => [i.id, i])), [items])
 
   if (!auth) return <Login api={api} done={() => { setErr(''); setAuth(true) }} back={back} />
+  const waits = board?.cards.filter(c => !c.done_at && !c.replied_at).length ?? 0
   const list = orders ?? [], age = (o: Order) => Math.floor((now - Date.parse(o.created_at)) / 6e4), lineSum = (o: Order, s: string) => o.order_lines.filter(l => l.state === s).reduce((n, l) => n + (l.offer ?? l.price), 0)
   const groups = [
     { t: 'Neu', o: list.filter(o => o.state === 'new').sort((a, b) => a.created_at.localeCompare(b.created_at)) },
@@ -44,12 +47,13 @@ export default function Seller({ api, sale, items, rooms, back }: { api: Api; sa
     return got.length ? [`Hi ${first}, your reservation ${o.code} is confirmed:`, ...explain(rowsOf(o), items, sale.deals, id => got.some(l => l.item_id === id)).map(e => (e.deal ? dealLine(e.deal, e.ids, items) : `- ${byId.get(e.ids[0]!)?.title ?? `#${e.ids[0]}`}: ${money(fair.price.get(e.ids[0]!) ?? e.amount)}`)), `Total: ${money(fair.held).replace('Free', '$0')}`, o.slot ? `Pickup: ${slotLabel(o.slot)}` : 'When would you like to pick up?', ...(addr.trim() ? [`Address: ${addr.trim()}`] : []), `Pay when you collect: ${sale.payment.join(', ')}.`, ...(o.state === 'new' ? ['Please reply OK so we know you got this.'] : [])].join('\n') : `Hi ${first}, thanks for your message about our moving sale.`
   }
   return <div className="seller">
-    <div className="top"><h1>Unser Verkauf</h1><span><button className="link" onClick={back}>Zur Verkaufsseite</button>{!api.demo && <> · <button className="link" onClick={() => { api.logout(); setOrders(null); setAuth(false) }}>Abmelden</button></>}</span></div>
+    <div className="top"><h1>Unser Verkauf</h1><span><button className="link" onClick={back}>Zur Verkaufsseite</button>{!api.demo && <> · <button className="link" onClick={() => { api.logout(); setOrders(null); setBoard(null); setAuth(false); setPw(false) }}>Abmelden</button></>}</span></div>
     {api.demo && <p className="info">Testmodus: Reservierungen liegen nur auf diesem Gerät. Andere sehen sie nicht.</p>}
     {(tab === 'orders' || !orders) && <p className="err" role="alert">{err}</p>}
     <p className="stats"><span>Neu: <b>{groups[0]!.o.length}</b></span><span>Reserviert: <b>{money(list.reduce((s, o) => s + lineSum(o, 'held'), 0)).replace('Free', '$0')}</b></span><span>Verkauft über die Seite: <b>{money(list.reduce((s, o) => s + lineSum(o, 'sold'), 0)).replace('Free', '$0')}</b></span></p>
-    <div className="tabs"><button aria-pressed={tab === 'orders'} onClick={() => setTab('orders')}>Reservierungen</button><button aria-pressed={tab === 'items'} onClick={() => setTab('items')}>Artikel</button></div>
-    {tab === 'orders' ? <>
+    {tab === 'review' && err && <div className="pops low" role="status"><div className="pop" onClick={() => setErr('')}>{err}</div></div>}
+    <div className="tabs">{board && <button aria-pressed={tab === 'review'} onClick={() => setTab('review')}>Zu klären{waits > 0 && <b className="dot">{waits}</b>}</button>}<button aria-pressed={tab === 'orders'} onClick={() => setTab('orders')}>Reservierungen</button><button aria-pressed={tab === 'items'} onClick={() => setTab('items')}>Artikel</button></div>
+    {tab === 'review' && board ? <Review api={api} items={items} board={board} busy={busy} run={run} drafts={replies} setDrafts={setReplies} /> : tab !== 'items' ? <>
       <div><label htmlFor="addr">Adresse für die Antwort-SMS</label><input id="addr" value={addr} autoComplete="off" onChange={e => { setAddr(e.target.value); try { localStorage.setItem(ADDR, e.target.value) } catch { /* nur Komfort */ } }} /><small>Bleibt nur auf diesem Gerät und steht nie auf der Verkaufsseite.</small></div>
       {orders === null ? <p>Lädt…</p> : !list.length && <p className="empty">Noch keine Reservierungen.</p>}
       {groups.filter(g => g.o.length).map(g => <section key={g.t} className="group" aria-label={g.t}><h2>{g.t} ({g.o.length})</h2>
@@ -78,9 +82,31 @@ export default function Seller({ api, sale, items, rooms, back }: { api: Api; sa
       {!!groups[2]!.o.length && <div><Sure label="Käuferdaten der erledigten löschen" sure="Namen und Nummern endgültig löschen?" disabled={busy} run={() => void run(() => api.purge())} /></div>}
     </> : !orders ? <p>Lädt…</p> : <>
       {!!Object.keys(notes?.offers ?? {}).length && <p><small>Von wem ein Angebot ist, erfahrt ihr, sobald die Person es mit Name und Nummer abschickt.{notes?.timed && ' Nur angeklebte Angebote verschwinden nach 15 Minuten, abgeschickte bleiben, bis ihr entscheidet.'}</small></p>}
-      <Stock api={api} items={items} rooms={rooms} data={{ orders, live, notes, hints }} busy={busy} err={err} clearErr={() => setErr('')} run={run} load={load} open={id => { setTab('orders'); setJump(id) }} />
+      {board && <Update api={api} board={board} busy={busy} run={run} />}
+      <Stock api={api} items={items} rooms={rooms} data={{ orders, live, notes, board }} busy={busy} err={err} clearErr={() => setErr('')} run={run} load={load} open={id => { setTab('orders'); setJump(id) }} draft={draft} setDraft={setDraft} />
     </>}
+    {!api.demo && (pw ? <Password api={api} close={() => setPw(false)} /> : <p className="quiet"><button className="link" onClick={() => setPw(true)}>Passwort ändern</button></p>)}
   </div>
+}
+
+const PW: Record<string, string> = { network: SAY.network!, login: 'Eure Anmeldung ist abgelaufen. Bitte neu anmelden und dann noch einmal versuchen.', pw_fresh: 'Zur Sicherheit braucht es dafür eine frische Anmeldung. Bitte oben auf „Abmelden“ tippen, neu anmelden und gleich noch einmal versuchen.', pw_same: 'Das ist schon euer jetziges Passwort. Bitte ein anderes wählen.', pw_weak: 'Dieses Passwort ist zu leicht zu erraten. Bitte ein anderes wählen.', pw_old: 'Bitte auch das bisherige Passwort eingeben. Ist es schon eingetragen, stimmt es nicht.', pw_other: 'Das hat nicht geklappt. Bitte abmelden, neu anmelden und noch einmal versuchen.' }
+/** Das Passwort steht nur im Eingabefeld und geht direkt an die Anmeldung. */
+function Password({ api, close }: { api: Api; close: () => void }) {
+  const [a, setA] = useState(''), [b, setB] = useState(''), [old, setOld] = useState(''), [askOld, setAskOld] = useState(false), [err, setErr] = useState(''), [busy, setBusy] = useState(false), [ok, setOk] = useState(false)
+  const go = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr('')
+    if (a.length < 12) return setErr('Das neue Passwort braucht mindestens 12 Zeichen.')
+    if (new TextEncoder().encode(a).length > 72) return setErr('Das Passwort ist zu lang, höchstens 72 Zeichen.')
+    if (a !== b) return setErr('Die beiden neuen Passwörter sind nicht gleich.')
+    setBusy(true); try { await api.password(a, old || undefined); setA(''); setB(''); setOld(''); setOk(true) } catch (x) { const c = x instanceof ApiError ? x.code : 'network'; if (c === 'pw_old') setAskOld(true); setErr(PW[c] ?? PW.pw_other!) }
+    setBusy(false)
+  }
+  if (ok) return <p className="info" role="status">Das Passwort ist geändert. <button className="link" onClick={close}>Schließen</button></p>
+  return <form className="login card" onSubmit={e => void go(e)} noValidate><h2>Passwort ändern</h2>
+    {askOld && <><label htmlFor="pw0">Bisheriges Passwort</label><input id="pw0" type="password" autoComplete="current-password" value={old} onChange={e => setOld(e.target.value)} /></>}
+    <label htmlFor="pw1">Neues Passwort, mindestens 12 Zeichen</label><input id="pw1" type="password" autoComplete="new-password" value={a} onChange={e => setA(e.target.value)} />
+    <label htmlFor="pw2">Neues Passwort noch einmal</label><input id="pw2" type="password" autoComplete="new-password" value={b} onChange={e => setB(e.target.value)} />
+    <p className="err" role="alert">{err}</p><button className="btn main" disabled={busy}>Passwort speichern</button><button type="button" className="link" onClick={close}>Abbrechen</button></form>
 }
 
 function Login({ api, done, back }: { api: Api; done: () => void; back: () => void }) {
