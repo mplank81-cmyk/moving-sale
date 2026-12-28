@@ -54,7 +54,7 @@ function fillAt(items: Item[], room: RoomSpots, k: number): [Placed[], Item[]] {
     else left.push(item)
   }
   for (const item of items) if (item.place === 'closet' && item.status !== 'sold') {
-    const hang = item.kind === 'clothes', spot = take('closet', hang) ?? (hang ? undefined : take('surface'))
+    const hang = item.kind === 'clothes' && item.type !== 'shoes', spot = take('closet', hang) ?? (hang ? undefined : take('surface'))
     if (spot) out.push({ item, spot: spot.top === undefined ? spot : { ...spot, y: spot.top - displaySize(item, spot.maxW, spot.maxH).h } })
   }
   const lined = line(floor, room, out), margin = Math.max(SIDE, lined.left), cap = Math.max(.9, (room.floorRight ?? room.w - Math.max(SIDE, lined.right)) - margin)

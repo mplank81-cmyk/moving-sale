@@ -329,6 +329,9 @@ export class Scene {
    * Möbel zählen ein wenig mit, damit auch ein Raum mit wenigen oder keinen Artikeln einladend aussieht.
    */
   private entrance(r: RoomDef): Pose {
+    // Begehbarer Schrank: gerade davor stehen, das ganze Regal im Blick.
+    const niche = r.type === 'hall' && this.furniture.find(f => f.room === r.id && f.closet)
+    if (niche) return this.view(niche.c, niche.w, niche.h, false, undefined, undefined, 2, 1.2)
     interface Thing { x: number; y: number; z: number; w: number; h: number; /** Blickrichtung, falls es nicht frei steht. */ n: number | null; k: number; floor: boolean; /** Möbel. */ prop?: boolean; /** So weit dreht es sich zum Betrachter. */ lim: number }
     const own = [...this.nodes.values()].filter(n => n.room === r.id && n.placed.spot.kind !== 'closet'), star = own.find(n => n.placed.item.mount && n.placed.spot.kind === 'wall')
     const things: Thing[] = own.map(n => {
@@ -340,7 +343,7 @@ export class Scene {
     if (!things.length) return this.stance(r.x + r.w / 2, r.z + r.d * .8, 0, -.16)
     const W = this.host.clientWidth || 1, H = this.host.clientHeight || 1, sum = things.reduce((n, t) => n + t.k, 0), mx = things.reduce((n, t) => n + t.x * t.k, 0) / sum, mz = things.reduce((n, t) => n + t.z * t.k, 0) / sum
     const right = 1 - 144 / W, corner = -1 + 250 / H, top = 1 - 96 / H, foot = -1 + ([...this.nodes.values()].some(n => n.room === r.id && n.placed.item.place === 'closet') ? 150 : 20) / H, wide = this.fov(), fovs = this.cam.aspect > 1.2 ? [wide, Math.min(FOV, wide * 1.12)] : [wide]
-    const walls = this.solids, backs = [.35, .7, 1.1, r.d * .3, r.d * .5, ...(r.open?.includes('front') && r.d < 2.6 ? [-.3, -.6] : [])]
+    const walls = this.solids, backs = [.35, .7, 1.1, r.d * .3, r.d * .5, ...(r.open?.includes('front') && r.d < 3 ? [-.3, -.6, -.9] : [])]
     let best: { s: number; pose: Pose } | null = null
     for (const u of [.5, 0, 1, .25, .75]) for (const back of backs) {
       const x = r.x + .4 + u * (r.w - .8), z = r.z + r.d - back

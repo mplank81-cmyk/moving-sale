@@ -100,5 +100,10 @@ describe('Anordnung', () => {
   test('Wandbilder hängen vor der Wand, nicht darin', () => {
     for (const type of ['living', 'bedroom'] as const) for (const s of spotsOf({ id: 'b', name: 'B', type, x: 0, z: 0, w: 4, d: 4 }).spots.filter(x => x.kind === 'wall')) expect(s.z).toBeGreaterThan(WALL_T)
   })
+  test('Schuhe stehen auf den Brettern, Kleider brauchen eine Stange', () => {
+    const w = spotsOf({ id: 's', name: 'S', type: 'hall', x: 0, z: 0, w: 2, d: 2.3, fixtures: [{ kind: 'closet', bare: true, x: .1, z: .05, w: 1.2, d: .34, h: 1.8, y: 0, levels: [.88, 1.3, .47, .07] }] })
+    const p = arrange([it('a', { place: 'closet', kind: 'clothes', type: 'shoes', h: .2 }), it('b', { place: 'closet', kind: 'clothes', type: 'top' })], w)[0]!
+    expect(p.map(x => x.item.id)).toEqual(['a']); expect(p[0]!.spot.top).toBeUndefined()
+  })
   test('leerer Raum', () => expect(arrange([], room)).toEqual([[]]))
 })
