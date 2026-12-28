@@ -12,7 +12,10 @@ const SEITE = '__SITE__';
 const NAME = 'Moving Sale Abholungen';
 const ZONE = 'America/Los_Angeles';
 const MINUTEN = 15;
+const TAGE = 90; // so weit voraus wird eingetragen
 const AUCH_AN = ''; // Wer möchte: zweite E-Mail-Adresse zwischen die Striche schreiben
+
+let PAKETE = []; // Pakete der Verkaufsseite, um Preise zu prüfen
 
 function einrichten() {
   beenden();
@@ -32,6 +35,7 @@ function abgleichen() {
   try {
     const artikel = {};
     try { holen_(SEITE + 'data/items.json').forEach(function (i) { artikel[i.id] = i; }); } catch (e) { /* dann nur Nummern */ }
+    try { PAKETE = holen_(SEITE + 'data/sale.json').deals || []; } catch (e) { PAKETE = []; }
     // Kalender und E-Mails hängen nicht voneinander ab: Ein Fehler beim einen hält das andere nicht auf.
     let fehler = null;
     try { mails_(artikel); } catch (e) { fehler = e; }
@@ -66,23 +70,54 @@ function mails_(artikel) {
 
 function mail_(o, artikel) {
   const fest = o.lines.filter(function (l) { return l.offer === null; }), angebot = o.lines.filter(function (l) { return l.offer !== null; });
-  const name = o.name.replace(/\s+/g, ' '), art = !fest.length ? 'Neues Angebot' : angebot.length ? 'Neue Reservierung mit Angebot' : 'Neue Reservierung';
+  const name = sauber_(o.name), seite = seitenpreise_(o, artikel), start = zeit_(o.slot), art = !fest.length ? 'Neues Angebot' : angebot.length ? 'Neue Reservierung mit Angebot' : 'Neue Reservierung';
   const text = [
-    fest.length ? 'Reserviert:\n' + fest.map(function (l) { return zeile_(l, artikel); }).join('\n') + '\nSumme: $' + summe_(fest) : '',
-    angebot.length ? 'Angebote, noch nicht vergeben:\n' + angebot.map(function (l) { return zeile_(l, artikel) + ' statt $' + l.price; }).join('\n') : '',
-    'Abholung: ' + (o.slot ? Utilities.formatDate(Utilities.parseDate(o.slot, ZONE, 'yyyy-MM-dd HH:mm'), ZONE, 'dd.MM.yyyy, HH:mm') + ' Uhr' : 'noch offen, bitte Termin per SMS vereinbaren'),
+    fest.length ? 'Reserviert:\n' + fest.map(function (l) { return zeile_(l, artikel, seite); }).join('\n') + '\nSumme: $' + summe_(fest) : '',
+    angebot.length ? 'Angebote, noch nicht vergeben:\n' + angebot.map(function (l) { return zeile_(l, artikel, seite) + ' statt $' + (artikel[l.id] ? artikel[l.id].price : l.price); }).join('\n') : '',
+    'Abholung: ' + (start ? Utilities.formatDate(start, ZONE, 'dd.MM.yyyy, HH:mm') + ' Uhr' : 'noch offen, bitte Termin per SMS vereinbaren'),
     'Name: ' + name + '\nTelefon: +' + o.phone,
-    o.note ? 'Nachricht: ' + o.note : '',
+    notiz_(o.note),
     'Code ' + o.code + '\nBestätigen oder antworten: ' + SEITE + '#seller',
   ].filter(String).join('\n\n');
-  return { betreff: art + ': ' + name + ', $' + (fest.length ? summe_(fest) : summe_(angebot)), text: text };
+  return { betreff: (falsch_(o, seite) ? 'PREIS PRÜFEN: ' : '') + art + ': ' + name + ', $' + (fest.length ? summe_(fest) : summe_(angebot)), text: text };
 }
 
 function preis_(l) { return l.offer === null ? l.price : l.offer; }
 function summe_(lines) { return lines.reduce(function (s, l) { return s + preis_(l); }, 0); }
-function zeile_(l, artikel) {
-  const a = artikel[l.id] || {}, paket = l.offer === null && l.price < a.price ? ' (Paketpreis, einzeln $' + a.price + ')' : '';
-  return '• ' + (a.title || 'Artikel') + ' (#' + l.id + '): $' + preis_(l) + paket;
+/** Name und Nachricht schreibt die Person selbst. Nichts davon darf wie ein Teil dieser Nachricht aussehen. */
+function sauber_(s) { return String(s).replace(/[\s\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]+/g, ' ').replace(/[<>]/g, '').trim(); }
+function notiz_(s) { return s ? 'Text der Person, ungeprüft:\n' + String(s).split('\n').map(function (z) { return '    | ' + sauber_(z); }).join('\n') : ''; }
+/** null, wenn es die Uhrzeit nicht gibt. */
+function zeit_(slot) {
+  if (!slot) return null;
+  try { const d = Utilities.parseDate(slot, ZONE, 'yyyy-MM-dd HH:mm'); return d && !isNaN(d.getTime()) && Utilities.formatDate(d, ZONE, 'yyyy-MM-dd HH:mm') === slot ? d : null; } catch (e) { return null; }
+}
+/** Was die Seite für diese Reservierung verlangt, Pakete eingerechnet. Gleiche Rechnung wie src/deals.ts. */
+function seitenpreise_(o, artikel) {
+  const aus = {}, summe = function (a) { return a.reduce(function (s, x) { return s + x.price; }, 0); };
+  let rest = o.lines.filter(function (l) { return l.offer === null && artikel[l.id]; }).map(function (l) { const a = artikel[l.id]; aus[l.id] = a.price; return { id: l.id, price: a.price, kind: a.kind }; });
+  const paket = function (d, teile) {
+    const alles = summe(teile), x = teile.map(function (p) { return { id: p.id, n: Math.floor(d.price * p.price / alles), rest: (d.price * p.price) % alles }; });
+    let uebrig = d.price - x.reduce(function (s, y) { return s + y.n; }, 0);
+    x.slice().sort(function (a, b) { return b.rest - a.rest || (a.id < b.id ? -1 : 1); }).forEach(function (y) { if (uebrig > 0) { y.n++; uebrig--; } });
+    x.forEach(function (y) { aus[y.id] = y.n; }); rest = rest.filter(function (r) { return teile.indexOf(r) < 0; });
+  };
+  PAKETE.forEach(function (d) { if (d.count || !d.items) return; const t = rest.filter(function (r) { return d.items.indexOf(r.id) >= 0; }); if (t.length === d.items.length && summe(t) > d.price) paket(d, t); });
+  PAKETE.forEach(function (d) {
+    if (!d.count) return;
+    for (;;) {
+      const t = rest.filter(function (r) { return d.items ? d.items.indexOf(r.id) >= 0 : r.price > 0 && (!d.kind || r.kind === d.kind) && (d.upTo === undefined || r.price <= d.upTo); }).sort(function (a, b) { return b.price - a.price || (a.id < b.id ? -1 : 1); }).slice(0, d.count);
+      if (t.length < d.count || summe(t) <= d.price) break;
+      paket(d, t);
+    }
+  });
+  return aus;
+}
+function falsch_(o, seite) { return o.lines.some(function (l) { return l.offer === null && l.state !== 'released' && seite[l.id] !== undefined && seite[l.id] !== l.price; }); }
+function zeile_(l, artikel, seite) {
+  const a = artikel[l.id], soll = seite[l.id];
+  const mehr = l.offer !== null || !a ? '' : soll !== l.price ? ' ACHTUNG: auf der Seite $' + soll : soll < a.price ? ' (Paketpreis, einzeln $' + a.price + ')' : '';
+  return '• ' + (a ? a.title : 'Artikel') + ' (#' + l.id + '): $' + preis_(l) + mehr;
 }
 
 function termine_(artikel) {
@@ -90,12 +125,15 @@ function termine_(artikel) {
   const orders = holen_(URL_DB + '/rest/v1/rpc/calendar_feed', { p_key: KEY_KALENDER });
   const cal = kalender_(), jetzt = new Date();
   const da = {};
-  cal.getEvents(new Date(jetzt.getTime() - 3 * 864e5), new Date(jetzt.getTime() + 90 * 864e5)).forEach(function (e) {
+  const ende = new Date(jetzt.getTime() + TAGE * 864e5);
+  cal.getEvents(new Date(jetzt.getTime() - 3 * 864e5), new Date(ende.getTime() + 864e5)).forEach(function (e) {
     const id = e.getTag('order'); if (!id) return; // selbst eingetragene Termine bleiben unberührt
     if (da[id]) e.deleteEvent(); else da[id] = e;
   });
   orders.forEach(function (o) {
-    const soll = termin_(o, artikel); let e = da[o.id]; delete da[o.id];
+    // Unmögliches oder sehr Fernes überspringen: Sonst bräche der Abgleich ab, oder der Termin würde nie wiedergefunden und immer neu angelegt.
+    const start = zeit_(o.slot); let e = da[o.id]; delete da[o.id]; if (!start || start > ende) return;
+    const soll = termin_(o, artikel, start);
     if (soll.start < new Date(jetzt.getTime() - 2 * 864e5)) return; // Vergangenes nicht mehr anfassen
     if (!e) {
       e = cal.createEvent(soll.titel, soll.start, soll.ende, { description: soll.text });
@@ -111,20 +149,20 @@ function termine_(artikel) {
   Object.keys(da).forEach(function (id) { if (da[id].getStartTime() > jetzt) da[id].deleteEvent(); });
 }
 
-function termin_(o, artikel) {
-  const start = Utilities.parseDate(o.slot, ZONE, 'yyyy-MM-dd HH:mm');
+function termin_(o, artikel, start) {
+  const seite = seitenpreise_(o, artikel);
   const fest = o.lines.filter(function (l) { return l.state === 'held' || l.state === 'sold'; }), offen = o.lines.filter(function (l) { return l.state === 'offer'; });
-  const zeile = function (l) { return zeile_(l, artikel); }, summe = summe_(fest);
-  const vorn = o.state === 'done' ? 'Abgeholt: ' : o.state === 'confirmed' ? 'Abholung: ' : 'Unbestätigt: ';
+  const zeile = function (l) { return zeile_(l, artikel, seite); }, summe = summe_(fest);
+  const vorn = (falsch_(o, seite) && o.state !== 'done' ? 'PREIS PRÜFEN: ' : '') + (o.state === 'done' ? 'Abgeholt: ' : o.state === 'confirmed' ? 'Abholung: ' : 'Unbestätigt: ');
   const text = [
     fest.map(zeile).join('\n'),
     offen.length ? 'Angebote, noch offen:\n' + offen.map(zeile).join('\n') : '',
     'Zu bezahlen: $' + summe,
     'Telefon: +' + o.phone,
-    o.note ? 'Nachricht: ' + o.note : '',
+    notiz_(o.note),
     'Code ' + o.code + '\nVerwalten: ' + SEITE + '#seller',
   ].filter(String).join('\n\n');
-  return { titel: vorn + o.name + ' ($' + summe + ')', start: start, ende: new Date(start.getTime() + MINUTEN * 6e4), text: text, stand: Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text, Utilities.Charset.UTF_8)) };
+  return { titel: vorn + sauber_(o.name) + ' ($' + summe + ')', start: start, ende: new Date(start.getTime() + MINUTEN * 6e4), text: text, stand: Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text, Utilities.Charset.UTF_8)) };
 }
 
 function kalender_() {

@@ -1,4 +1,5 @@
 // Meldung beim Freihalten und einmaliges Verlängern, zwei Käufer, verkürzte Zeit. Vorher tests/db.sh ORDNER. "vorher": Datenbank noch ohne Update.
+import { DAY } from './day.mjs'
 import { chromium } from 'playwright'
 import { noGuide } from './noguide.mjs'
 import { preview } from 'vite'
@@ -7,7 +8,7 @@ import { mkdirSync, readdirSync } from 'node:fs'
 mkdirSync('tests/output', { recursive: true })
 const before = process.argv[2] === 'vorher', server = await preview({ preview: { port: 4399 }, logLevel: 'silent' }), U = server.resolvedUrls.local[0], pic = readdirSync('public/cut')[0]
 const items = ['Desk', 'Lamp', 'Sofa', 'Book A', 'Book B', 'Book C'].map((title, k) => ({ id: `h${k}`, title, room: 'living', place: 'floor', price: 50, status: 'available', h: .8, ar: 1, mode: 'cutout' }))
-const sale = { title: 'Test', intro: '', area: 'Test', lastDay: '2099-01-10', contact: { sms: '+1 555 010 0123' }, payment: ['cash'], pickup: [{ date: '2099-01-03', from: '10:00', to: '13:00' }], backend: { url: 'https://test.supabase.co', key: 'k' }, deals: [{ id: 'b', title: 'All 3 books', price: 90, items: ['h3', 'h4', 'h5'] }] }
+const sale = { title: 'Test', intro: '', area: 'Test', lastDay: '2099-01-10', contact: { sms: '+1 555 010 0123' }, payment: ['cash'], pickup: [{ date: DAY, from: '10:00', to: '13:00' }], backend: { url: 'https://test.supabase.co', key: 'k' }, deals: [{ id: 'b', title: 'All 3 books', price: 90, items: ['h3', 'h4', 'h5'] }] }
 let ok = 0, bad = 0, hang = null, down = false; const is = (n, v, i = '') => { v ? ok++ : bad++; if (!v) console.log('FEHL', n, String(i).slice(0, 400)) }, errs = []
 const sql = q => execFileSync('psql', ['-qAt', '-h', '127.0.0.1', '-p', '54329', '-U', 'postgres', '-c', q]).toString().trim(), clean = () => sql('delete from public.orders; delete from public.holds; delete from public.carts; delete from public.bids'), left = (s, w = 'true') => sql(`update public.carts set until = now() + interval '${s} seconds' where ${w}`)
 const browser = noGuide(await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }))
@@ -38,8 +39,8 @@ try {
   if (before) { left(60); await Promise.all([peek(a), peek(b)]); await a.waitForTimeout(1500); is('Vor dem Update: Verlängern wird nicht angeboten', !(await asks(a)) && !(await asks(b)) && await a.locator('header .timer').count() === 1) }
   else {
     is('Bei viel Restzeit keine Frage', !(await asks(a)) && !(await asks(b))); left(118, "item_id = 'h0'"); await peek(a); is('Zwei Minuten vorher: Frage mit Restzeit', await until(async () => await asks(a) === 1) && /Desk: your time is almost up\. 1:5\d/.test(await ask(a).innerText()), await ask(a).innerText().catch(() => '')); await a.screenshot({ path: 'tests/output/hold-ask-phone.png' })
-    await a.evaluate(() => scrollTo(0, 0)); is('„My list“ bleibt frei', await a.evaluate(() => { const r = document.querySelector('header .btn').getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('header .btn') }))
-    await a.waitForTimeout(4000); is('Bleibt stehen', await asks(a) === 1); await a.click('header .btn'); await a.waitForTimeout(300); is('In der offenen Liste ist sie bedienbar', await a.locator('dialog .pop.ask').count() === 1); await a.screenshot({ path: 'tests/output/hold-ask-list-phone.png' })
+    await a.evaluate(() => scrollTo(0, 0)); is('„My list“ bleibt frei', await a.evaluate(() => { const r = document.querySelector('header .btn.note').getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('header .btn.note') }))
+    await a.waitForTimeout(4000); is('Bleibt stehen', await asks(a) === 1); await a.click('header .btn.note'); await a.waitForTimeout(300); is('In der offenen Liste ist sie bedienbar', await a.locator('dialog .pop.ask').count() === 1); await a.screenshot({ path: 'tests/output/hold-ask-list-phone.png' })
     await a.fill('#name', 'An'); await a.locator('#name').focus(); await a.locator('dialog .pop.ask .btn').click(); is('Verlängert mit Bestätigung', await until(async () => await toast(a) === 'Reserved for you for 15 more minutes'), await toast(a)); await peek(a); is('Countdown zeigt die neue Zeit, bei anderen auch', /Held for you, 16:\d\d left/.test(await a.locator('dialog').innerText()) && !(await asks(a)), await a.locator('dialog').innerText()); await peek(b); is('… bei anderen auch', /Reserved\s+16:\d\d/.test(await b.locator('.grid li', { hasText: 'Desk' }).innerText()), await b.locator('.grid li', { hasText: 'Desk' }).innerText()); await a.click('dialog [aria-label=Close]')
     left(60, "item_id = 'h0'"); await peek(a); await a.waitForTimeout(1200); is('Nur einmal', !(await asks(a)))
     left(100, "item_id = 'h2'"); left(200, "item_id in ('h3','h4','h5')"); await peek(b); is('Mehrere zugleich: eine Frage für alle', await until(async () => await asks(b) === 1) && (await ask(b).innerText()).includes('4 items'), await ask(b).innerText().catch(() => '')); await b.screenshot({ path: 'tests/output/hold-ask.png' })

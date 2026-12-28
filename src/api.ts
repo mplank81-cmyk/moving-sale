@@ -102,7 +102,15 @@ function rest(url: string, key: string): Api {
     reserve: r => call<Result>(rpc('reserve'), { p_id: r.id, p_name: r.name, p_phone: r.phone, p_slot: r.slot, p_note: r.note, p_lines: r.lines, ...(shared ? { p_bidder: who() } : {}) }),
     cancel: id => call<boolean>(rpc('cancel_order'), { p_id: id }),
     mine: id => call<Mine | null>(rpc('my_order'), { p_id: id }),
-    signedIn: () => !!s, login: (email, password) => auth('password', { email, password }), logout: () => keep(null),
+    signedIn: () => !!s, login: (email, password) => auth('password', { email, password }), logout: () => {
+      const old = s; keep(null); if (!old) return
+      // Auch auf dem Server beenden, nur für dieses Gerät. Ist der Zugang schon abgelaufen, wird er dafür einmal erneuert. Ohne Netz bleibt es beim Abmelden hier.
+      void (async () => {
+        let token = old.access
+        if (old.until < Date.now() + 5000) token = ((await http('/auth/v1/token?grant_type=refresh_token', { refresh_token: old.refresh })).j as { access_token?: string } | null)?.access_token ?? token
+        await http('/auth/v1/logout?scope=local', {}, token)
+      })().catch(() => {})
+    },
     orders: () => seller<Order[]>('/rest/v1/orders?select=*,order_lines(item_id,price,offer,state)&order=created_at.desc&limit=500'),
     order: (id, a) => seller<void>(rpc('seller_order'), { p_id: id, p_action: a }),
     line: (id, item, a) => seller<void>(rpc('seller_line'), { p_id: id, p_item: item, p_action: a }),
@@ -125,6 +133,9 @@ export function demo(): Api {
   const get = (d: Db, id: string, need = true) => { const o = d.orders.find(x => x.id === id); if (!o || (need && !isOpen(o))) throw new ApiError('state'); return o }
   const booked = (d: Db, but = '') => d.orders.filter(o => o.slot && o.id !== but && o.state !== 'cancelled').map(o => o.slot)
   const release = (d: Db, o: Order) => { for (const [k, h] of Object.entries(d.holds)) if (h.order === o.id && h.state === 'held') delete d.holds[k]; for (const l of o.order_lines) if (l.state === 'held' || l.state === 'offer') l.state = 'released'; o.state = 'cancelled' }
+  const tidy = (d: Db, o: Order) => { if (isOpen(o) && !o.order_lines.some(l => l.state === 'held' || l.state === 'offer')) release(d, o) }
+  /** Verkauftes ist für andere Angebote vorbei. */
+  const sold = (d: Db, ids: string[]) => { for (const o of d.orders) if (isOpen(o)) { let hit = false; for (const l of o.order_lines) if (l.state === 'offer' && ids.includes(l.item_id)) { l.state = 'released'; hit = true } if (hit) tidy(d, o) } }
   return {
     demo: true, signedIn: () => true, login: async () => {}, logout: () => {},
     live: async () => Object.fromEntries(Object.entries(read().holds).map(([k, h]) => [k, h.state])),
@@ -142,7 +153,7 @@ export function demo(): Api {
     clear: id => act(d => { delete d.notes?.[id]; delete d.carts?.[id] }),
     reserve: async r => {
       const d = structuredClone(read()), tel = parsePhone(r.phone), phone = tel.ok ? tel.full.slice(1) : '', code = r.id.replace(/-/g, '').slice(0, 5).toUpperCase()
-      if (d.orders.some(o => o.id === r.id)) return { ok: true, code }
+      { const o = d.orders.find(o => o.id === r.id); if (o) return isOpen(o) ? { ok: true, code } : { ok: false, error: 'items' } }
       if (!r.name.trim()) return { ok: false, error: 'name' }
       if (!phone) return { ok: false, error: 'phone' }
       if (!r.lines.length || r.lines.length > 30) return { ok: false, error: 'items' }
@@ -161,16 +172,16 @@ export function demo(): Api {
     order: (id, a) => act(d => {
       const o = get(d, id, a !== 'undo'), mine = Object.values(d.holds).filter(h => h.order === id)
       if (a === 'confirm') { if (o.state !== 'new') throw new ApiError('state'); o.state = 'confirmed' } else if (a === 'release') release(d, o)
-      else if (a === 'done') { for (const h of mine) h.state = 'sold'; for (const l of o.order_lines) l.state = l.state === 'held' ? 'sold' : l.state === 'offer' ? 'released' : l.state; o.state = 'done' }
-      else { if (o.state !== 'done') throw new ApiError('state'); for (const h of mine) h.state = 'held'; for (const l of o.order_lines) if (l.state === 'sold') l.state = 'held'; o.state = 'confirmed' }
+      else if (a === 'done') { for (const h of mine) h.state = 'sold'; for (const l of o.order_lines) l.state = l.state === 'held' ? 'sold' : l.state === 'offer' ? 'released' : l.state; o.state = 'done'; sold(d, o.order_lines.filter(l => l.state === 'sold').map(l => l.item_id)) }
+      else { if (o.state !== 'done') throw new ApiError('state'); const ids = o.order_lines.filter(l => l.state === 'sold').map(l => l.item_id); if (ids.some(k => (d.holds[k] && d.holds[k].order !== id) || (d.carts?.[k] ?? 0) > Date.now())) throw new ApiError('taken'); for (const k of ids) d.holds[k] = { state: 'held', order: id }; for (const l of o.order_lines) if (l.state === 'sold') l.state = 'held'; o.state = 'confirmed' }
     }),
     line: (id, item, a) => act(d => {
-      const l = get(d, id).order_lines.find(x => x.item_id === item)
+      const o = get(d, id), l = o.order_lines.find(x => x.item_id === item)
       if (a === 'accept' && l?.state === 'offer') { if (d.holds[item]) throw new ApiError('taken'); d.holds[item] = { state: 'held', order: id }; l.state = 'held' }
-      else if (a === 'drop' && (l?.state === 'held' || l?.state === 'offer')) { if (d.holds[item]?.order === id) delete d.holds[item]; l.state = 'released' } else throw new ApiError('state')
+      else if (a === 'drop' && (l?.state === 'held' || l?.state === 'offer')) { if (d.holds[item]?.order === id) delete d.holds[item]; l.state = 'released'; tidy(d, o) } else throw new ApiError('state')
     }),
     move: (id, slot) => act(d => { const o = get(d, id); if (slot && booked(d, id).includes(slot)) throw new ApiError('slot'); o.slot = slot }),
-    item: (id, st) => act(d => { const h = d.holds[id]; if (h?.order && isOpen(d.orders.find(o => o.id === h.order))) throw new ApiError('in_order'); if (st === 'available') delete d.holds[id]; else d.holds[id] = { state: st, order: null } }),
+    item: (id, st) => act(d => { const h = d.holds[id]; if (h?.order && isOpen(d.orders.find(o => o.id === h.order))) throw new ApiError('in_order'); if (st === 'available') delete d.holds[id]; else d.holds[id] = { state: st, order: null }; if (st === 'sold') sold(d, [id]) }),
     purge: async () => { let n = 0; await act(d => { const k = d.orders.filter(isOpen); n = d.orders.length - k.length; d.orders = k; for (const h of Object.values(d.holds)) if (h.order && !k.some(o => o.id === h.order)) h.order = null }); return n },
   }
 }

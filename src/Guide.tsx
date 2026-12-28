@@ -20,8 +20,8 @@ export const until = (day: string, now = new Date()) => { const [y, m, d] = day.
 const starRooms = (rooms: Plan['rooms'], items: Item[]) => { const rank = ['living', 'bedroom', 'kitchen', 'garage', 'balcony', 'bath']; return rooms.filter(r => r.name && rank.includes(r.type) && items.some(i => i.room === r.id)).sort((a, b) => rank.indexOf(a.type) - rank.indexOf(b.type)).slice(0, 5).map(r => r.id) }
 
 /** Figur, die durch die Wohnung führt: läuft im Raum mit und zeigt auf Artikel und Schränke. Lädt zum Schauen ein, nie zum Reservieren. Die Sternensuche gibt es nur auf Wunsch. */
-export function Guide({ scene, rooms, room, busy, walking, enter, items, seen, closet, lastDay, go, toggle }: { scene: RefObject<Scene | null>; rooms: Plan['rooms']; room: string | null; /** Artikel oder Schrank offen: Platz machen. */ busy: boolean; /** Läuft gerade von der Übersicht zur Eingangstür. */ walking: boolean; /** Zur Eingangstür und dann in diesen Raum. */ enter: (room: string) => void; items: Item[]; /** Artikel, die gerade frei im Raum stehen. */ seen: Item[]; closet: { n: number; what: string }; lastDay: string; go: (h: string) => void; toggle: (room: string) => boolean }) {
-  const [me, setMe] = useState(load), [open, setOpen] = useState(false), [step, setStep] = useState(0), [note, setNote] = useState<string | null>(null), [quiet, setQuiet] = useState(false), [greeted, setGreeted] = useState(false)
+export function Guide({ scene, rooms, room, busy, walking, enter, items, seen, closet, lastDay, go, toggle }: { scene: RefObject<Scene | null>; rooms: Plan['rooms']; room: string | null; /** Artikel oder Schrank offen: Platz machen. */ busy: boolean; /** Läuft gerade von der Übersicht zur Eingangstür. */ walking: boolean; /** Zur Eingangstür und dann in diesen Raum. */ enter: (room: string) => void; items: Item[]; /** Artikel, die gerade frei im Raum stehen. */ seen: Item[]; closet: { n: number; what: string; /** Hat Türen, lässt sich also auch leer öffnen. */ doored: boolean; open: boolean }; lastDay: string; go: (h: string) => void; toggle: (room: string) => boolean }) {
+  const [me, setMe] = useState(load), [open, setOpen] = useState(false), [step, setStep] = useState(0), [note, setNote] = useState<string | null>(null), [quiet, setQuiet] = useState(false), [greeted, setGreeted] = useState(false), [full, setFull] = useState(false)
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(me)) } catch { /* nur Komfort */ } }, [me])
   // Vor der Auswahl winkt die erste Figur.
   const fresh = me.id === undefined, g = GUIDES.find(x => x.id === me.id) ?? (fresh && !room ? GUIDES[0] : undefined), game = !!me.game
@@ -35,17 +35,23 @@ export function Guide({ scene, rooms, room, busy, walking, enter, items, seen, c
   const play = (yes: boolean) => { setMe(m => ({ ...m, game: yes })); setOpen(false); setStep(0); setQuiet(false); setNote(yes ? `Yay! I hid ${stars.length === 1 ? 'a star' : `${stars.length} stars`} in these rooms. Look around and tap them!` : null) }
   const ask: Tip[] = me.game === undefined && stars.length ? [{ say: 'For kids: do you want to play a game? Find the hidden stars!', act: { label: 'Yes, let’s play', run: () => play(true) }, no: { label: 'No, just looking', run: () => play(false) } }] : []
   const tips: Tip[] = !g ? [] : !room ? [onward, { say: 'You can open closets and cabinets, too. Tap them and peek inside!' }, ...(game && found < stars.length ? [{ say: `${stars.length - found} of my stars ${stars.length - found === 1 ? 'is' : 'are'} still hiding. Can you help me look?` }] : [])]
-    : [...ask, ...seen.slice(0, 1).map(look), ...(closet.n ? [{ say: `Shall we peek into the ${closet.what}? There is something nice inside.`, at: { closet: room }, act: { label: 'Open it', run: () => void toggle(room) } }] : []), ...(hidden ? [{ say: 'A star is hiding in this room. Drag to look around!', at: { star: room } }] : []), ...seen.slice(1, 5).map((i, k) => look(i, k + 1)), onward]
+    : [...ask, ...(closet.n && !closet.open ? [{ say: closet.doored ? `Let’s open the ${closet.what}! ${closet.n} ${closet.n === 1 ? 'thing' : 'things'} inside.` : `Let’s look through the ${closet.what}! ${closet.n} ${closet.n === 1 ? 'thing' : 'things'} here.`, at: { closet: room }, act: { label: closet.doored ? 'Open it' : 'Show me', run: () => void toggle(room) } }] : []), ...seen.slice(0, 1).map(look), ...(hidden ? [{ say: 'A star is hiding in this room. Drag to look around!', at: { star: room } }] : []), ...seen.slice(1, 5).map((i, k) => look(i, k + 1)), ...(!closet.n && closet.doored && !closet.open ? [{ say: `This ${closet.what} opens, too. Try it!`, at: { closet: room }, act: { label: 'Open it', run: () => { toggle(room); setNote('Nothing in here yet. We are still adding things!') } } }] : []), onward]
   function look(i: Item, k: number): Tip { return { say: `${LOOK[k % LOOK.length]} ${short(i.title)}`, at: { item: i.id }, act: { label: 'Show me', run: () => go(`item-${i.id}`) } } }
   const invite = !room && !greeted && !walking, start = () => { if (fresh) setOpen(true); else enter(next?.id ?? stars[0] ?? rooms[0]!.id) }
-  const tip = tips[step % (tips.length || 1)], at = note || quiet || !room ? undefined : tip?.at
-  useEffect(() => { setStep(0); setNote(null); setQuiet(false); if (room) setGreeted(true) }, [room])
+  const tip = tips[step % (tips.length || 1)], at = note || !room ? undefined : tip?.at
+  useEffect(() => { setStep(0); setNote(null); setQuiet(false); setFull(false); if (room) setGreeted(true) }, [room])
   // Nach dem Schließen eines Artikels geht es mit dem nächsten Hinweis weiter.
   const was = useRef(false)
   useEffect(() => { if (was.current && !busy) { setQuiet(false); setNote('Nice, right? There is more to see!') } was.current = busy }, [busy])
   const asking = !!tip?.no && !note
-  useEffect(() => { if (quiet || busy || invite || walking || asking) return; const t = setTimeout(() => setQuiet(true), 16000); return () => clearTimeout(t) }, [quiet, busy, invite, walking, asking, step, note, room])
-  const more = () => { if (invite) return start(); if (walking) return; if (quiet) return setQuiet(false); if (note) return setNote(null); if (tip?.no) return play(false); setStep(s => s + 1) }
+  // Dezent: Die Sprechblase geht bald von selbst zu, außer man liest oder bedient sie gerade. Danach zeigt die Figur still weiter, ein Ding nach dem anderen, und bleibt dann stehen.
+  const ahead = !!room && step + 1 < tips.length
+  useEffect(() => {
+    if (busy || invite || walking || asking || (quiet && !ahead)) return
+    const t = setInterval(() => { if (!quiet) { if (say.current?.matches(':hover, :focus-within')) return; setQuiet(true); setFull(false); setNote(null) } else setStep(s => s + 1) }, quiet ? 7000 : 8000)
+    return () => clearInterval(t)
+  }, [quiet, ahead, busy, invite, walking, asking, step, note, room])
+  const more = () => { if (invite) return start(); if (walking) return; setFull(true); if (quiet) return setQuiet(false); if (note) return setNote(null); if (tip?.no) return play(false); setStep(s => s + 1) }
 
   // Figur, Hand und Stern folgen der Kamera, ohne React neu zu zeichnen.
   const root = useRef<HTMLDivElement>(null), body = useRef<HTMLButtonElement>(null), say = useRef<HTMLDivElement>(null), hand = useRef<HTMLSpanElement>(null), star = useRef<HTMLButtonElement>(null), lead = useRef(new Leader()), blend = useRef(0)
@@ -63,7 +69,7 @@ export function Guide({ scene, rooms, room, busy, walking, enter, items, seen, c
       if (!room && !door) L.corner()
       else if (room || door) { const free = say.current && !say.current.hidden ? say.current.offsetTop - 12 : H - 14; L.step(dt, t, { busy: s.flying, aim: aim?.v ?? null, key: door ? `door${door.open}` : `${room} ${a?.item ?? a?.closet ?? a?.star ?? ''}`, foot: free, still, fixed: door && (door.open ? { x: door.x + 3.9, z: door.z - .3 } : { x: door.x - .7, z: door.z - .72 }) }, () => s.world()) }
       const p = L.at && s.dot(L.at.x, 0, L.at.z), up = !!L.at; blend.current = still ? (up ? 1 : 0) : Math.max(0, Math.min(1, blend.current + (up ? dt : -dt) / .9))
-      const k = blend.current * blend.current * (3 - 2 * blend.current), c = { x: base / 2 + 6, y: room && say.current && !say.current.hidden ? say.current.offsetTop - 12 : H - 8, k: 1 }, q = p?.ahead ? { x: p.x, y: p.y, k: Math.min(p.scale * TALL * 300 / 290 / base, H * .8 / base) } : null
+      const k = blend.current * blend.current * (3 - 2 * blend.current), c = { x: base / 2 + 6, y: room && say.current && !say.current.hidden ? say.current.offsetTop - 12 : H - 8, k: room ? .78 : 1 }, q = p?.ahead ? { x: p.x, y: p.y, k: Math.min(p.scale * TALL * 300 / 290 / base, H * .26 / base) } : null
       const at2 = !up || !q ? c : { x: c.x + (q.x - c.x) * k, y: c.y + (q.y - c.y) * k, k: c.k + (q.k - c.k) * k }
       b.style.visibility = up && !q ? 'hidden' : 'visible'; b.style.transform = `translate(${at2.x - base / 2}px,${at2.y - H}px) scale(${at2.k})`
       const goal = L.goal && s.dot(L.goal.x, 0, L.goal.z), dx = aim ? (aim.ahead ? aim.x - at2.x : aim.side * W) : null; L.turn(s.heading, dt, goal && p ? goal.x - p.x : null, dx)
@@ -94,7 +100,7 @@ export function Guide({ scene, rooms, room, busy, walking, enter, items, seen, c
       <span className={`turn ${invite ? 'come' : ''}`}><span className={`${g.move} ${invite || walking ? 'hello wave' : note ? 'cheer' : at ? 'point' : quiet ? '' : 'hello'} ${note && game && found === stars.length ? 'dance' : ''}`}><Art id={g.id} /></span></span></button>
     {at && !at.star && <span className="ghand" ref={hand} aria-hidden="true"><i dangerouslySetInnerHTML={{ __html: HAND }} /></span>}
     <div className={`gsay ${invite ? 'come' : walking ? 'going' : ''}`} role="status" ref={say} hidden={shy}>{!shy && <><p>{text}</p>
-      {!walking && <div>{act && <button type="button" className="btn note" onClick={act.run}>{act.label}</button>}{asking && !invite ? <button type="button" className="link" onClick={tip!.no!.run}>{tip!.no!.label}</button> : <>{!invite && <button type="button" className="link" onClick={more}>Next</button>}{!(invite && fresh) && <button type="button" className="link" aria-label="Change guide" onClick={() => setOpen(true)}>Change</button>}</>}</div>}
+      {!walking && <div>{act && <button type="button" className="btn note" onClick={act.run}>{act.label}</button>}{asking && !invite ? <button type="button" className="link" onClick={tip!.no!.run}>{tip!.no!.label}</button> : <>{!invite && (full || !room) && <button type="button" className="link" onClick={more}>Next</button>}{!(invite && fresh) && (full || !room) && <button type="button" className="link" aria-label="Change guide" onClick={() => setOpen(true)}>Change</button>}</>}</div>}
       {!invite && !walking && <button type="button" className="gx" aria-label="Hide this message" onClick={() => { if (asking) play(false); setQuiet(true) }}>×</button>}</>}</div>
     {game && !invite && !walking && <span className="gcount" role="img" aria-label={`${found} of ${stars.length} stars found`}>★ {found}/{stars.length}</span>}
   </div>

@@ -1,6 +1,6 @@
-// Letzte Prüfung vor dem Veröffentlichen: vollständige Daten, erreichbarer Kontakt, nichts Privates.
+// Letzte Prüfung vor dem Veröffentlichen: vollständige Daten, erreichbarer Kontakt, nichts Privates. Aufruf: node tools/check.mjs [Ordner], Vorgabe public.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-const root = new URL('../', import.meta.url), at = p => new URL(p, root), json = f => JSON.parse(readFileSync(at(`public/data/${f}.json`), 'utf8'))
+const dir = process.argv[2] ?? 'public', root = new URL('../', import.meta.url), at = p => new URL(p, root), json = f => JSON.parse(readFileSync(at(`${dir}/data/${f}.json`), 'utf8'))
 const items = json('items'), sale = json('sale'), plan = json('plan'), bad = [], rooms = new Set(plan.rooms.map(r => r.id)), ids = new Set()
 const need = (ok, msg) => { if (!ok) bad.push(msg) }
 for (const i of items) {
@@ -12,7 +12,7 @@ for (const i of items) {
   need(Number.isInteger(i.price) && i.price >= 0 && i.h > 0 && i.h < 4 && i.ar > 0, `${n}: Preis, Höhe oder Seitenverhältnis stimmt nicht`)
   need(i.type === undefined || (i.kind === 'clothes' && ['top', 'pants', 'dress', 'skirt', 'jacket', 'shoes', 'accessory'].includes(i.type)), `${n}: type nur bei Kleidung, erlaubt sind top, pants, dress, skirt, jacket, shoes, accessory`)
   need(i.dims === undefined || (Object.keys(i.dims).length && Object.entries(i.dims).every(([k, v]) => 'wdh'.includes(k) && Number.isFinite(v) && v > 0 && v <= 200)), `${n}: dims in Zoll angeben, z. B. {"w": 30, "d": 20, "h": 40}`)
-  for (const f of [`photos/${i.id}`, ...(i.mode === 'cutout' ? [`cut/${i.id}`] : []), ...(i.more ?? []).map(m => `photos/${m}`), ...(i.full ? [i.id, ...(i.more ?? [])].map(m => `full/${m}`) : [])]) need(existsSync(at(`public/${f}.webp`)), `${n}: Bild ${f}.webp fehlt`)
+  for (const f of [`photos/${i.id}`, ...(i.mode === 'cutout' ? [`cut/${i.id}`] : []), ...(i.more ?? []).map(m => `photos/${m}`), ...(i.full ? [i.id, ...(i.more ?? [])].map(m => `full/${m}`) : [])]) need(existsSync(at(`${dir}/${f}.webp`)), `${n}: Bild ${f}.webp fehlt`)
 }
 for (const d of sale.deals ?? []) {
   const n = `Paket „${d.title}“`, part = (d.items ?? []).map(x => items.find(i => i.id === x)), sum = part.reduce((s, i) => s + (i?.price ?? 0), 0), fit = items.filter(i => (d.items ? d.items.includes(i.id) : i.price > 0 && (!d.kind || i.kind === d.kind) && (d.upTo === undefined || i.price <= d.upTo)))
@@ -36,16 +36,17 @@ else need(false, 'backend.key fehlt')
 need(items.every(i => i.status === 'available'), 'Status in items.json bitte auf available lassen, Verkauftes wird auf der Verkäuferseite eingetragen')
 for (const w of sale.daily ?? []) need(/^\d\d:(00|15|30|45)$/.test(w.from) && /^\d\d:(00|15|30|45)$/.test(w.to) && w.from < w.to, 'Tägliche Zeiten stimmen nicht')
 need([15, 30, 60].includes(sale.step ?? 30), 'step muss 15, 30 oder 60 sein')
-need(!sale.sample && !items.some(i => /^Sample photo/.test(i.credit ?? '')), 'Es sind noch Beispielartikel enthalten')
+need(!items.some(i => i.draft), 'Es sind noch Entwürfe enthalten')
+need(!sale.sample && !items.some(i => i.credit), 'Es sind noch Beispielartikel enthalten')
 // Bilder dürfen keine Metadaten tragen (Standort, Uhrzeit, Gerät).
-for (const d of ['photos', 'cut', 'full']) for (const f of existsSync(at(`public/${d}`)) ? readdirSync(at(`public/${d}`)).filter(f => f !== '.gitkeep') : []) {
-  const b = readFileSync(at(`public/${d}/${f}`)); need(f.endsWith('.webp') && !b.includes('EXIF') && !b.includes('XMP '), `${d}/${f}: kein WebP oder enthält Metadaten`)
+for (const d of ['photos', 'cut', 'full']) for (const f of existsSync(at(`${dir}/${d}`)) ? readdirSync(at(`${dir}/${d}`)).filter(f => f !== '.gitkeep') : []) {
+  const b = readFileSync(at(`${dir}/${d}/${f}`)); need(f.endsWith('.webp') && !b.includes('EXIF') && !b.includes('XMP '), `${d}/${f}: kein WebP oder enthält Metadaten`)
   need(items.some(i => i.id === f.slice(0, -5) || i.more?.includes(f.slice(0, -5))), `${d}/${f}: gehört zu keinem Artikel, bitte löschen`)
 }
 // private-words.txt (nicht im Repository): ein Wort je Zeile, z. B. Straße, Wohnungsnummer, Nachname.
 const words = existsSync(at('private-words.txt')) ? readFileSync(at('private-words.txt'), 'utf8').split('\n').map(s => s.trim().toLowerCase()).filter(Boolean) : []
-need(words.length, 'private-words.txt fehlt: Straße, Wohnungsnummer und Nachnamen eintragen')
-const text = ['public/data/items.json', 'public/data/sale.json', 'public/data/plan.json', 'index.html', 'README.md'].map(f => [f, readFileSync(at(f), 'utf8').toLowerCase()])
+need(words.length || process.env.CI || process.env.WORKERS_CI, 'private-words.txt fehlt: Straße, Wohnungsnummer und Nachnamen eintragen')
+const text = [`${dir}/data/items.json`, `${dir}/data/sale.json`, `${dir}/data/plan.json`, 'index.html', 'README.md'].map(f => [f, readFileSync(at(f), 'utf8').toLowerCase()])
 for (const w of words) for (const [f, t] of text) need(!t.includes(w), `${f} enthält ein privates Wort (${w[0]}…)`)
 if (bad.length) { console.log(bad.map(b => `- ${b}`).join('\n')); console.log(`\n${bad.length} Punkte offen, noch nicht veröffentlichen.`); process.exit(1) }
 console.log(`${items.length} Artikel geprüft, bereit zum Veröffentlichen.`)

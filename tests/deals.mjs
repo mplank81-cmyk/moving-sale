@@ -1,4 +1,5 @@
 // Pakete, Mengenpreis, Kleiderfilter, Maße, Gratis-Ansicht. Mit echter Datenbank und zwei Käufern (vorher tests/db.sh ORDNER).
+import { DAY, LABEL } from './day.mjs'
 import { chromium } from 'playwright'
 import { noGuide } from './noguide.mjs'
 import { preview } from 'vite'
@@ -11,7 +12,7 @@ const I = (id, title, price, o = {}) => ({ id, title, room: 'living', place: 'cl
 const N = 14, books = Array.from({ length: N }, (_, k) => I(`b${k}`, `Book ${k}`, 2 + k % 4, { kind: 'book' })), T = ['top', 'pants', 'dress', 'top', 'jacket'], Z = ['Size M', '32 x 32', 'Size S', 'Size L', 'Size M']
 const clothes = Array.from({ length: 10 }, (_, k) => I(`c${k}`, `Cloth ${k}`, 5 + k, { room: 'closet', kind: 'clothes', type: T[k % 5], size: Z[k % 5], mode: 'cutout', h: .8 }))
 const items = [...books, ...clothes, I('d1', 'Oak desk', 100, { place: 'floor', dims: { w: 48, d: 24, h: 30 }, h: .7, ar: 1.2, mode: 'cutout' }), I('f1', 'Free plant', 0, { place: 'surface', mode: 'cutout' }), I('f2', 'Free box', 0, { room: 'garage', place: 'floor', mode: 'cutout' })]
-const sale = { title: 'Test', intro: '', area: 'Test', lastDay: '2099-01-10', contact: { sms: '+1 555 010 0123' }, payment: ['cash'], pickup: [{ date: '2099-01-03', from: '10:00', to: '13:00' }], backend: { url: 'https://test.supabase.co', key: 'sb_publishable_test' }, deals: [{ id: 'books', title: 'All 14 books', price: 25, items: books.map(b => b.id) }, { id: 'cl', title: 'Any 5 clothes', price: 20, count: 5, kind: 'clothes' }] }
+const sale = { title: 'Test', intro: '', area: 'Test', lastDay: '2099-01-10', contact: { sms: '+1 555 010 0123' }, payment: ['cash'], pickup: [{ date: DAY, from: '10:00', to: '13:00' }], backend: { url: 'https://test.supabase.co', key: 'sb_publishable_test' }, deals: [{ id: 'books', title: 'All 14 books', price: 25, items: books.map(b => b.id) }, { id: 'cl', title: 'Any 5 clothes', price: 20, count: 5, kind: 'clothes' }] }
 let ok = 0, bad = 0; const is = (n, v, i = '') => { v ? ok++ : bad++; if (!v) console.log('FEHL', n, String(i).slice(0, 600)) }, errs = []
 const b64 = x => Buffer.from(JSON.stringify(x)).toString('base64url'), h0 = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: '00000000-0000-4000-8000-000000000001', role: 'authenticated', exp: 4e9 })}`, jwt = `${h0}.${createHmac('sha256', 'test-secret-only-for-local-tests-0123456789').update(h0).digest('base64url')}`
 const sql = q => execFileSync('psql', ['-qAt', '-h', '127.0.0.1', '-p', '54329', '-U', 'postgres', '-c', q]).toString().trim(), reset = () => sql('delete from public.orders; delete from public.holds; delete from public.carts; delete from public.bids'), expire = () => sql("update public.carts set until = now() - interval '1 second'")
@@ -28,8 +29,8 @@ async function person(hash = '', o = {}) {
 }
 const peek = async p => { await p.evaluate(() => dispatchEvent(new Event('focus'))); await p.waitForTimeout(600) }
 const go = async (p, id) => { await p.evaluate(h => { location.hash = h }, `item-${id}`); await p.waitForSelector('.detail'); await p.waitForTimeout(250) }
-const list = p => p.click('header .btn'), shut = p => p.click('dialog [aria-label=Close]')
-const fill = async (p, name, phone, time) => { if (time) { await p.locator('.days button', { hasText: 'Jan 3' }).click(); await p.locator('.times button', { hasText: time }).click() } await p.fill('#name', name); await p.fill('#phone', phone); await p.check('#sure') }
+const list = p => p.click('header .btn.note'), shut = p => p.click('dialog [aria-label=Close]')
+const fill = async (p, name, phone, time) => { if (time) { await p.locator('.days button', { hasText: LABEL }).click(); await p.locator('.times button', { hasText: time }).click() } await p.fill('#name', name); await p.fill('#phone', phone); await p.check('#sure') }
 const send = async p => { await p.locator('form.form .btn.main').click(); await p.waitForTimeout(900) }
 const txt = async l => (await l.textContent()).replace(/\s+/g, ' ')
 try {
@@ -40,12 +41,12 @@ try {
   await a.screenshot({ path: 'tests/output/deal-item.png' }); await go(b, 'b3'); await b.screenshot({ path: 'tests/output/deal-item-phone.png', fullPage: true })
   // Zwei zugleich: A das ganze Paket, B ein Teil daraus
   await Promise.all([a.locator('.detail .deal .btn').click(), b.locator('.detail > .btn.main').click()]); await a.waitForTimeout(1800); await Promise.all([peek(a), peek(b)])
-  const held = () => sql("select count(*) || '/' || count(distinct bidder) from public.carts where until > now()"), aHas = /14/.test(await a.locator('header .btn b').innerText()), bHas = (await b.locator('header .btn b').innerText()) === '1'
+  const held = () => sql("select count(*) || '/' || count(distinct bidder) from public.carts where until > now()"), aHas = /14/.test(await a.locator('header .btn.note b').innerText()), bHas = (await b.locator('header .btn.note b').innerText()) === '1'
   is('Genau eine Person gewinnt, nie halbe Pakete', aHas !== bHas && held() === (aHas ? '14/1' : '1/1'), `${aHas} ${bHas} ${held()}`)
   // Sicher geregelter Fall 1: B hält ein Teil, A bekommt das Paket nicht
   reset(); for (const p of [a, b]) { await p.evaluate(() => localStorage.clear()); await p.goto('about:blank'); await p.goto(`${U}#item-b5`); await p.waitForSelector('.detail'); await p.waitForTimeout(600) }
   sql("insert into public.carts values ('b9', gen_random_uuid(), now() + interval '9 minutes')"); await a.locator('.detail .deal .btn').click(); await a.waitForTimeout(1200)
-  is('Ein Teil fremd gehalten: Paket geht nicht, nichts bleibt hängen', held() === '1/1' && await a.locator('header .btn b').innerText() === '0' && (await txt(a.locator('.detail'))).includes('no longer available as a set'), held() + await txt(a.locator('.detail'))); is('Dann auch nicht mehr beworben', await a.locator('.deals li').count() === 1 && !(await txt(a.locator('.deals'))).includes('books'))
+  is('Ein Teil fremd gehalten: Paket geht nicht, nichts bleibt hängen', held() === '1/1' && await a.locator('header .btn.note b').innerText() === '0' && (await txt(a.locator('.detail'))).includes('no longer available as a set'), held() + await txt(a.locator('.detail'))); is('Dann auch nicht mehr beworben', await a.locator('.deals li').count() === 1 && !(await txt(a.locator('.deals'))).includes('books'))
   // Fall 2: Paket gehalten, B kann kein Teil nehmen
   reset(); await Promise.all([peek(a), peek(b)]); await a.locator('.detail .deal .btn').click(); await a.waitForTimeout(1300); await peek(b); is('Alle 14 werden gehalten', held() === '14/1', held()); is('Andere können kein Teil nehmen', !(await b.locator('.detail .btn.main').count()) && (await txt(b.locator('.detail'))).includes('reserving this right now'), await txt(b.locator('.detail')))
   await list(b); await shut(b); await a.setViewportSize({ width: 390, height: 844 }); await a.waitForTimeout(300); is('Handy mit Countdown: nichts ragt heraus', await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('header .btn, header .btn *')].every(e => e.getBoundingClientRect().right <= innerWidth))); await a.setViewportSize({ width: 1200, height: 820 })

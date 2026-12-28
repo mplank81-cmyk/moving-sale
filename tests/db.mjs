@@ -1,4 +1,5 @@
 // Prüft Datenbankregeln über die echte REST-Schnittstelle (PostgREST), so wie sie auch Supabase anbietet.
+import { DAY } from './day.mjs'
 import { createHmac, randomUUID } from 'node:crypto'
 const B = 'http://127.0.0.1:54330', b64 = x => Buffer.from(JSON.stringify(x)).toString('base64url')
 const jwt = (sub, role = 'authenticated') => { const h = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub, role, exp: 4e9 })}`; return `${h}.${createHmac('sha256', 'test-secret-only-for-local-tests-0123456789').update(h).digest('base64url')}` }
@@ -22,7 +23,7 @@ for (const t of [undefined, stranger]) { r = await rpc('sale_phone', { p: '40855
 const id = randomUUID(), ph = phone(); r = await Promise.all([res([L('05')], { p_id: id, p_phone: ph }), res([L('05')], { p_id: id, p_phone: ph })]); is('Doppelt gesendet zählt einmal', r[0].j.ok && r[1].j.ok && r[0].j.code === r[1].j.code, r)
 r = await rpc('my_order', { p_id: id }); is('Eigener Stand ohne Kontaktdaten', JSON.stringify(r.j) === JSON.stringify({ slot: '', lines: { '05': 'held' }, state: 'new' }), r); r = await rpc('my_order', { p_id: randomUUID() }); is('Unbekannte Nummer liefert nichts', r.j === null, r)
 r = await rpc('cancel_order', { p_id: randomUUID() }); is('Fremde Nummer storniert nichts', r.j === false && await state('05') === 'held', r); r = await rpc('cancel_order', { p_id: id }); is('Eigene Reservierung stornieren', r.j === true && await state('05') === 'available', r)
-const S1 = '2099-01-03 10:15', S2 = '2099-01-03 10:30', ids = Array.from({ length: 12 }, () => randomUUID())
+const S1 = `${DAY} 10:15`, S2 = `${DAY} 10:30`, ids = Array.from({ length: 12 }, () => randomUUID())
 r = await Promise.all(ids.map((x, k) => res([L(`s${k}`)], { p_id: x, p_slot: S1 }))); const wi = r.findIndex(x => x.j.ok); is('12 wollen dieselbe Uhrzeit: genau einer bekommt sie', r.filter(x => x.j.ok).length === 1 && r.filter(x => x.j.error === 'slot').length === 11, r.map(x => x.j))
 const lost = wi ? 0 : 1; is('Kein Termin, dann auch kein Artikel gesperrt', await state(`s${lost}`) === 'available'); r = await call('slots?select=slot'); is('Vergebene Zeiten sind öffentlich, ohne Namen', r.j.length === 1 && r.j[0].slot === S1 && (await call('slots?select=order_id')).s >= 400, r)
 r = await res([L('05')], { p_slot: 'morgen' }); is('Abgelehnt: ungültige Zeit', r.j.error === 'slot', r)
@@ -48,8 +49,8 @@ r = await rpc('cancel_order', { p_id: b }); is('Verkauftes kann Käufer nicht st
 await rpc('seller_order', { p_id: a, p_action: 'release' }, seller); r = await rpc('seller_purge', {}, seller); is('Käuferdaten löschen, verkauft bleibt', r.j >= 2 && await state('10') === 'sold' && !(await call(`orders?id=eq.${b}`, null, seller)).j.length, r)
 await rpc('seller_item', { p_item: '12', p_state: 'sold' }, seller); is('Verkauf außerhalb der Seite', await state('12') === 'sold'); await rpc('seller_item', { p_item: '12', p_state: 'available' }, seller); is('und zurück', await state('12') === 'available')
 const p3 = phone(); r = []; for (const x of ['20', '21', '22', '23']) r.push((await res([L(x)], { p_phone: p3 })).j); is('Höchstens drei offene Reservierungen je Nummer', r[2].ok && r[3].error === 'limit', r)
-r = []; for (let k = 0; k < 45; k++) r.push((await res([L(`z${k}`)], { p_phone: `40866600${String(k).padStart(2, '0')}` })).j); is('Stundenlimit greift', r.at(-1).error === 'busy', r.at(-1))
-{ // Zettel: 15 Minuten und Angebote. Eigener Lauf, weil das Stundenlimit oben schon erreicht ist.
+r = []; for (let k = 0; k < 45; k++) r.push((await res([L(`z${k}`)], { p_phone: `40866600${String(k).padStart(2, '0')}` })).j); is('45 Reservierungen in einer Stunde legen nichts mehr lahm', r.every(x => x.ok), r.at(-1))
+{ // Zettel: 15 Minuten und Angebote. 
   const A = randomUUID(), B = randomUUID(), feed = async w => (await rpc('notes_feed', w ? { p_bidder: w } : {})).j, hold = (w, i, on = true) => rpc('hold_item', { p_bidder: w, p_item: i, p_on: on }), bid = (w, i, n) => rpc('place_bid', { p_bidder: w, p_item: i, p_amount: n })
   const { execFileSync } = await import('node:child_process'), sql = q => execFileSync('psql', ['-q', '-h', '127.0.0.1', '-p', '54329', '-U', 'postgres', '-c', q]); sql("update public.orders set created_at = now() - interval '2 hours'")
   r = await Promise.all(Array.from({ length: 15 }, () => hold(randomUUID(), 'c1'))); is('15 tippen gleichzeitig: genau einer hält frei', r.filter(x => x.j === true).length === 1 && r.filter(x => x.j === false).length === 14, r.map(x => x.j))

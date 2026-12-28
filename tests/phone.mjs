@@ -1,4 +1,5 @@
 // US-Telefonnummer, von der Eingabe bis zur Verkäuferseite. Vorher tests/db.sh ORDNER. "vorher": Datenbank noch ohne Update.
+import { DAY } from './day.mjs'
 import { chromium } from 'playwright'
 import { noGuide } from './noguide.mjs'
 import { preview } from 'vite'
@@ -8,7 +9,7 @@ import { mkdirSync, readdirSync } from 'node:fs'
 mkdirSync('tests/output', { recursive: true })
 const before = process.argv[2] === 'vorher', server = await preview({ preview: { port: 4398 }, logLevel: 'silent' }), U = server.resolvedUrls.local[0], pic = readdirSync('public/cut')[0]
 const items = ['Desk', 'Lamp', 'Sofa', 'Bike'].map((title, k) => ({ id: `p${k}`, title, room: 'living', place: 'floor', price: 50, status: 'available', h: .8, ar: 1, mode: 'cutout' }))
-const sale = { title: 'Test', intro: '', area: 'Test', lastDay: '2099-01-10', contact: { sms: '+1 555 010 0123' }, payment: ['cash'], pickup: [{ date: '2099-01-03', from: '10:00', to: '13:00' }], backend: { url: 'https://test.supabase.co', key: 'k' } }
+const sale = { title: 'Test', intro: '', area: 'Test', lastDay: '2099-01-10', contact: { sms: '+1 555 010 0123' }, payment: ['cash'], pickup: [{ date: DAY, from: '10:00', to: '13:00' }], backend: { url: 'https://test.supabase.co', key: 'k' } }
 let ok = 0, bad = 0; const is = (n, v, i = '') => { v ? ok++ : bad++; if (!v) console.log('FEHL', n, String(i).slice(0, 400)) }, errs = [], sent = []
 const b64 = x => Buffer.from(JSON.stringify(x)).toString('base64url'), h0 = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: '00000000-0000-4000-8000-000000000001', role: 'authenticated', exp: 4e9 })}`, jwt = `${h0}.${createHmac('sha256', 'test-secret-only-for-local-tests-0123456789').update(h0).digest('base64url')}`
 const sql = q => execFileSync('psql', ['-qAt', '-h', '127.0.0.1', '-p', '54329', '-U', 'postgres', '-c', q]).toString().trim()
@@ -24,11 +25,11 @@ async function person(o, hash = '') {
   })
   const p = await c.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(U + hash); await p.waitForSelector('h1'); await p.waitForTimeout(500); return p
 }
-const list = p => p.click('header .btn'), shut = p => p.click('dialog [aria-label=Close]'), err = p => p.locator('form.form .err').textContent()
+const list = p => p.click('header .btn.note'), shut = p => p.click('dialog [aria-label=Close]'), err = p => p.locator('form.form .err').textContent()
 const add = async (p, t, offer) => { await p.locator('.grid button', { hasText: t }).click(); if (offer) { await p.fill('#offer', offer); await p.click('text=Stick it on') } else await p.locator('.detail .btn.main').click(); await p.waitForSelector('.detail .picked') }
 const send = async p => { await p.locator('form.form .btn.main').click(); await p.waitForFunction(() => !document.querySelector('form.form .btn.main')?.disabled) }
 /** Legt den Artikel auf die Liste, falls sie noch leer ist, und schickt ab. */
-async function buy(p, title, name, raw, want) { if (await p.locator('header .btn b').innerText() === '0') await add(p, title); await list(p); await p.fill('#name', name); await p.fill('#phone', raw); await p.check('#sure'); await send(p); is(`${title}: ${raw} kommt als ${want} an`, sent.at(-1) === `+${want}` && sql(`select phone from public.orders where name = '${name}'`) === want, `${sent.at(-1)} ${await p.locator('dialog').innerText()}`) }
+async function buy(p, title, name, raw, want) { if (await p.locator('header .btn.note b').innerText() === '0') await add(p, title); await list(p); await p.fill('#name', name); await p.fill('#phone', raw); await p.check('#sure'); await send(p); is(`${title}: ${raw} kommt als ${want} an`, sent.at(-1) === `+${want}` && sql(`select phone from public.orders where name = '${name}'`) === want, `${sent.at(-1)} ${await p.locator('dialog').innerText()}`) }
 try {
   sql('delete from public.orders; delete from public.holds; delete from public.carts; delete from public.bids')
   const p = await person({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })

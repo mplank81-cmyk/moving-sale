@@ -26,9 +26,19 @@ create table if not exists public.bids (
   item_id text not null, bidder uuid not null, amount int not null check (amount between 1 and 999999), created_at timestamptz not null default now(), primary key (item_id, bidder)
 );
 create table if not exists public.carts (item_id text primary key, bidder uuid not null, until timestamptz not null);
-alter table public.carts add column if not exists extended boolean not null default false; -- schon einmal um 15 Minuten verlängert
 create index if not exists orders_phone on public.orders (phone);
 create index if not exists orders_created on public.orders (created_at);
+-- Schutz gegen Missbrauch je Absender. Gespeichert wird nur ein Prüfwert der Internetadresse mit einem zufälligen Zusatz,
+-- der jeden Tag wechselt. Die Adresse selbst steht nirgends, die Einträge verschwinden nach einer Stunde.
+create table if not exists public.throttle (kind text not null, sender text not null, at timestamptz not null default now());
+create index if not exists throttle_find on public.throttle (kind, sender, at);
+create table if not exists public.throttle_salt (one boolean primary key default true check (one), salt text not null, made timestamptz not null default now());
+alter table public.throttle enable row level security;
+alter table public.throttle_salt enable row level security;
+revoke all on public.throttle, public.throttle_salt from public, anon, authenticated;
+alter table public.carts add column if not exists extended boolean not null default false; -- schon einmal um 15 Minuten verlängert
+alter table public.carts add column if not exists sender text;
+alter table public.bids add column if not exists sender text;
 
 alter table public.sellers enable row level security;
 alter table public.orders enable row level security;
@@ -74,20 +84,58 @@ begin
   return null;
 end $$;
 
+-- Prüfwert des Absenders. cf-connecting-ip setzt Cloudflare vor Supabase selbst. x-forwarded-for könnte der Absender fälschen und zählt deshalb nicht.
+-- Fehlt die Angabe, ist das Ergebnis null, und es gelten nur die gemeinsamen Obergrenzen.
+create or replace function public.sale_sender() returns text language plpgsql security definer set search_path = '' as $$
+declare v_ip inet; v_salt text;
+begin
+  v_ip := nullif(nullif(current_setting('request.headers', true), '')::json ->> 'cf-connecting-ip', '')::inet;
+  if v_ip is null then return null; end if;
+  if family(v_ip) = 6 then v_ip := network(set_masklen(v_ip, 64)); end if; -- ein Anschluss hat bei IPv6 sehr viele Adressen
+  insert into public.throttle_salt (salt) values (gen_random_uuid()::text || gen_random_uuid()::text) on conflict (one) do nothing;
+  update public.throttle_salt set salt = gen_random_uuid()::text || gen_random_uuid()::text, made = now() where made < now() - interval '1 day';
+  select salt into v_salt from public.throttle_salt;
+  return encode(sha256(convert_to(v_salt || host(v_ip), 'UTF8')), 'hex');
+exception when data_exception then return null;
+end $$;
+
+-- Hat dieser Absender in der letzten Stunde schon p_max Einträge dieser Art? Sperrt ihn bis zum Ende des Aufrufs, damit gleichzeitige Versuche nacheinander zählen.
+create or replace function public.sale_full(p_kind text, p_sender text, p_max int) returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  if p_sender is null then return false; end if;
+  perform pg_advisory_xact_lock(hashtext('sale-sender-' || p_sender));
+  delete from public.throttle where at < now() - interval '1 hour';
+  return (select count(*) from public.throttle where kind = p_kind and sender = p_sender) >= p_max;
+end $$;
+
+-- Abholzeit: ein echtes Datum im Viertelstundentakt, nicht vergangen und höchstens 45 Tage voraus, Ortszeit Kalifornien.
+create or replace function public.sale_slot(p text) returns boolean language plpgsql stable set search_path = '' as $$
+declare v timestamp; v_now timestamp := now() at time zone 'America/Los_Angeles';
+begin
+  if p is null or p !~ '^20[0-9]{2}-[01][0-9]-[0-3][0-9] [0-2][0-9]:(00|15|30|45)$' then return false; end if;
+  v := p::timestamp;
+  return to_char(v, 'YYYY-MM-DD HH24:MI') = p and v > v_now and v < v_now + interval '45 days';
+exception when data_exception then return false;
+end $$;
+
 -- Alles oder nichts: Ist ein Artikel schon weg, wird nichts reserviert und der Käufer erfährt, welcher.
 drop function if exists public.reserve(uuid, text, text, text, text, jsonb);
 create or replace function public.reserve(p_id uuid, p_name text, p_phone text, p_slot text, p_note text, p_lines jsonb, p_bidder uuid default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_phone text := public.sale_phone(p_phone);
-  v_name text := btrim(coalesce(p_name, ''));
+  v_name text := btrim(translate(coalesce(p_name, ''), '<>', ''));
+  v_note text := left(btrim(translate(regexp_replace(replace(coalesce(p_note, ''), chr(13), ''), '[\x01-\x09\x0B-\x1F\x7F]', ' ', 'g'), '<>', '')), 400);
+  v_sender text;
   v_slot text := btrim(coalesce(p_slot, ''));
-  v_code text; v_taken text[]; v_n int;
+  v_code text; v_state text; v_taken text[]; v_n int;
 begin
   if p_id is null then return jsonb_build_object('ok', false, 'error', 'items'); end if;
-  select code into v_code from public.orders where id = p_id;
-  if found then return jsonb_build_object('ok', true, 'code', v_code); end if;
-  if length(v_name) not between 1 and 60 then return jsonb_build_object('ok', false, 'error', 'name'); end if;
+  -- Doppelt gesendet zählt einmal, aber nur, solange die Reservierung noch gilt. Sonst sähe eine stornierte wie eine neue aus.
+  select code, state into v_code, v_state from public.orders where id = p_id;
+  if found then return case when v_state in ('new', 'confirmed') then jsonb_build_object('ok', true, 'code', v_code) else jsonb_build_object('ok', false, 'error', 'items') end; end if;
+  -- Zeilenumbrüche und unsichtbare Steuerzeichen könnten in Mail und Kalender falsche Zeilen vortäuschen.
+  if length(v_name) not between 1 and 60 or v_name ~ '[\x01-\x1F\x7F-\x9F\u2028-\u202E\u2066-\u2069]' then return jsonb_build_object('ok', false, 'error', 'name'); end if;
   if v_phone is null then return jsonb_build_object('ok', false, 'error', 'phone'); end if;
   if p_lines is null or jsonb_typeof(p_lines) <> 'array' then return jsonb_build_object('ok', false, 'error', 'items'); end if;
   v_n := jsonb_array_length(p_lines);
@@ -96,10 +144,15 @@ begin
     where coalesce(l ->> 'id', '') !~ '^[a-z0-9]{1,8}$' or coalesce(l ->> 'price', '') !~ '^[0-9]{1,6}$' or coalesce(l ->> 'offer', '1') !~ '^[1-9][0-9]{0,5}$'
   ) or (select count(distinct l ->> 'id') from jsonb_array_elements(p_lines) l) <> v_n
   then return jsonb_build_object('ok', false, 'error', 'items'); end if;
-  if v_slot <> '' and v_slot !~ '^20[0-9]{2}-[01][0-9]-[0-3][0-9] [0-2][0-9]:(00|15|30|45)$' then return jsonb_build_object('ok', false, 'error', 'slot'); end if;
-  -- Einfacher Schutz gegen Missbrauch
+  if v_slot <> '' and not public.sale_slot(v_slot) then return jsonb_build_object('ok', false, 'error', 'slot'); end if;
+  -- Schutz gegen Missbrauch. Gleiche Nummer und gleicher Absender kommen nacheinander dran, sonst überholen sich gleichzeitige Aufrufe beim Zählen.
+  perform pg_advisory_xact_lock(hashtext('sale-phone-' || v_phone));
+  select code, state into v_code, v_state from public.orders where id = p_id;
+  if found then return case when v_state in ('new', 'confirmed') then jsonb_build_object('ok', true, 'code', v_code) else jsonb_build_object('ok', false, 'error', 'items') end; end if;
+  v_sender := public.sale_sender();
+  if public.sale_full('order', v_sender, 8) then return jsonb_build_object('ok', false, 'error', 'busy'); end if;
   if (select count(*) from public.orders where phone = v_phone and state in ('new', 'confirmed')) >= 3 then return jsonb_build_object('ok', false, 'error', 'limit'); end if;
-  if (select count(*) from public.orders where created_at > now() - interval '1 hour') >= 40 then return jsonb_build_object('ok', false, 'error', 'busy'); end if;
+  if (select count(*) from public.orders where created_at > now() - interval '1 hour') >= 200 then return jsonb_build_object('ok', false, 'error', 'busy'); end if;
 
   v_code := upper(substr(replace(p_id::text, '-', ''), 1, 5));
   begin
@@ -107,7 +160,7 @@ begin
     select array_agg(c.item_id) into v_taken from public.carts c join jsonb_array_elements(p_lines) l on l ->> 'id' = c.item_id
       where l ->> 'offer' is null and c.until > now() and c.bidder is distinct from p_bidder;
     if v_taken is not null then raise exception 'taken' using errcode = 'P0001'; end if;
-    insert into public.orders (id, code, name, phone, slot, note) values (p_id, v_code, v_name, v_phone, v_slot, left(btrim(coalesce(p_note, '')), 400));
+    insert into public.orders (id, code, name, phone, slot, note) values (p_id, v_code, v_name, v_phone, v_slot, v_note);
     insert into public.holds (item_id, state, order_id)
       select l ->> 'id', 'held', p_id from jsonb_array_elements(p_lines) l where l ->> 'offer' is null order by l ->> 'id'
       on conflict (item_id) do nothing;
@@ -127,6 +180,7 @@ begin
       if sqlerrm = 'slot' then return jsonb_build_object('ok', false, 'error', 'slot'); end if;
       return jsonb_build_object('ok', false, 'error', 'taken', 'items', to_jsonb(v_taken));
   end;
+  if v_sender is not null then insert into public.throttle (kind, sender) values ('order', v_sender); end if;
   return jsonb_build_object('ok', true, 'code', v_code);
 end $$;
 
@@ -151,8 +205,18 @@ create or replace function public.my_order(p_id uuid) returns jsonb language sql
   select jsonb_build_object('state', o.state, 'slot', o.slot, 'lines', (select jsonb_object_agg(l.item_id, l.state) from public.order_lines l where l.order_id = o.id)) from public.orders o where o.id = p_id
 $$;
 
+-- Verkauftes ist für andere Angebote vorbei. Bleibt einer Bestellung dadurch nichts mehr, wird sie samt Termin frei.
+create or replace function public.drop_offers(p_items text[]) returns void language plpgsql security definer set search_path = '' as $$
+declare v uuid;
+begin
+  for v in select o.id from public.orders o where o.state in ('new', 'confirmed') and exists (select 1 from public.order_lines l where l.order_id = o.id and l.item_id = any (p_items) and l.state = 'offer') order by o.id for update loop
+    update public.order_lines set state = 'released' where order_id = v and item_id = any (p_items) and state = 'offer';
+    if not exists (select 1 from public.order_lines where order_id = v and state in ('held', 'offer')) then perform public.release_order(v); end if;
+  end loop;
+end $$;
+
 create or replace function public.seller_order(p_id uuid, p_action text) returns void language plpgsql security definer set search_path = '' as $$
-declare v_state text;
+declare v_state text; v_items text[];
 begin
   if not public.is_seller() then raise exception 'not allowed' using errcode = '42501'; end if;
   select state into v_state from public.orders where id = p_id for update;
@@ -162,8 +226,13 @@ begin
     update public.holds set state = 'sold' where order_id = p_id;
     update public.order_lines set state = case state when 'held' then 'sold' when 'offer' then 'released' else state end where order_id = p_id;
     update public.orders set state = 'done' where id = p_id;
+    perform public.drop_offers(array(select item_id from public.order_lines where order_id = p_id and state = 'sold'));
   elsif p_action = 'undo' and v_state = 'done' then
-    update public.holds set state = 'held' where order_id = p_id;
+    -- Inzwischen könnte ein Artikel wieder frei oder schon anderweitig vergeben sein. Nur wenn alle noch zu haben sind, geht es zurück.
+    v_items := array(select item_id from public.order_lines where order_id = p_id and state = 'sold');
+    perform public.lock_items(v_items);
+    if exists (select 1 from public.holds where item_id = any (v_items) and order_id is distinct from p_id) or exists (select 1 from public.carts where item_id = any (v_items) and until > now()) then raise exception 'taken' using errcode = 'P0001'; end if;
+    insert into public.holds (item_id, state, order_id) select x, 'held', p_id from unnest(v_items) x order by x on conflict (item_id) do update set state = 'held';
     update public.order_lines set state = 'held' where order_id = p_id and state = 'sold';
     update public.orders set state = 'confirmed' where id = p_id;
   else raise exception 'state' using errcode = 'P0001'; end if;
@@ -184,6 +253,8 @@ begin
   elsif p_action = 'drop' and v_line in ('held', 'offer') then
     delete from public.holds where item_id = p_item and order_id = p_id;
     update public.order_lines set state = 'released' where order_id = p_id and item_id = p_item;
+    -- Nichts mehr übrig: Termin freigeben, zählt auch nicht mehr zu den drei offenen.
+    if not exists (select 1 from public.order_lines where order_id = p_id and state in ('held', 'offer')) then perform public.release_order(p_id); end if;
   else raise exception 'state' using errcode = 'P0001'; end if;
 end $$;
 
@@ -191,7 +262,7 @@ end $$;
 create or replace function public.seller_slot(p_id uuid, p_slot text) returns void language plpgsql security definer set search_path = '' as $$
 begin
   if not public.is_seller() then raise exception 'not allowed' using errcode = '42501'; end if;
-  if p_slot is null or (p_slot <> '' and p_slot !~ '^20[0-9]{2}-[01][0-9]-[0-3][0-9] [0-2][0-9]:(00|15|30|45)$') then raise exception 'state' using errcode = 'P0001'; end if;
+  if p_slot is null or (p_slot <> '' and not public.sale_slot(p_slot)) then raise exception 'date' using errcode = 'P0001'; end if;
   perform 1 from public.orders where id = p_id and state in ('new', 'confirmed') for update;
   if not found then raise exception 'state' using errcode = 'P0001'; end if;
   delete from public.slots where order_id = p_id;
@@ -234,6 +305,7 @@ begin
     insert into public.holds (item_id, state) values (p_item, p_state) on conflict (item_id) do nothing;
     if not found then raise exception 'in_order' using errcode = 'P0001'; end if;
     delete from public.carts where item_id = p_item;
+    if p_state = 'sold' then perform public.drop_offers(array[p_item]); end if;
   end if;
 end $$;
 
@@ -253,36 +325,48 @@ $$;
 -- Angebot anheften, ändern oder (ohne Betrag) abnehmen. Unverbindlich, sperrt nichts, verschwindet nach 15 Minuten. Den Betrag ändern verlängert nicht.
 -- Mit Name und Telefon abgeschickt steht es in order_lines und bleibt, bis die Verkäufer entscheiden.
 create or replace function public.place_bid(p_bidder uuid, p_item text, p_amount int default null) returns boolean language plpgsql security definer set search_path = '' as $$
+declare v_sender text;
 begin
   if p_bidder is null or coalesce(p_item, '') !~ '^[a-z0-9]{1,8}$' then return false; end if;
   delete from public.bids where created_at <= now() - interval '15 minutes';
   if p_amount is null then delete from public.bids where item_id = p_item and bidder = p_bidder; return true; end if;
   if p_amount not between 1 and 999999 then return false; end if;
-  -- Einfacher Schutz gegen Missbrauch
-  if (select count(*) from public.bids where bidder = p_bidder and item_id <> p_item) >= 30 or (select count(*) from public.bids where item_id = p_item) >= 100
-    or (select count(*) from public.bids) >= 150 then return false; end if;
-  insert into public.bids (item_id, bidder, amount) values (p_item, p_bidder, p_amount) on conflict (item_id, bidder) do update set amount = excluded.amount;
+  -- Schutz gegen Missbrauch: je Gerät, je Artikel, je Absender und insgesamt
+  v_sender := public.sale_sender(); perform public.sale_full('bid', v_sender, 0);
+  if (select count(*) from public.bids where bidder = p_bidder and item_id <> p_item) >= 30 or (select count(*) from public.bids where sender = v_sender and (item_id, bidder) is distinct from (p_item, p_bidder)) >= 40 or (select count(*) from public.bids where item_id = p_item) >= 100
+    or (select count(*) from public.bids) >= 500 then return false; end if;
+  insert into public.bids (item_id, bidder, amount, sender) values (p_item, p_bidder, p_amount, v_sender) on conflict (item_id, bidder) do update set amount = excluded.amount;
   return true;
 end $$;
 
+-- Passt noch ein Artikel hinein? Dreißig je Gerät und je Absender, damit ein ganzes Paket geht, aber niemand alles blockiert. Sonst wird nichts freigehalten, reservieren geht trotzdem.
+create or replace function public.hold_room(p_bidder uuid, p_sender text) returns boolean language sql stable security definer set search_path = '' as $$
+  select p_sender is distinct from 'voll' and count(*) < 300 and count(*) filter (where bidder = p_bidder) < 30 and count(*) filter (where sender = p_sender) < 30 from public.carts where until > now()
+$$;
+
 -- 15 Minuten freihalten, damit man in Ruhe Name und Abholzeit eintragen kann. Nochmal tippen verlängert nicht.
 create or replace function public.hold_item(p_bidder uuid, p_item text, p_on boolean default true) returns boolean language plpgsql security definer set search_path = '' as $$
+declare v_sender text;
 begin
   if p_bidder is null or coalesce(p_item, '') !~ '^[a-z0-9]{1,8}$' then return false; end if;
   if p_on is not true then delete from public.carts where item_id = p_item and bidder = p_bidder; return true; end if;
+  v_sender := public.sale_sender(); if public.sale_full('hold', v_sender, 60) then v_sender := 'voll'; end if;
   perform public.lock_items(array[p_item]);
   delete from public.carts where until <= now();
   if exists (select 1 from public.holds where item_id = p_item) then return false; end if;
-  if (select count(*) from public.carts where bidder = p_bidder and item_id <> p_item) >= 30 then return null; end if; -- Ein ganzes Paket passt hinein. Mehr hält niemand frei, reservieren geht trotzdem.
-  insert into public.carts (item_id, bidder, until) values (p_item, p_bidder, now() + interval '15 minutes') on conflict (item_id) do nothing;
+  if exists (select 1 from public.carts where item_id = p_item) then return exists (select 1 from public.carts where item_id = p_item and bidder = p_bidder); end if;
+  if not public.hold_room(p_bidder, v_sender) then return null; end if;
+  insert into public.carts (item_id, bidder, until, sender) values (p_item, p_bidder, now() + interval '15 minutes', v_sender) on conflict (item_id) do nothing;
+  if found and v_sender is not null then insert into public.throttle (kind, sender) values ('hold', v_sender); end if;
   return exists (select 1 from public.carts where item_id = p_item and bidder = p_bidder);
 end $$;
 
 -- Freihalten einmal um 15 Minuten verlängern. Ist die Zeit schon um, nur, wenn der Artikel noch frei ist. Gibt zurück, was jetzt für dieses Gerät freigehalten wird.
 create or replace function public.extend_items(p_bidder uuid, p_items text[]) returns text[] language plpgsql security definer set search_path = '' as $$
-declare v text; c public.carts%rowtype; v_kept text[] := '{}';
+declare v text; c public.carts%rowtype; v_kept text[] := '{}'; v_sender text;
 begin
   if p_bidder is null or coalesce(cardinality(p_items), 0) not between 1 and 30 then return v_kept; end if;
+  v_sender := public.sale_sender(); if public.sale_full('hold', v_sender, 60) then v_sender := 'voll'; end if;
   perform public.lock_items(p_items);
   for v in select distinct x from unnest(p_items) x where x ~ '^[a-z0-9]{1,8}$' order by x loop
     if exists (select 1 from public.holds where item_id = v) then continue; end if;
@@ -292,9 +376,10 @@ begin
       if not c.extended then update public.carts set until = until + interval '15 minutes', extended = true where item_id = v; end if;
     else
       if found and c.bidder = p_bidder and c.extended then continue; end if;
-      if (select count(*) from public.carts where bidder = p_bidder and item_id <> v and until > now()) >= 30 then continue; end if;
-      insert into public.carts (item_id, bidder, until, extended) values (v, p_bidder, now() + interval '15 minutes', true)
-        on conflict (item_id) do update set bidder = excluded.bidder, until = excluded.until, extended = true;
+      if not public.hold_room(p_bidder, v_sender) then continue; end if;
+      insert into public.carts (item_id, bidder, until, extended, sender) values (v, p_bidder, now() + interval '15 minutes', true, v_sender)
+        on conflict (item_id) do update set bidder = excluded.bidder, until = excluded.until, extended = true, sender = excluded.sender;
+      if v_sender is not null then insert into public.throttle (kind, sender) values ('hold', v_sender); end if;
     end if;
     v_kept := v_kept || v;
   end loop;
@@ -317,12 +402,13 @@ begin
 end $$;
 
 -- Nur die eigenen Funktionen anfassen, nichts anderes im Projekt.
-revoke execute on function public.sale_phone(text), public.lock_items(text[]), public.notes_feed(uuid), public.place_bid(uuid, text, int), public.hold_item(uuid, text, boolean), public.extend_items(uuid, text[]), public.seller_clear(text), public.is_seller(), public.reserve(uuid, text, text, text, text, jsonb, uuid), public.cancel_order(uuid), public.my_order(uuid), public.release_order(uuid),
+revoke execute on function public.sale_phone(text), public.sale_sender(), public.sale_full(text, text, int), public.sale_slot(text), public.hold_room(uuid, text), public.drop_offers(text[]), public.lock_items(text[]), public.notes_feed(uuid), public.place_bid(uuid, text, int), public.hold_item(uuid, text, boolean), public.extend_items(uuid, text[]), public.seller_clear(text), public.is_seller(), public.reserve(uuid, text, text, text, text, jsonb, uuid), public.cancel_order(uuid), public.my_order(uuid), public.release_order(uuid),
   public.seller_order(uuid, text), public.seller_line(uuid, text, text), public.seller_item(text, text), public.seller_purge(), public.seller_slot(uuid, text), public.calendar_feed(text), public.order_feed(text) from public, anon, authenticated;
 grant execute on function public.notes_feed(uuid), public.place_bid(uuid, text, int), public.hold_item(uuid, text, boolean), public.extend_items(uuid, text[]), public.reserve(uuid, text, text, text, text, jsonb, uuid), public.cancel_order(uuid), public.my_order(uuid), public.calendar_feed(text), public.order_feed(text) to anon, authenticated;
 grant execute on function public.is_seller(), public.seller_order(uuid, text), public.seller_line(uuid, text, text), public.seller_item(text, text), public.seller_purge(), public.seller_clear(text), public.seller_slot(uuid, text) to authenticated;
 
--- Alle bis jetzt angelegten Nutzer sind Verkäufer. Wer sich später selbst registriert, ist es nicht.
-insert into public.sellers (user_id) select id from auth.users where not exists (select 1 from public.sellers) on conflict do nothing;
+-- Verkäufer ist nur, wer hier mit E-Mail genannt ist und sie bestätigt hat. Vor dem Ausführen eintragen, mehrere mit Komma trennen.
+-- Nur im SQL Editor eintragen, nie hier im Repository. Schon eingetragene Verkäufer bleiben unverändert.
+insert into public.sellers (user_id) select id from auth.users where lower(email) = any (array['HIER-EURE-EMAIL-EINTRAGEN']) and email_confirmed_at is not null on conflict do nothing;
 notify pgrst, 'reload schema';
 select u.email as verkaeufer from public.sellers s join auth.users u on u.id = s.user_id;

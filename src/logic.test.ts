@@ -3,8 +3,11 @@ import { describe, expect, test } from 'vitest'
 import { compose, dayParts, daysLeft, links, matches, parseOffer, pickupDays, slotText } from './message'
 import { arrange, displaySize, type RoomSpots } from './placement'
 import { WALL_T, spotsOf, type Fixture } from './fixtures'
+import { mergeOrders, type Own } from './memory'
 import type { Item } from './types'
 
+/** Uhrzeit in Kalifornien. */
+const la = (s: string) => new Date(`${s}:00-08:00`)
 const it = (id: string, o: Partial<Item> = {}): Item => ({ id, title: `Item ${id}`, room: 'r', place: 'floor', price: 20, status: 'available', h: .8, ar: 1, mode: 'cutout', ...o })
 const room: RoomSpots = { w: 4, d: 4, floorFrom: 1, spots: [{ x: 1, y: 1, z: .3, maxW: .5, maxH: .5, kind: 'surface' }, { x: 2, y: 1.6, z: .1, maxW: .8, maxH: .8, kind: 'wall' }] }
 
@@ -26,25 +29,34 @@ describe('Nachricht', () => {
     expect(decodeURIComponent(l.whatsapp!.split('text=')[1]!)).toBe(text); expect(l.email).toContain('%26')
     expect(links({}, text)).toEqual({ sms: null, whatsapp: null, email: null })
   })
-  test('Tage', () => { expect(daysLeft('2027-01-10', new Date(2026, 11, 27, 23, 59))).toBe(14); expect(daysLeft('2027-01-10', new Date(2027, 0, 11))).toBe(-1) })
+  test('Tage', () => { expect(daysLeft('2027-01-10', la('2026-12-27T23:59'))).toBe(14); expect(daysLeft('2027-01-10', la('2027-01-11T00:00'))).toBe(-1) })
 })
 test('Abholzeiten: einzelne Tage, ohne Vergangenes und Volles', () => {
-  const d = pickupDays({ lastDay: '2027-01-10', pickup: [{ date: '2027-01-03', from: '11:30', to: '13:00', full: ['12:00'] }, { date: '2027-01-02', from: '10:00', to: '11:00' }, { date: '2027-01-01', from: '10:00', to: '11:00' }] }, [], new Date(2027, 0, 2, 10, 0))
+  const d = pickupDays({ lastDay: '2027-01-10', pickup: [{ date: '2027-01-03', from: '11:30', to: '13:00', full: ['12:00'] }, { date: '2027-01-02', from: '10:00', to: '11:00' }, { date: '2027-01-01', from: '10:00', to: '11:00' }] }, [], la('2027-01-02T10:00'))
   expect(d.map(x => [x.weekday, x.day, x.times.map(t => t.label)])).toEqual([['Sat', 'Jan 2', ['10:30 am']], ['Sun', 'Jan 3', ['11:30 am', '12:30 pm']]])
   expect(slotText(d, '2027-01-03 12:30')).toBe('Sun, Jan 3, 12:30 pm'); expect(slotText(d, '2027-01-03 12:00')).toBe('')
 })
 test('Abholzeiten: täglich 9–12 und 14–20 Uhr im Viertelstundentakt', () => {
   const s = { lastDay: '2027-01-02', daily: [{ from: '09:00', to: '12:00' }, { from: '14:00', to: '20:00' }], step: 15, notice: 60 }
-  const d = pickupDays(s, ['2027-01-01 09:15'], new Date(2026, 11, 31, 18, 20))
+  const d = pickupDays(s, ['2027-01-01 09:15'], la('2026-12-31T18:20'))
   expect(d.map(x => x.date)).toEqual(['2026-12-31', '2027-01-01', '2027-01-02']) // über den Jahreswechsel
   expect(d[0]!.times.map(t => t.label)).toEqual(['7:30 pm', '7:45 pm']) // eine Stunde Vorlauf
   expect(d[1]!.times).toHaveLength(35); expect(d[2]!.times).toHaveLength(36); expect(d[2]!.times.map(t => t.id.slice(11))).not.toContain('12:00'); expect(d[2]!.times.at(-1)!.id).toBe('2027-01-02 19:45')
   expect(dayParts(d[2]!).map(p => [p.name, p.times.length])).toEqual([['Morning', 12], ['Afternoon', 12], ['Evening', 12]])
-  expect(pickupDays({ ...s, closed: ['2027-01-01'] }, [], new Date(2027, 0, 1)).map(x => x.date)).toEqual(['2027-01-02']); expect(pickupDays(s, [], new Date(2027, 0, 5))).toEqual([])
+  expect(pickupDays({ ...s, closed: ['2027-01-01'] }, [], la('2027-01-01T00:00')).map(x => x.date)).toEqual(['2027-01-02']); expect(pickupDays(s, [], la('2027-01-05T00:00'))).toEqual([])
+})
+test('Es zählt die Uhr in Kalifornien, nicht die des Geräts', () => {
+  const s = { lastDay: '2027-01-02', daily: [{ from: '09:00', to: '10:00' }] }, now = new Date('2027-01-02T07:30:00Z') // dort noch der 1. Januar, 23:30 Uhr
+  expect(daysLeft('2027-01-02', now)).toBe(1); expect(pickupDays(s, [], now).map(d => d.date)).toEqual(['2027-01-02']); expect(pickupDays(s, [], new Date('2027-01-02T17:10:00Z'))[0]!.times.map(t => t.id)).toEqual(['2027-01-02 09:30'])
+})
+test('Zwei Tabs: Reservierungen gehen nicht verloren', () => {
+  const o = (id: string, x: Partial<Own> = {}): Own => ({ id, code: id, slot: '', name: '', lines: [], ...x }), ids = (a: Own[]) => a.map(x => x.id).join()
+  expect(ids(mergeOrders([], [o('b')], [o('a')]))).toBe('a,b'); expect(ids(mergeOrders([o('a')], [], [o('a'), o('c')]))).toBe('c'); expect(ids(mergeOrders([o('a')], [o('a'), o('b')], []))).toBe('b')
+  expect(mergeOrders([o('a', { unsure: true })], [o('a', { unsure: true })], [o('a')])[0]!.unsure).toBeUndefined()
 })
 test('update.sql enthält genau die Funktionen aus setup.sql', () => {
   const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), all = read('setup.sql'), parts = read('update.sql').match(/create or replace function[\s\S]*?\n(end )?\$\$;/g)!
-  expect(parts).toHaveLength(7); for (const p of parts) expect(all).toContain(p); expect(read('update.sql')).not.toMatch(/drop |truncate|alter table (?!public\.carts add column if not exists)/i)
+  expect(parts).toHaveLength(16); for (const p of parts) expect(all).toContain(p); expect(read('update.sql')).not.toMatch(/drop |truncate|(into|update|from|table) public\.sellers\s*(\(|set|;)|alter table (?!public\.\w+ (add column if not exists|enable row level security))/i)
 })
 test('Suche', () => { const i = it('07', { title: 'Oak desk', tags: ['table', 'office'] }); expect(matches(i, 'desk office')).toBe(true); expect(matches(i, 'desks')).toBe(true); expect(matches(i, 'sofa')).toBe(false); expect(matches(i, '')).toBe(true) })
 describe('Anordnung', () => {

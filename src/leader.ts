@@ -11,7 +11,7 @@ export interface World {
 }
 interface P { x: number; z: number }
 /** Größe der Zeichnung in Metern. */
-const TALL = 1.25, STEP = .25
+const TALL = 1.05, STEP = .25
 const near = (s: Solid, x: number, z: number) => Math.hypot(x - Math.min(s.x1, Math.max(s.x0, x)), z - Math.min(s.z1, Math.max(s.z0, z)))
 const aside = (a: P, b: P, t: P) => { const dx = b.x - a.x, dz = b.z - a.z, k = Math.max(0, Math.min(1, ((t.x - a.x) * dx + (t.z - a.z) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(a.x + dx * k - t.x, a.z + dz * k - t.z) }
 
@@ -63,11 +63,13 @@ export class Leader {
     if (want.fixed) { if (this.key !== want.key) { this.key = want.key; if (!this.at || want.still) this.at = want.fixed; else this.way = [want.fixed] } }
     else if (!want.busy && (this.key !== want.key || now > this.check)) {
       this.check = now + 200; w = world()
-      const p = this.at, v = p && across(w, p), ok = !!p && v!.d > 1.2 && v!.d < 6 && Math.abs(v!.u) < .8 && free(w, p.x, p.z) && clear(w, p)
+      const good = (q: P) => { const a = across(w!, q); return a.d > 1.2 && a.d < 6 && Math.abs(a.u) < .8 && free(w!, q.x, q.z) && clear(w!, q) }
+      // Unterwegs zählt, ob das Ziel noch taugt. Sonst liefe sie zwischen zwei gleich guten Plätzen hin und her.
+      const p = this.at, v = p && across(w, p), end = this.way.at(-1), ok = end ? good(end) : !!p && good(p), here = !!p && good(p)
       this.lost = ok ? 0 : this.lost + 1
       if (this.key !== want.key || (!ok && !this.way.length) || this.lost > 7) {
         this.key = want.key; this.lost = 0
-        const to = place(w, ok ? p : null, want.aim, want.foot)
+        const to = place(w, here ? p : null, want.aim, want.foot)
         if (!to) { this.at = null; this.way = [] }
         else if (want.still) { this.at = to; this.way = [] }
         else {

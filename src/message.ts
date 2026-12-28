@@ -1,7 +1,7 @@
 import type { Deal, Item, Sale } from './types'
 import { bill, dealName, explain, isSet } from './deals'
 
-export interface Pick { id: string; /** Angebot in ganzen Dollar; fehlt = zum genannten Preis. */ offer?: number; /** Betrag, den die Datenbank schon als Zettel kennt. */ shared?: number; /** Wann das Angebot angeklebt wurde, Zeit dieses Geräts. */ at?: number; /** Bei der Reservierung vereinbart, zum Beispiel im Paket. */ price?: number }
+export interface Pick { id: string; /** Angebot in ganzen Dollar; fehlt = zum genannten Preis. */ offer?: number; /** Betrag, den die Datenbank schon als Zettel kennt. */ shared?: number; /** Wann das Angebot angeklebt wurde, Zeit dieses Geräts. */ at?: number; /** Nehmen kam nicht durch (Zeitpunkt): wird nachgeholt. */ ask?: number; /** Bei der Reservierung vereinbart, zum Beispiel im Paket. */ price?: number }
 /** 14:05 */
 export const countdown = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 export const money = (n: number) => (n === 0 ? 'Free' : `$${n.toLocaleString('en-US')}`)
@@ -48,9 +48,12 @@ export function links(c: Sale['contact'], text: string) {
   }
 }
 
+const LOCAL = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+/** Uhrzeit am Ort des Verkaufs, egal wo das Gerät steht: 2027-01-02 09:15 */
+export const saleTime = (d: Date) => LOCAL.format(d)
+
 export function daysLeft(lastDay: string, now = new Date()): number {
-  const [y, m, d] = lastDay.split('-').map(Number) as [number, number, number]
-  return Math.round((new Date(y, m - 1, d).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 864e5)
+  return Math.round((Date.parse(lastDay) - Date.parse(saleTime(now).slice(0, 10))) / 864e5)
 }
 
 const clock = (t: string) => { const [h, m] = t.split(':').map(Number) as [number, number]; return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'am' : 'pm'}` }
@@ -58,10 +61,10 @@ export interface Day { date: string; weekday: string; day: string; times: { id: 
 export interface Hours { lastDay: string; pickup?: Sale['pickup']; daily?: Sale['daily']; closed?: string[]; step?: number; notice?: number }
 /** Freie Abholzeiten. Vergangenes, zu Kurzfristiges, Volles und schon Gebuchtes fällt weg, ebenso Tage ohne freie Zeit. */
 export function pickupDays(s: Hours, taken: readonly string[] = [], now = new Date()): Day[] {
-  const days = new Map<string, Day>(), gone = new Set(taken), step = s.step ?? 30, first = now.getTime() + (s.notice ?? 0) * 6e4, pad = (n: number) => String(n).padStart(2, '0')
+  const days = new Map<string, Day>(), gone = new Set(taken), step = s.step ?? 30, first = saleTime(new Date(now.getTime() + (s.notice ?? 0) * 6e4)), today = Date.parse(saleTime(now).slice(0, 10)), pad = (n: number) => String(n).padStart(2, '0')
   const windows = [...(s.pickup ?? [])]
-  if (s.daily) for (let i = 0; i <= Math.min(60, daysLeft(s.lastDay, now)); i++) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i), date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  if (s.daily) for (let i = 0; i <= Math.min(44, daysLeft(s.lastDay, now)); i++) {
+    const date = new Date(today + i * 864e5).toISOString().slice(0, 10)
     if (!s.closed?.includes(date)) for (const w of s.daily) windows.push({ date, ...w })
   }
   for (const w of windows.sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from))) {
@@ -69,7 +72,7 @@ export function pickupDays(s: Hours, taken: readonly string[] = [], now = new Da
     const min = (t: string) => { const [h, m] = t.split(':').map(Number) as [number, number]; return h * 60 + m }
     for (let t = min(w.from); t < min(w.to); t += step) {
       const hm = `${pad(Math.floor(t / 60))}:${pad(t % 60)}`, id = `${w.date} ${hm}`
-      if (w.full?.includes(hm) || gone.has(id) || new Date(y, mo - 1, d, 0, t).getTime() <= first) continue
+      if (w.full?.includes(hm) || gone.has(id) || id <= first) continue
       const day = days.get(w.date) ?? { date: w.date, weekday: at.toLocaleDateString('en-US', { weekday: 'short' }), day: at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), times: [] }
       day.times.push({ id, label: clock(hm) }); days.set(w.date, day)
     }

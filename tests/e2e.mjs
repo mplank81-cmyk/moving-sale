@@ -41,14 +41,14 @@ async function desktop() {
   await p.locator('.grid button', { hasText: 'Old stool' }).click(); is('Verkauftes ist nicht bestellbar', !(await p.locator('.detail .btn.main').count()) && await p.locator('text=found a new home').isVisible())
   await p.locator('.grid button', { hasText: 'Bike' }).click(); is('Reserviert ist gekennzeichnet', await p.locator('.detail >> text=On hold').isVisible())
   await p.screenshot({ path: 'tests/output/desktop.png' })
-  await p.click('header .btn'); is('Kalender zeigt nur künftige Tage', await p.locator('.days button').count() === 3)
+  await p.click('header .btn.note'); is('Kalender zeigt nur künftige Tage', await p.locator('.days button').count() === 3)
   await p.locator('.days button', { hasText: 'Jan 4' }).click(); is('Volle Uhrzeit fehlt', (await p.locator('.times button').allTextContents()).join() === '2:30 pm,3 pm,3:30 pm')
   await p.locator('.times button', { hasText: '2:30 pm' }).click(); await p.fill('#name', 'Sam & Jo'); await p.fill('#ask', 'Elevator?')
   const sms = await p.locator('a[href^="sms:"]').getAttribute('href'), msg = decodeURIComponent(sms.split('body=')[1])
   is('SMS fertig ausgefüllt', sms.startsWith('sms:+15550100123?&body=') && ['#01 Oak desk: my offer $70 (listed $100)', '#03 Wine glasses: $20', 'Total: $90', 'Pickup: Sun, Jan 4, 2:30 pm', 'Name: Sam & Jo', 'Note: Elevator?'].every(x => msg.includes(x)), msg)
   is('WhatsApp und E-Mail vorhanden', await p.locator('a[href^="https://wa.me/15550100123"]').count() === 1 && await p.locator('a[href^="mailto:a@example.com"]').count() === 1)
   await p.screenshot({ path: 'tests/output/list.png' })
-  await p.reload(); await p.waitForSelector('h1'); is('Liste bleibt nach Neuladen', (await p.locator('header .btn b').textContent()) === '2')
+  await p.reload(); await p.waitForSelector('h1'); is('Liste bleibt nach Neuladen', (await p.locator('header .btn.note b').textContent()) === '2')
   await p.fill('#q', 'table'); is('Suche über Stichwörter', (await p.locator('.grid li').count()) === 1)
   is('Eingaben werden nie als HTML ausgeführt', !(await p.evaluate(() => window.__xss)))
   await done()
@@ -83,7 +83,7 @@ async function zoom() {
 }
 async function flat() {
   const { p, c } = await open('Ohne 3D', { nogl: true }); is('Ohne 3D bleibt die Liste nutzbar', await p.locator('.nogl').isVisible() && await p.locator('.grid li').count() === items.length)
-  await p.locator('.grid button', { hasText: 'Oak desk' }).click(); await p.click('text=I’ll take it for $100'); is('Ohne 3D kann man bestellen', (await p.locator('header .btn b').textContent()) === '1'); await c.close()
+  await p.locator('.grid button', { hasText: 'Oak desk' }).click(); await p.click('text=I’ll take it for $100'); is('Ohne 3D kann man bestellen', (await p.locator('header .btn.note b').textContent()) === '1'); await c.close()
 }
 // Übersicht und Laufen: Wände bleiben immer stehen, durch Türen geht es in andere Räume, durch Wände nicht.
 async function tour() {
@@ -98,7 +98,7 @@ async function tour() {
   const c = K.fixtures.find(f => f.kind === 'closet'); await click(K.x + c.x + c.w * .3, c.y + c.h * .5, K.z + c.z + c.d); is('Übersicht: Schrank anklicken öffnet ihn und stellt mich davor', p.url().endsWith(`#${K.id}`) && await p.evaluate(() => window.__scene.screenPos('03')?.visible === true) && (await info()).inside && await p.locator('text=Close cabinet').isVisible(), p.url())
   await all('Küche')
   await p.evaluate(id => { location.hash = id }, L.id); await p.waitForTimeout(400); await all('Wohnzimmer')
-  const a = (await info()).at; is('Man steht im Raum auf Augenhöhe', a[1] === 1.5 && a[0] > L.x && a[0] < L.x + L.w && a[2] > L.z && a[2] < L.z + L.d, a)
+  const a = (await info()).at; is('Man steht im Raum auf Augenhöhe', a[1] > 1.3 && a[1] < 1.6 && a[0] > L.x && a[0] < L.x + L.w && a[2] > L.z && a[2] < L.z + L.d, a)
   await p.screenshot({ path: 'tests/output/room.png' })
   await p.evaluate(([x, z]) => window.__scene.goTo(x, z), [K.x + K.w - .5, K.z + K.d * .5]); await p.waitForTimeout(400); is('Durch die Öffnung in die Küche laufen, der Knopf oben wechselt mit', p.url().endsWith(`#${K.id}`) && (await p.locator('.rooms [aria-pressed=true]').textContent()).startsWith('Kitchen'), p.url())
   const b = (await info()).at; is('Kamera bleibt dabei stehen, wo man hingelaufen ist', Math.abs(b[0] - (K.x + K.w - .5)) < .4, b)

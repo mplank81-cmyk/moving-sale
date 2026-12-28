@@ -25,7 +25,7 @@ const COLORS = { living: '#d9e6ec', kitchen: '#f4ead2', bedroom: '#e3dff0', bath
 const WOOD = '#d8c3a5', PLAIN = '#f3f5f6', EDGE = '#c9d3da'
 const MAX_AZ = 1.15, UP = new THREE.Vector3(0, 1, 0)
 /** Augenhöhe, Abstand zu Wänden, Schnitthöhe der Übersicht, Blickwinkel innen und in der Übersicht. */
-const EYE = 1.5, BODY = .22, CUT = 1.5, FOV = 62, FOV_OVER = 32, TILT = .62, SHADE_ROWS = 8
+const EYE = 1.42, BODY = .22, CUT = 1.5, FOV = 74, /** Halber Blickwinkel in der Breite: weit genug, dass kleine Räume groß wirken. */ SPAN = 52, FOV_OVER = 32, TILT = .62, SHADE_ROWS = 8
 
 export class Scene {
   private r: THREE.WebGLRenderer
@@ -285,7 +285,7 @@ export class Scene {
   setCloset(room: string, open: boolean) { const c = this.closets[room]; if (!c || c.bare) return; c.to = open ? 1 : 0; if (this.reduced) c.open = c.to; this.doors(); this.wake() }
   hasCloset(room: string) { return !!this.closets[room] }
   focusCloset(room: string) { const f = this.furniture.find(x => x.closet && x.room === room); if (!f) return; if (this.room?.id === room) this.approach(f); else this.next = f }
-  private approach(f: Furniture) { this.fly(this.view(f.c, f.w, f.h, false, undefined, undefined, 2)) }
+  private approach(f: Furniture) { this.fly(this.view(f.c, f.w, f.h, false, undefined, undefined, 2, 1.2)) }
   focusItem(id: string | null) {
     this.focus = id
     const n = id ? [...this.nodes.values()].find(x => x.id === id) : undefined
@@ -323,7 +323,7 @@ export class Scene {
   /** Aufrecht stehen und in eine Richtung schauen. */
   private stance(x: number, z: number, yaw: number, pitch = -.1): Pose { return { p: new THREE.Vector3(x, EYE, z), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')), f: this.fov() } }
   /** Auf breiten Bildschirmen enger, sonst verzerrt es an den Rändern. */
-  private fov() { return Math.min(FOV, 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(43)) / this.cam.aspect))) }
+  private fov() { return Math.min(FOV, 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(SPAN)) / this.cam.aspect))) }
   /**
    * Startblick eines Raums: der Platz, von dem aus möglichst viele Artikel ganz und von vorn zu sehen sind, frei von Knöpfen und Hinweisen.
    * Möbel zählen ein wenig mit, damit auch ein Raum mit wenigen oder keinen Artikeln einladend aussieht.
@@ -339,7 +339,7 @@ export class Scene {
     if (!star) for (const f of inRoom) things.push({ x: f.c.x, y: f.c.y, z: f.c.z, w: f.w, h: f.h, n: f.c.z < r.z + r.d / 2 ? 0 : null, k: (own.length > 3 ? .15 : .4) * (f.w > 1.8 ? 1.8 : 1), floor: false, prop: true, lim: 0 })
     if (!things.length) return this.stance(r.x + r.w / 2, r.z + r.d * .8, 0, -.16)
     const W = this.host.clientWidth || 1, H = this.host.clientHeight || 1, sum = things.reduce((n, t) => n + t.k, 0), mx = things.reduce((n, t) => n + t.x * t.k, 0) / sum, mz = things.reduce((n, t) => n + t.z * t.k, 0) / sum
-    const right = 1 - 144 / W, corner = -1 + 250 / H, top = 1 - 96 / H, foot = -1 + ([...this.nodes.values()].some(n => n.room === r.id && n.placed.item.place === 'closet') ? 150 : 20) / H, wide = this.fov(), fovs = this.cam.aspect > 1.2 ? [wide, Math.min(FOV, wide * 1.18), FOV] : [wide]
+    const right = 1 - 144 / W, corner = -1 + 250 / H, top = 1 - 96 / H, foot = -1 + ([...this.nodes.values()].some(n => n.room === r.id && n.placed.item.place === 'closet') ? 150 : 20) / H, wide = this.fov(), fovs = this.cam.aspect > 1.2 ? [wide, Math.min(FOV, wide * 1.12)] : [wide]
     const walls = this.solids, backs = [.35, .7, 1.1, r.d * .3, r.d * .5, ...(r.open?.includes('front') && r.d < 2.6 ? [-.3, -.6] : [])]
     let best: { s: number; pose: Pose } | null = null
     for (const u of [.5, 0, 1, .25, .75]) for (const back of backs) {
@@ -350,7 +350,8 @@ export class Scene {
       const free = things.map(t => { const d = Math.hypot(t.x - x, t.z - z), a = Math.atan2(t.x - x, t.z - z), foot = t.y - t.h / 2
         const hid = low.some(f => foot < f.h - .1 && !(t.x > f.box.x0 && t.x < f.box.x1 && t.z > f.box.z0 && t.z < f.box.z1) && crosses(f.box, t.x, t.z, x, z)) || things.some(o => { if (!o.floor || o === t) return false; const e = Math.hypot(o.x - x, o.z - z), b = Math.abs(Math.atan2(o.x - x, o.z - z) - a); return e < d - .2 && Math.min(b, 2 * Math.PI - b) < o.w / 2 / e + t.w / 4 / d && (o.h - EYE) / e > (foot - EYE) / d })
         return hid ? .35 : 1 })
-      const aim = Math.atan2(x - mx, z - mz), near = things.reduce((n, t) => n + (t.floor && Math.hypot(t.x - x, t.z - z) < 1.1 ? 1.5 : 0), 0)
+      // Abstand halten: Man soll in den Raum schauen, nicht vor dem ersten Möbel stehen.
+      const aim = Math.atan2(x - mx, z - mz), near = things.reduce((n, t) => n + (t.floor && Math.hypot(t.x - x, t.z - z) < 1.1 ? 1.5 : 0) + (t.prop && !own.length ? 0 : Math.max(0, 2.1 - Math.hypot(t.x - x, t.z - z)) * .7 * Math.min(1, t.k)), 0) + back * .25
       for (const off of [0, -.22, .22, -.45, .45]) for (const pitch of [-.04, -.14, -.24, -.34]) for (const f of fovs) {
         const yaw = aim + off, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), tv = Math.tan(THREE.MathUtils.degToRad(f / 2)), th = tv * this.cam.aspect
         let s = -near - Math.abs(off) * .3 - Math.abs(pitch + .14) * .8 - (f - wide) * .055
@@ -366,7 +367,7 @@ export class Scene {
             if (Math.abs(sx) < .96 && sh > -.97 && sh < 1) { bits++; if (!o || !v) continue; if (sh > top || (sh < foot && !t.prop) || (sx > right && sh < corner)) cut++; else seen++ }
           }
           const front = t.n === null ? 1 : Math.max(0, (Math.sin(t.n) * -dx + Math.cos(t.n) * -dz) / d)
-          s += t.k * free[i]! * (seen === 4 ? (.4 + .6 * front) * (1 + Math.min(.6, t.h / d)) : seen + cut === 4 ? .35 * front : 0)
+          s += t.k * free[i]! * (seen === 4 ? (.4 + .6 * front) * 1.2 : seen + cut === 4 ? .35 * front : 0)
           // Angeschnittenes stört, auch wenn es schon verkauft ist.
           if (bits && seen + cut < 4) s -= t.prop ? .06 : .9
         })
@@ -376,8 +377,8 @@ export class Scene {
     return best?.pose ?? this.stance(r.x + r.w / 2, r.z + r.d * .7, 0, -.16)
   }
   /** Davorstellen: ganz im Bild, nie hinter einer Wand und möglichst nichts dazwischen. */
-  private view(c: THREE.Vector3, w: number, h: number, floor: boolean, self?: Node3, n?: number, /** Wie wichtig gerade davor ist, bei Schränken wegen der offenen Türen. */ straight = .45): Pose {
-    const tv = Math.tan(THREE.MathUtils.degToRad(this.fov() / 2)), asp = this.cam.aspect, want = Math.max(h * 1.2 / 2 / tv, w * 1.2 / 2 / tv / asp, floor ? 1.1 : .8)
+  private view(c: THREE.Vector3, w: number, h: number, floor: boolean, self?: Node3, n?: number, /** Wie wichtig gerade davor ist, bei Schränken wegen der offenen Türen. */ straight = .45, /** Luft drumherum. */ air = 1.5): Pose {
+    const tv = Math.tan(THREE.MathUtils.degToRad(Math.min(this.cam.aspect > 1 ? 56 : 62, this.fov()) / 2)), asp = this.cam.aspect, want = Math.max(h * air / 2 / tv, w * air / 2 / tv / asp, floor ? 1.5 : 1.1)
     const walls = this.solids.filter(s => !(c.x > s.x0 && c.x < s.x1 && c.z > s.z0 && c.z < s.z1)), room = this.furniture.length ? this.roomAt(c.x, c.z) : null
     let best: { cost: number; x: number; z: number; d: number } | null = null
     for (const k of [1.15, 1, .85, .7, .55, .42]) for (const a of floor && n === undefined ? [0, .4, -.4, .8, -.8, 1.25, -1.25, 1.9, -1.9, 2.6, -2.6, Math.PI] : [0, .3, -.3, .6, -.6]) {
@@ -389,8 +390,8 @@ export class Scene {
     const b = best ?? { x: c.x + Math.sin(n ?? 0) * .7, z: c.z + Math.cos(n ?? 0) * .7, d: .7 }
     // Schräg von oben fotografierte Dinge auch von oben ansehen, sonst hängt ihr hinteres Ende in der Luft.
     const lift = floor && self?.sticker ? Math.max(0, ...self.sticker.feet.map(f => f.y)) * h : 0
-    const p = new THREE.Vector3(b.x, Math.max(THREE.MathUtils.clamp(c.y + b.d * (self?.placed.item.mount ? .03 : .2), .55, 1.7), Math.min(1.5, .55 + lift * 2.8)), b.z), need = 2 * Math.atan(Math.max(h * 1.2, w * 1.2 / asp) / 2 / p.distanceTo(c))
-    return look(p, c, THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(need), 24, 84))
+    const p = new THREE.Vector3(b.x, Math.max(THREE.MathUtils.clamp(c.y + b.d * (self?.placed.item.mount ? .03 : .2), .55, 1.7), Math.min(1.5, .55 + lift * 2.8)), b.z), need = 2 * Math.atan(Math.max(h * air, w * air / asp) / 2 / p.distanceTo(c))
+    return look(p, c, THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(need), 24, 92))
   }
   /** Bodenartikel, die zwischen Standpunkt und Artikel stehen. */
   private between(f: Node3, x: number, z: number) {
@@ -585,7 +586,7 @@ export class Scene {
     let v: THREE.Vector3 | null = null
     if (kind === 'item') { const n = [...this.nodes.values()].find(x => x.id === id); if (n) { v = this.center(n); v.y += n.size.y * .3 } }
     else if (kind === 'closet') v = this.furniture.find(f => f.closet && f.room === id)?.c.clone() ?? null
-    else { const r = this.plan.rooms.find(x => x.id === id), f = this.furniture.filter(x => x.room === id && x.c.y + x.h / 2 < 1.4).at(-1); if (r) v = f ? new THREE.Vector3(f.c.x + f.w * .36, f.c.y + f.h / 2 + .3, f.c.z) : new THREE.Vector3(r.x + r.w * .75, 1.1, r.z + r.d * .3) }
+    else { const r = this.plan.rooms.find(x => x.id === id), f = this.furniture.filter(x => x.room === id && x.c.y + x.h / 2 < 1.4).at(-1); if (r) v = f ? new THREE.Vector3(f.c.x + f.w * .36, Math.max(1.15, f.c.y + f.h / 2 + .3), f.c.z) : new THREE.Vector3(r.x + r.w * .75, 1.1, r.z + r.d * .3) }
     if (!v) return null
     const at = { x: v.x, y: v.y, z: v.z }, side = v.clone().applyMatrix4(this.cam.matrixWorldInverse), p = this.project(v)
     return { ...p, ahead: side.z < 0, side: Math.sign(side.x) || 1, v: at }
