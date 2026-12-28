@@ -1,3 +1,4 @@
+import type { Dot, World } from './leader'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
@@ -14,7 +15,7 @@ interface Node3 { id: string; room: string; placed: Placed; group: THREE.Group; 
 interface Wall { full: THREE.Group; low: THREE.Group }
 interface Furniture { room: string; box: Solid; g: THREE.Group; c: THREE.Vector3; w: number; h: number; closet: boolean }
 /** Hindernis im Grundriss: Wand oder hohes Möbel. */
-interface Solid { x0: number; x1: number; z0: number; z1: number }
+export interface Solid { x0: number; x1: number; z0: number; z1: number }
 interface Pose { p: THREE.Vector3; q: THREE.Quaternion; f: number }
 interface Closet { doors: { pivot: THREE.Object3D; dir: number; /** So weit geht sie auf. */ max?: number }[]; open: number; to: number; bare?: boolean }
 
@@ -200,8 +201,8 @@ export class Scene {
     const rs = this.plan.rooms.filter(r => r.front?.side === 'left'); if (!rs.length) return
     const x = rs[0]!.x, z0 = Math.min(...rs.map(r => r.z + r.front!.from)), z1 = Math.max(...rs.map(r => r.z + r.front!.to)), w = z1 - z0 - .06, mid = (z0 + z1) / 2, doors: Closet['doors'] = []
     const out = new THREE.Group(); this.scene.add(out)
-    this.box(out, 1.5, .1, 1.2, x - .83, -.12, mid, '#e4e0d8', .03, false); this.box(out, .5, .02, .78, x - .42, -.02, mid, '#c7a77b', .01, false); this.box(out, .42, .006, .7, x - .42, 0, mid, '#d8bd95', 0, false)
-    for (const [z, k] of [[z0 - .32, 1], [z1 + .3, .8]] as const) {
+    this.box(out, 1.5, .1, 2.2, x - .83, -.12, mid - .35, '#e4e0d8', .03, false); this.box(out, .5, .02, .78, x - .42, -.02, mid, '#c7a77b', .01, false); this.box(out, .42, .006, .7, x - .42, 0, mid, '#d8bd95', 0, false)
+    for (const [z, k] of [[z0 - .95, 1], [z1 + .3, .8]] as const) {
       this.box(out, .3, .3 * k, .3, x - .3, -.02, z, '#c9785a', .03, false)
       for (const [a, b, c, r] of [[0, .2, 0, .2], [.06, .42, .05, .16], [-.05, .6, -.03, .11]] as const) { const m = new THREE.Mesh(new THREE.SphereGeometry(r * k, 14, 10), this.mat('#7fa886')); m.position.set(x - .3 + a, (.2 + b) * k, z + c); out.add(m) }
     }
@@ -226,7 +227,7 @@ export class Scene {
     const p = this.porch, door = this.closets['@front']; if (!p || !door || this.room) return !this.room
     if (this.reduced) return true
     const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms)), done = () => new Promise<void>(r => { const f = () => { if (this.gone || this.room || !this.tween) r(); else requestAnimationFrame(f) }; f() }), on = () => !this.gone && !this.room
-    const far = this.stance(p.x - 2.5, p.z - .2, -Math.PI / 2 - .06, -.05)
+    const far = this.stance(p.x - 3.1, p.z - .3, -Math.PI / 2 + .02, -.1)
     this.fly(far, 2300); await done(); await wait(350); if (!on()) return false
     this.setCloset('@front', true); await wait(650); if (!on()) return false
     this.fly(this.stance(p.x + 1.9, p.z - .25, -Math.PI / 2 + .2, -.08), 1500, true, true); await done()
@@ -586,8 +587,19 @@ export class Scene {
     else if (kind === 'closet') v = this.furniture.find(f => f.closet && f.room === id)?.c.clone() ?? null
     else { const r = this.plan.rooms.find(x => x.id === id), f = this.furniture.filter(x => x.room === id && x.c.y + x.h / 2 < 1.4).at(-1); if (r) v = f ? new THREE.Vector3(f.c.x + f.w * .36, f.c.y + f.h / 2 + .3, f.c.z) : new THREE.Vector3(r.x + r.w * .75, 1.1, r.z + r.d * .3) }
     if (!v) return null
-    const side = v.clone().applyMatrix4(this.cam.matrixWorldInverse), p = this.project(v)
-    return { ...p, ahead: side.z < 0, side: Math.sign(side.x) || 1 }
+    const at = { x: v.x, y: v.y, z: v.z }, side = v.clone().applyMatrix4(this.cam.matrixWorldInverse), p = this.project(v)
+    return { ...p, ahead: side.z < 0, side: Math.sign(side.x) || 1, v: at }
+  }
+  get flying() { return !!this.tween }
+  get heading() { return new THREE.Euler().setFromQuaternion(this.cam.quaternion, 'YXZ').y }
+  /** Eingangstür: Schwelle, und ob sie aufgeht. */
+  get frontAt() { return this.porch ? { x: this.porch.x, z: this.porch.z, open: this.closets['@front']!.to === 1, /** Die Kamera ist unten angekommen. */ here: this.inside && this.cam.position.y < 2.2 } : null }
+  dot(x: number, y: number, z: number): Dot { const v = new THREE.Vector3(x, y, z).applyMatrix4(this.cam.matrixWorldInverse), d = -v.z; return { ...this.project(new THREE.Vector3(x, y, z)), ahead: d > .3, scale: this.host.clientHeight / 2 / Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2)) / Math.max(.3, d) } }
+  /** Was die Figur zum Laufen wissen muss. */
+  world(): World {
+    const r = this.room?.id, H = this.host.clientHeight, th = Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2)) * this.cam.aspect
+    return { x: this.cam.position.x, z: this.cam.position.z, yaw: this.heading, th, W: this.host.clientWidth, H, walls: this.solids, low: this.furniture.filter(f => f.c.y - f.h / 2 < 1).map(f => f.box),
+      things: [...this.nodes.values()].filter(n => n.room === r && n.group.visible && n.placed.spot.kind !== 'closet').map(n => ({ x: n.home.x, y: this.center(n).y, z: n.home.z, w: n.size.x, h: n.size.y, floor: n.placed.spot.kind === 'floor' })), dot: (x, y, z) => this.dot(x, y, z), inside: (x, z) => !!this.roomAt(x, z) }
   }
   screenPos(id: string) { const n = [...this.nodes.values()].find(x => x.id === id); if (!n?.mesh) return null; return { ...this.project(n.mesh.getWorldPosition(new THREE.Vector3())), visible: n.group.visible } }
   get info(): Record<string, unknown> { return { nodes: this.nodes.size, loaded: [...this.nodes.values()].filter(n => n.mesh).length, busy: !!this.tween, room: this.room?.id ?? null, inside: this.inside, at: this.cam.position.toArray(), yaw: this.yaw, walls: this.walls.filter(w => (this.grow > .001 ? w.full : w.low).visible).length, allWalls: this.walls.length, tris: this.r.info.render.triangles, textures: this.r.info.memory.textures, calls: this.r.info.render.calls } }
@@ -670,7 +682,7 @@ export class Scene {
 
 function look(p: THREE.Vector3, at: THREE.Vector3, f: number): Pose { return { p, q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(p, at, UP)), f } }
 /** Schneidet die Strecke im Grundriss ein Hindernis? */
-function crosses(s: Solid, x0: number, z0: number, x1: number, z1: number) {
+export function crosses(s: Solid, x0: number, z0: number, x1: number, z1: number) {
   let a = 0, b = 1
   for (const [o, d, lo, hi] of [[x0, x1 - x0, s.x0, s.x1], [z0, z1 - z0, s.z0, s.z1]] as const) {
     if (Math.abs(d) < 1e-9) { if (o < lo || o > hi) return false; continue }

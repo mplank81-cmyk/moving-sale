@@ -210,7 +210,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
     {down && <p className="sample">Reservations are not available right now. You can still send us your list as a message.</p>}
     {gone.some(g => g.id !== item?.id) && <p className="sample" role="status">{ranOut(gone.filter(g => g.id !== item?.id), items)} <button className="link" onClick={() => setGone([])}>OK</button></p>}
     <div className={`view ${item ? 'has-item' : ''}`} ref={top}>
-      <Stage plan={plan} items={items} room={room} item={item} notes={notes} go={go} names={names} offers={offers} takeSet={takeSet} />
+      <Stage lastDay={sale.lastDay} plan={plan} items={items} room={room} item={item} notes={notes} go={go} names={names} offers={offers} takeSet={takeSet} />
       {item && <Detail key={item.id} item={item} pick={picks.find(p => p.id === item.id)} set={p => setPick(item.id, p)} close={() => go(item.room)} openList={openList} roomName={names[item.room] ?? ''} reserve={!!api} mine={own.has(item.id)} sale={sale} cart={cart(item.id)} bids={bidsOn(item)} time={clockOf(endOf(picks.find(p => p.id === item.id) ?? { id: '' }))} gone={gone.find(x => x.id === item.id)?.offer} timed={!!shared?.timed} shared={!!shared} offers={offers.filter(o => o.ids.includes(item.id))} takeSet={takeSet} />}
     </div>
     <main>
@@ -254,7 +254,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
   </>
 }
 
-function Stage({ plan: given, items, room, item, notes, go, names, offers, takeSet }: { offers: Offered[]; takeSet: (o: Offered) => Promise<string>; plan: Plan; items: Item[]; room: string | null; item: Item | null; notes: Record<string, string | null>; go: (h: string) => void; names: Record<string, string> }) {
+function Stage({ lastDay, plan: given, items, room, item, notes, go, names, offers, takeSet }: { lastDay: string; offers: Offered[]; takeSet: (o: Offered) => Promise<string>; plan: Plan; items: Item[]; room: string | null; item: Item | null; notes: Record<string, string | null>; go: (h: string) => void; names: Record<string, string> }) {
   const [narrow] = useState(() => window.matchMedia('(max-width: 640px) and (orientation: portrait)').matches), plan = useMemo(() => (narrow ? { rooms: given.rooms.map(r => (r.narrow ? { ...r, ...r.narrow } : r)) } : given), [given, narrow])
   const host = useRef<HTMLDivElement>(null), scene = useRef<Scene | null>(null)
   const [gl] = useState(webgl), [closets, setClosets] = useState<Record<string, boolean>>({}), [pages, setPages] = useState<Record<string, number>>({})
@@ -321,7 +321,7 @@ function Stage({ plan: given, items, room, item, notes, go, names, offers, takeS
         {!!closet && !item && !reel && <button className="btn" onClick={() => toggle(room!)}>{doored ? `Open ${what} (${closet} inside)` : `Browse ${what} (${closet})`}</button>}
         {room && !item && layouts[room]!.length > 1 && <button className="btn" onClick={() => setPages(p => ({ ...p, [room]: (page + 1) % layouts[room]!.length }))}>More items ({page + 1} of {layouts[room]!.length})</button>}
       </div>
-      <Suspense><Guide scene={scene} rooms={plan.rooms} room={room} busy={!!item || reel} walking={walking} enter={enter} items={items} seen={room ? (layouts[room]![page] ?? []).filter(p => p.spot.kind !== 'closet' && p.item.status === 'available').map(p => p.item) : []} closet={{ n: stash.filter(i => i.status === 'available').length, what }} go={go} toggle={toggle} /></Suspense>
+      <Suspense><Guide scene={scene} rooms={plan.rooms} room={room} busy={!!item || reel} walking={walking} enter={enter} lastDay={lastDay} items={items} seen={room ? (layouts[room]![page] ?? []).filter(p => p.spot.kind !== 'closet' && p.item.status === 'available').map(p => p.item) : []} closet={{ n: stash.filter(i => i.status === 'available').length, what }} go={go} toggle={toggle} /></Suspense>
       {!reel && !walking && <div className="zoom"><button aria-label={room ? 'Step forward' : 'Zoom in'} onClick={() => scene.current?.zoom(.75)}>+</button><button aria-label={room ? 'Step back' : 'Zoom out'} onClick={() => scene.current?.zoom(1.33)}>−</button></div>}
     </div> : <p className="nogl">Your browser cannot show the 3D view. All items are in the list below.</p>}
   </div>
