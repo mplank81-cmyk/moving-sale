@@ -16,7 +16,7 @@ interface Furniture { room: string; box: Solid; g: THREE.Group; c: THREE.Vector3
 /** Hindernis im Grundriss: Wand oder hohes Möbel. */
 interface Solid { x0: number; x1: number; z0: number; z1: number }
 interface Pose { p: THREE.Vector3; q: THREE.Quaternion; f: number }
-interface Closet { doors: { pivot: THREE.Object3D; dir: number }[]; open: number; to: number; bare?: boolean }
+interface Closet { doors: { pivot: THREE.Object3D; dir: number; /** So weit geht sie auf. */ max?: number }[]; open: number; to: number; bare?: boolean }
 
 export function webgl(): boolean { try { return !!document.createElement('canvas').getContext('webgl2') } catch { return false } }
 
@@ -80,6 +80,7 @@ export class Scene {
     Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 40 })
     this.scene.add(sun, sun.target)
     for (const room of plan.rooms) this.build(room)
+    this.frontDoor()
     { const m = this.skirt.mesh(); if (m) { m.castShadow = false; this.scene.add(m) } }
     this.ctl = new OrbitControls(this.cam, el)
     Object.assign(this.ctl, { enableDamping: !reduced, dampingFactor: .1, minDistance: 4, maxDistance: 70, minPolarAngle: .05, maxPolarAngle: 1.15, minAzimuthAngle: -MAX_AZ, maxAzimuthAngle: MAX_AZ, rotateSpeed: .7, zoomSpeed: .9 })
@@ -174,10 +175,11 @@ export class Scene {
       ...(r.doors ?? []).filter(d => d.side === side).map(d => ({ a: d.at - (d.w ?? .9) / 2, b: d.at + (d.w ?? .9) / 2, y0: 0, y1: 2.05, win: false })),
       ...(r.window ?? []).filter(w => w.side === side).map(w => ({ a: w.from, b: w.to, y0: .8, y1: 2.2, win: true })),
       ...(r.gate?.side === side ? [{ a: r.gate.from, b: r.gate.to, y0: 0, y1: 2.15, win: false }] : []),
+      ...(r.front?.side === side ? [{ a: r.front.from, b: r.front.to, y0: 0, y1: 2.05, win: false }] : []),
     ].sort((p, q) => p.a - q.a)
     // Türen sind frei, alles andere ist beim Laufen ein Hindernis.
     const block = (a: number, b: number) => { if (b - a > .02) this.solids.push(horiz ? { x0: r.x + a, x1: r.x + b, z0: at - T, z1: at + T } : { x0: at - T, x1: at + T, z0: r.z + a, z1: r.z + b }) }
-    { let k = 0; for (const d of holes) if (!d.y0 && !(r.gate?.side === side && d.a === r.gate.from)) { block(k, d.a); k = d.b } block(k, len) }
+    { let k = 0; for (const d of holes) if (!d.y0 && ![r.gate, r.front].some(g => g?.side === side && d.a === g.from)) { block(k, d.a); k = d.b } block(k, len) }
     let from = 0
     if (rail) { for (let k = 0; k <= len; k += .16) seg(Math.max(0, k - .012), Math.min(len, k + .012), 0, H, '#aebbc4', .025); seg(0, len, H, .05, '#8b9aa6', .06) }
     else {
@@ -191,6 +193,44 @@ export class Scene {
       seg(from, len, 0, H); seg(0, len, H, .04, '#ffffff', T + .01)
     }
     this.scene.add(full, low); this.walls.push({ full, low })
+  }
+
+  /** Eingangstür mit Fußmatte und kleinem Vorplatz. */
+  private frontDoor() {
+    const rs = this.plan.rooms.filter(r => r.front?.side === 'left'); if (!rs.length) return
+    const x = rs[0]!.x, z0 = Math.min(...rs.map(r => r.z + r.front!.from)), z1 = Math.max(...rs.map(r => r.z + r.front!.to)), w = z1 - z0 - .06, mid = (z0 + z1) / 2, doors: Closet['doors'] = []
+    const out = new THREE.Group(); this.scene.add(out)
+    this.box(out, 1.5, .1, 1.2, x - .83, -.12, mid, '#e4e0d8', .03, false); this.box(out, .5, .02, .78, x - .42, -.02, mid, '#c7a77b', .01, false); this.box(out, .42, .006, .7, x - .42, 0, mid, '#d8bd95', 0, false)
+    for (const [z, k] of [[z0 - .32, 1], [z1 + .3, .8]] as const) {
+      this.box(out, .3, .3 * k, .3, x - .3, -.02, z, '#c9785a', .03, false)
+      for (const [a, b, c, r] of [[0, .2, 0, .2], [.06, .42, .05, .16], [-.05, .6, -.03, .11]] as const) { const m = new THREE.Mesh(new THREE.SphereGeometry(r * k, 14, 10), this.mat('#7fa886')); m.position.set(x - .3 + a, (.2 + b) * k, z + c); out.add(m) }
+    }
+    // Einheitliche Fassade mit hellem Türrahmen und Lampe, nur von außen zu sehen.
+    const face = this.walls[0]!.full, a = z0 - 3.4, b = z1 + 3.4, F = '#fff8ee', fx = x - .05
+    for (const [p, q, y, h] of [[a, z0, 0, WALL_H], [z1, b, 0, WALL_H], [z0, z1, 2.05, WALL_H - 2.05]] as const) this.box(face, .05, h, q - p, fx, y, (p + q) / 2, F, 0, false)
+    this.box(face, .09, .16, b - a, fx, WALL_H, (a + b) / 2, '#ffffff', .01, false)
+    for (const z of [z0 - .04, z1 + .04]) this.box(face, .1, 2.13, .1, fx - .02, 0, z, '#ffffff', .01, false)
+    this.box(face, .1, .1, z1 - z0 + .18, fx - .02, 2.05, mid, '#ffffff', .01, false)
+    this.box(face, .1, .26, .13, fx - .06, 1.62, z0 - .36, '#3a4650', .02, false); this.box(face, .11, .16, .09, fx - .065, 1.67, z0 - .36, '#ffe9a8', .02, false)
+    for (const [g, h] of [[this.walls[0]!.full, 2.02], [this.walls[0]!.low, CUT]] as const) {
+      const pivot = new THREE.Group(); pivot.position.set(x + .05, 0, z1 - .03); g.add(pivot); doors.push({ pivot, dir: 1, max: 1.5 })
+      this.box(pivot, .05, h, w, 0, .01, -w / 2, '#2f6f73', .008, false)
+      if (h > 1) for (const [y, k] of [[.25, .62], [1.05, .75]] as const) this.box(pivot, .062, k, w - .24, 0, y, -w / 2, '#3b8085', .01, false)
+      if (h > .95) for (const s of [-1, 1]) this.box(pivot, .06, .035, .13, s * .045, .98, -w + .12, '#f0c94a', .01, false)
+    }
+    this.closets['@front'] = { doors, open: 0, to: 0 }; this.porch = new THREE.Vector3(x, 0, mid)
+  }
+  private porch: THREE.Vector3 | null = null
+  /** Zur Eingangstür hin, Tür auf und hinein. false: Unterwegs hat jemand etwas anderes gewählt. */
+  async welcome(): Promise<boolean> {
+    const p = this.porch, door = this.closets['@front']; if (!p || !door || this.room) return !this.room
+    if (this.reduced) return true
+    const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms)), done = () => new Promise<void>(r => { const f = () => { if (this.gone || this.room || !this.tween) r(); else requestAnimationFrame(f) }; f() }), on = () => !this.gone && !this.room
+    const far = this.stance(p.x - 2.5, p.z - .2, -Math.PI / 2 - .06, -.05)
+    this.fly(far, 2300); await done(); await wait(350); if (!on()) return false
+    this.setCloset('@front', true); await wait(650); if (!on()) return false
+    this.fly(this.stance(p.x + 1.9, p.z - .25, -Math.PI / 2 + .2, -.08), 1500, true, true); await done()
+    return on()
   }
 
   private closet(r: RoomDef, p: THREE.Group, o: { x: number; z: number; w: number; d: number; h: number; y: number; levels: number[]; rail?: boolean; bare?: boolean }) {
@@ -265,7 +305,7 @@ export class Scene {
       const t = tex(makeSticker(img, n.placed.item.mode, 1100).canvas); t.anisotropy = 8; m.map = t; old?.dispose(); this.wake()
     }).catch(() => { n.sharp = false })
   }
-  home(instant = false) { const r = this.room; if (r) this.fly(this.entrance(r), instant ? 0 : 900); else this.fly(this.overview(), instant ? 0 : 900, false) }
+  home(instant = false) { const r = this.room; if (r) this.fly(this.entrance(r), instant ? 0 : 900); else { this.setCloset('@front', false); this.fly(this.overview(), instant ? 0 : 900, false) } }
 
   /* ---------- Kamera ---------- */
   /** Das ganze Modell passt gerade ins Bild. */
@@ -394,7 +434,7 @@ export class Scene {
   private sph() { return new THREE.Spherical().setFromVector3(this.cam.position.clone().sub(this.ctl.target)) }
 
   private doors() {
-    for (const c of Object.values(this.closets)) for (const d of c.doors) d.pivot.rotation.y = -d.dir * (1 - Math.pow(1 - c.open, 3)) * 1.95
+    for (const c of Object.values(this.closets)) for (const d of c.doors) d.pivot.rotation.y = -d.dir * (1 - Math.pow(1 - c.open, 3)) * (d.max ?? 1.95)
     const f = this.focus ? [...this.nodes.values()].find(n => n.id === this.focus) : undefined, at = this.tween?.path.at(-1)?.p ?? this.cam.position
     // Nur was direkt vor dem ausgewählten Artikel steht, tritt solange zur Seite.
     const gone = new Set(f && this.inside ? this.between(f, at.x, at.z) : [])
@@ -465,11 +505,11 @@ export class Scene {
   private drop(n: Node3) { n.dead = true; this.scene.remove(n.group); n.group.traverse(o => { if (o instanceof THREE.Mesh) free(o, this.sold, this.pending) }) }
 
   /* ---------- Bild ---------- */
-  private fly(b: Pose, ms = 750, inside = true) {
+  private fly(b: Pose, ms = 750, inside = true, through = false) {
     const a: Pose = { p: this.cam.position.clone(), q: this.cam.quaternion.clone(), f: this.cam.fov }, g1 = inside ? 1 : 0
     const path = [a, b]
     // In einen anderen Raum geht es oben herum, nicht durch die Wand.
-    if (inside && this.inside && this.solids.some(s => crosses(s, a.p.x, a.p.z, b.p.x, b.p.z))) { const m = a.p.clone().lerp(b.p, .45).setY(6.5); path.splice(1, 0, look(m, b.p.clone().lerp(a.p, .15).setY(0), FOV)); ms = Math.max(ms, 1300) }
+    if (inside && this.inside && !through && this.solids.some(s => crosses(s, a.p.x, a.p.z, b.p.x, b.p.z))) { const m = a.p.clone().lerp(b.p, .45).setY(6.5); path.splice(1, 0, look(m, b.p.clone().lerp(a.p, .15).setY(0), FOV)); ms = Math.max(ms, 1300) }
     this.inside = inside; this.ctl.enabled = false
     if (!ms || this.reduced) { this.tween = null; this.grow = g1; this.pose(b); this.settle() }
     else this.tween = { t0: performance.now(), ms, path, g0: this.grow, g1 }

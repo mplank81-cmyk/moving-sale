@@ -29,6 +29,8 @@ const Guide = lazy(() => import('./Guide').then(m => ({ default: m.Guide })))
 const photo = (id: string) => `./photos/${id}.webp`
 const large = (id: string) => `./full/${id}.webp`
 const cut = (id: string) => `./cut/${id}.webp`
+// Neu geladen beginnt man wieder vor der ganzen Wohnung, nicht mitten in einem Raum. Links auf Artikel bleiben.
+const restart = (rooms: Plan['rooms']) => { const n = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined; if (n?.type === 'reload' && rooms.some(r => r.id === location.hash.slice(1))) history.replaceState(null, '', location.pathname + location.search) }
 function useHash() {
   const [h, set] = useState(() => decodeURIComponent(location.hash.slice(1)))
   useEffect(() => { const f = () => set(decodeURIComponent(location.hash.slice(1))); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
@@ -37,6 +39,7 @@ function useHash() {
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export function App({ sale, items: listed, plan, api }: { sale: Sale; items: Item[]; plan: Plan; api: Api | null }) {
+  useState(() => restart(plan.rooms))
   const [hash, go] = useHash()
   const [live, setLive] = useState<Live>({}), [booked, setBooked] = useState<string[]>([]), [online, setOnline] = useState(!!api), [shared, setShared] = useState<Shared | null>(null)
   const refresh = useCallback(async () => {
@@ -298,6 +301,9 @@ function Stage({ plan: given, items, room, item, notes, go, names, offers, takeS
   const shown = plan.rooms.filter(r => r.id === room || items.some(i => i.room === r.id))
   // Hinweis zur Bedienung, bis man sich einmal bewegt hat.
   const [moved, setMoved] = useState(false)
+  // Rundgang: erst zur Eingangstür, dann in den ersten Raum.
+  const [walking, setWalking] = useState(false)
+  const enter = (id: string) => { const s = scene.current; if (!s) return go(id); setWalking(true); void s.welcome().then(ok => { setWalking(false); if (ok) act.current.go(id) }) }
   const tabs = useRef<HTMLElement>(null)
   useEffect(() => { const t = tabs.current, b = t?.querySelector<HTMLElement>('[aria-pressed=true]'); if (t && b) t.scrollLeft = b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2 }, [room])
   const what = plan.rooms.find(r => r.id === room)?.type === 'kitchen' ? 'cabinet' : room && spotsOf(plan.rooms.find(r => r.id === room)!).spots.some(s => s.kind === 'closet') ? 'closet' : 'shelf'
@@ -309,14 +315,14 @@ function Stage({ plan: given, items, room, item, notes, go, names, offers, takeS
     </nav>
     {gl ? <div className="canvas guided" ref={host} onPointerUp={e => { if (room && e.target instanceof HTMLCanvasElement) setMoved(true) }}>
       {room && !item && !moved && !reel && <p className="tip">Drag to look around. Tap the floor to walk.</p>}
-      {!room && shown.map(r => labels[r.id] && <button key={r.id} className="label" style={{ transform: `translate(-50%,-50%) translate(${labels[r.id]!.x}px,${labels[r.id]!.y}px)` }} onClick={() => go(r.id)}>{names[r.id]} <span>{count(r.id)}</span></button>)}
+      {!room && !walking && shown.map(r => labels[r.id] && <button key={r.id} className="label" style={{ transform: `translate(-50%,-50%) translate(${labels[r.id]!.x}px,${labels[r.id]!.y}px)` }} onClick={() => go(r.id)}>{names[r.id]} <span>{count(r.id)}</span></button>)}
       {reel && <Carousel key={room} items={stash} at={item?.id ?? null} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? photo(i.id) : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} offers={offers} takeSet={takeSet} />}
       <div className="over">
         {!!closet && !item && !reel && <button className="btn" onClick={() => toggle(room!)}>{doored ? `Open ${what} (${closet} inside)` : `Browse ${what} (${closet})`}</button>}
         {room && !item && layouts[room]!.length > 1 && <button className="btn" onClick={() => setPages(p => ({ ...p, [room]: (page + 1) % layouts[room]!.length }))}>More items ({page + 1} of {layouts[room]!.length})</button>}
       </div>
-      <Suspense><Guide scene={scene} rooms={plan.rooms} room={room} busy={!!item || reel} items={items} seen={room ? (layouts[room]![page] ?? []).filter(p => p.spot.kind !== 'closet' && p.item.status === 'available').map(p => p.item) : []} closet={{ n: stash.filter(i => i.status === 'available').length, what }} go={go} toggle={toggle} /></Suspense>
-      {!reel && <div className="zoom"><button aria-label={room ? 'Step forward' : 'Zoom in'} onClick={() => scene.current?.zoom(.75)}>+</button><button aria-label={room ? 'Step back' : 'Zoom out'} onClick={() => scene.current?.zoom(1.33)}>−</button></div>}
+      <Suspense><Guide scene={scene} rooms={plan.rooms} room={room} busy={!!item || reel} walking={walking} enter={enter} items={items} seen={room ? (layouts[room]![page] ?? []).filter(p => p.spot.kind !== 'closet' && p.item.status === 'available').map(p => p.item) : []} closet={{ n: stash.filter(i => i.status === 'available').length, what }} go={go} toggle={toggle} /></Suspense>
+      {!reel && !walking && <div className="zoom"><button aria-label={room ? 'Step forward' : 'Zoom in'} onClick={() => scene.current?.zoom(.75)}>+</button><button aria-label={room ? 'Step back' : 'Zoom out'} onClick={() => scene.current?.zoom(1.33)}>−</button></div>}
     </div> : <p className="nogl">Your browser cannot show the 3D view. All items are in the list below.</p>}
   </div>
 }

@@ -77,7 +77,7 @@ function runsOf(r: RoomDef, fx: Fixture[]): Run[] {
     if (r.open?.includes(side)) continue
     const back = side === 'back', len = back ? r.w : r.d
     const taken: [number, number][] = (r.doors ?? []).filter(d => d.side === side).map(d => [d.at - (d.w ?? .9) / 2 - .1, d.at + (d.w ?? .9) / 2 + .1])
-    if (r.gate?.side === side) taken.push([r.gate.from - .1, r.gate.to + .1])
+    for (const g of [r.gate, r.front]) if (g?.side === side) taken.push([g.from - .1, g.to + .1])
     // Möbel, die in den ersten 70 cm vor der Wand stehen
     for (const f of fx) if (f.kind !== 'closet' || f.y < 1) { if (back ? f.z < .7 : side === 'left' ? f.x < .7 && f.x + f.w > 0 : f.x + f.w > r.w - .7) taken.push(back ? [f.x - .08, f.x + f.w + .08] : [f.z - .08, f.z + f.d + .25]) }
     // Ecken gehören der Rückwand, die Zimmerpflanze braucht dort auch Platz.

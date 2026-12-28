@@ -14,11 +14,16 @@ async function run(name, o, many = true) {
   const c = await browser.newContext(o), errs = []
   await c.route('**/data/items.json', r => r.fulfill({ json: many ? items.concat(more) : items })); await c.route('**/data/sale.json', r => r.fulfill({ json: sale })); await c.route(/\/(photos|cut|full)\//, r => r.fulfill({ path: `public/cut/${pic}` }))
   const p = await c.newPage(), t = (n, v, i) => is(`${name}: ${n}`, v, i); p.on('pageerror', e => errs.push(e.message)); await p.goto(U)
-  await p.waitForSelector('.guides'); t('sieben Figuren', await p.locator('.guides li').count() === 7)
+  await p.waitForSelector('.gme'); await p.waitForTimeout(1800)
+  t('sauberer Start ohne Auswahlfenster', !(await p.locator('.guides').count()) && /tap me/i.test(await p.locator('.gsay').innerText()))
+  t('Figur steht unten links', await p.evaluate(() => { const a = document.querySelector('.gme').getBoundingClientRect(), b = document.querySelector('.canvas').getBoundingClientRect(); return a.left - b.left < 40 && b.bottom - a.bottom < 40 }))
+  await p.locator('.gme').click(); await p.waitForSelector('.guides'); t('sieben Figuren', await p.locator('.guides li').count() === 7)
   const inside = s => p.evaluate(q => { const a = document.querySelector(q)?.getBoundingClientRect(), b = document.querySelector('.canvas').getBoundingClientRect(); return !!a && a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom }, s)
   t('Auswahl passt ins Bild', await inside('.guides'))
-  await p.locator('.guides button', { hasText: 'Honey' }).click(); t('Begrüßung', /Honey/.test(await p.locator('.gsay').innerText())); t('Sprechblase im Bild', await inside('.gsay'))
-  await p.locator('.gsay .btn').click(); await p.waitForFunction(r => location.hash === `#${r}`, rooms[0]); t('führt ins Wohnzimmer', true)
+  await p.locator('.guides button', { hasText: 'Honey' }).click(); 
+  if (o.reducedMotion) t('ohne Bewegung direkt hinein', true)
+  else { t('kündigt die Haustür an', /Honey.*front door/.test(await p.locator('.gsay').innerText())); t('Namensschilder weg', !(await p.locator('.label').count())); await p.waitForFunction(() => window.__scene.closets['@front'].to === 1); t('Haustür geht auf', !await p.evaluate(() => location.hash.length > 1)) }
+  await p.waitForFunction(r => location.hash === `#${r}`, rooms[0]); t('Sprechblase im Bild', await inside('.gsay')); t('führt ins Wohnzimmer', true)
   // Reihum alle Hinweise: Artikel wird genannt, nie zum Reservieren aufgefordert.
   const said = []; for (let i = 0; i < 6; i++) { said.push(await p.locator('.gsay p').innerText()); if (/Thing 0/.test(said.at(-1))) { await p.waitForTimeout(2500); t('Hand zeigt auf den Artikel', await p.locator('.ghand').evaluate(e => { const s = window.__scene.screenPos('g0'), m = new DOMMatrix(e.style.transform); return e.style.visibility === 'visible' && Math.abs(m.e - s.x) < 60 })) } await p.locator('.gsay .link', { hasText: 'Next' }).click() }
   t('nennt den Artikel ohne Zusatz', said.some(x => /Thing 0$/.test(x)), said.join(' | ')); t('drängt nicht', !said.some(x => /reserve|buy|offer/i.test(x)))
@@ -35,9 +40,13 @@ async function run(name, o, many = true) {
   }
   t('Jubel am Ende', /all the stars/.test(await p.locator('.gsay').innerText())); await p.screenshot({ path: `tests/output/guide-${name}.png` })
   await p.goto(`${U}#item-g0`); await p.reload(); await p.waitForSelector('.detail'); t('macht der Artikelkarte Platz', !(await p.locator('.guide').count()))
-  await p.goto(U); await p.reload(); await p.waitForSelector('.gme'); t('Figur und Sterne gemerkt', (await p.locator('.gcount').innerText()).includes(`${total}/${total}`))
+  await p.goto(U); await p.reload(); await p.waitForSelector('.gme'); t('Figur gemerkt', /Honey/.test(await p.locator('.gsay').innerText()))
+  // Unterwegs etwas anderes antippen: Der Rundgang drängt sich nicht vor.
+  if (!o.reducedMotion) { await p.locator('.gme').click(); await p.waitForTimeout(500); await p.locator('.rooms button', { hasText: 'Kitchen' }).click(); await p.waitForTimeout(6000); t('eigene Wahl gewinnt', await p.evaluate(() => location.hash) === `#${rooms[1]}`) } else await p.locator('.rooms button', { hasText: 'Kitchen' }).click()
+  t('Sterne gemerkt', (await p.locator('.gcount').innerText()).includes(`${total}/${total}`))
+  await p.reload(); await p.waitForSelector('.gme'); t('neu geladen beginnt es vorn', await p.evaluate(() => !location.hash.slice(1)))
   await p.locator('.gsay .link', { hasText: 'Change' }).click(); await p.locator('.guides .link').click(); t('ausschaltbar', !(await p.locator('.guide').count()) && await p.locator('.getguide').isVisible())
-  await p.reload(); await p.waitForSelector('.getguide'); t('bleibt aus', !(await p.locator('.guides').count())); t('keine Fehler', !errs.length, errs.join()); await c.close()
+  await p.reload(); await p.waitForSelector('.getguide'); t('bleibt aus', !(await p.locator('.guides').count())); t('Aus heißt aus, keine Einladung', !(await p.locator('.gsay').count())); t('keine Fehler', !errs.length, errs.join()); await c.close()
 }
 const direct = async () => { const c = await browser.newContext(), p = await c.newPage(); await c.route('**/data/items.json', r => r.fulfill({ json: items })); await p.goto(`${U}#item-g0`); await p.waitForSelector('.detail'); is('Direktlink: keine Auswahl im Weg', !(await p.locator('.guides').count())); await c.close() }
 await Promise.all([run('desk', { viewport: { width: 1200, height: 820 } }), run('phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), run('ruhig', { viewport: { width: 1000, height: 760 }, reducedMotion: 'reduce' }, false), direct()].map(p => p.catch(e => is('Lauf', false, e.message.slice(0, 400)))))

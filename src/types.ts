@@ -13,6 +13,8 @@ export interface RoomDef {
   window?: { side: Side; from: number; to: number }[]
   /** Garagentor, geschlossen dargestellt. */
   gate?: { side: Side; from: number; to: number }
+  /** Eingangstür der Wohnung, nur links. Sie darf über zwei Räume gehen. */
+  front?: { side: Side; from: number; to: number }
   /** Nische oder Flur, der optisch zu einem anderen Raum gehört. */
   partOf?: string
   /** Eigene Einbauten statt der Vorlage des Raumtyps. */
