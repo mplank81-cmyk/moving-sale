@@ -14,6 +14,14 @@ for (const i of items) {
   need(i.dims === undefined || (Object.keys(i.dims).length && Object.entries(i.dims).every(([k, v]) => 'wdh'.includes(k) && Number.isFinite(v) && v > 0 && v <= 200)), `${n}: dims in Zoll angeben, z. B. {"w": 30, "d": 20, "h": 40}`)
   for (const f of [`photos/${i.id}`, ...(i.mode === 'cutout' ? [`cut/${i.id}`] : []), ...(i.more ?? []).map(m => `photos/${m}`), ...(i.full ? [i.id, ...(i.more ?? [])].map(m => `full/${m}`) : [])]) need(existsSync(at(`${dir}/${f}.webp`)), `${n}: Bild ${f}.webp fehlt`)
 }
+// Modell, Bereich und fester Platz: am Artikel oder im Grundriss unter "items". Die Platzregeln selbst prüft src/rooms.test.ts.
+const models = new Set([...readFileSync(at('src/models.ts'), 'utf8').matchAll(/^  (\w+): \{ w:/gm)].map(m => m[1])), zones = new Set([...readFileSync(at('src/types.ts'), 'utf8').matchAll(/(\w+): \{ name: '/g)].map(m => m[1]))
+for (const [id, p] of [...items.map(i => [i.id, i]), ...Object.entries(plan.items ?? {})]) {
+  need(p.model === undefined || p.model === 'box' || models.has(p.model), `#${id}: Modell „${p.model}“ gibt es nicht in src/models.ts`)
+  need(p.zone === undefined || zones.has(p.zone), `#${id}: Bereich „${p.zone}“ gibt es nicht (ZONES in src/types.ts)`)
+  need(p.at === undefined || ([p.at.x, p.at.z, p.at.r ?? 0, p.at.level ?? 0].every(Number.isFinite) && Math.abs(p.at.x) < 20 && Math.abs(p.at.z) < 20), `#${id}: at braucht x und z in Metern, dazu wahlweise r in Grad und level`)
+  need(p.deep === undefined || (p.deep > 0 && p.deep < .5), `#${id}: deep ist die Tiefe eines Quaders in Metern`)
+}
 for (const d of sale.deals ?? []) {
   const n = `Paket „${d.title}“`, part = (d.items ?? []).map(x => items.find(i => i.id === x)), sum = part.reduce((s, i) => s + (i?.price ?? 0), 0), fit = items.filter(i => (d.items ? d.items.includes(i.id) : i.price > 0 && (!d.kind || i.kind === d.kind) && (d.upTo === undefined || i.price <= d.upTo)))
   need(d.id && sale.deals.filter(x => x.id === d.id).length === 1 && d.title?.trim() && !d.title.includes('$'), `${n}: id fehlt oder ist doppelt, oder der Titel enthält einen Preis`)

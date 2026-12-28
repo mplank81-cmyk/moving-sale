@@ -21,11 +21,20 @@ export interface RoomDef {
   fixtures?: Fixture[]
   /** Kinderzimmer: runder Teppich, Wimpelkette, Bilder, Spielzeug. */
   theme?: 'kids'
+  /** Fester Startblick statt des errechneten: Standpunkt im Raum in Metern, Drehung und Neigung in Grad (0 schaut zur Rückwand, negativ nach rechts). Für hochkant gehaltene Bildschirme eigene Werte unter tall. */
+  view?: { x: number; z: number; yaw: number; pitch?: number; tall?: { x: number; z: number; yaw: number; pitch?: number } }
   /** Abstand von der Rückwand, ab dem Bodenartikel stehen. */
   floorFrom?: number
   doors?: { side: Side; at: number; w?: number }[]
+  /** Kleine Schilder an der Wand: at läuft an der Wand entlang, y ist die Höhe der Mitte. */
+  signs?: { text: string; sub?: string; side: Side; at: number; y?: number }[]
 }
-export interface Plan { rooms: RoomDef[] }
+/** Bereiche im Kinderzimmer, in dieser Reihenfolge im Rondell. Die Altersangaben sind unsere Einschätzung, keine Herstellerangabe. */
+export const ZONES: Record<string, { name: string; sub?: string }> = {
+  baby: { name: 'Baby and toddler', sub: 'our guess: ages 0 to 2' }, preschool: { name: 'Preschool', sub: 'our guess: ages 3 to 5' }, pretend: { name: 'Pretend play' },
+  games: { name: 'Puzzles, games and crafts' }, books: { name: 'Books' },
+}
+export interface Plan { rooms: RoomDef[]; /** Platzierung je Artikelnummer: Modell, Bereich und fester Platz. Steht hier statt in items.json, damit Grundriss und Plätze zusammen bleiben. */ items?: Record<string, Pick<Item, 'model' | 'zone' | 'at' | 'deep'>> }
 
 export type Place = 'floor' | 'surface' | 'closet' | 'wall'
 export type Status = 'available' | 'pending' | 'sold'
@@ -45,6 +54,10 @@ export interface Item {
   /** Art des Kleidungsstücks, für den Filter im Schrank. */ type?: Wear
   /** Maße in Zoll: Breite, Tiefe, Höhe. Nur was nachgemessen ist. */ dims?: { w?: number; d?: number; h?: number }
   /** Hängt groß an einer Halterung an der besten freien Wand, zum Beispiel ein Fahrrad. Nur mit place "wall". */ mount?: boolean
+  /** Steht als 3D-Modell im Raum statt als Foto: Name aus src/models.ts, oder "box" für einen Quader mit dem Foto auf der Vorderseite. */ model?: string
+  /** Bereich im Raum, z. B. im Kinderzimmer: baby, preschool, pretend, games, books. Regale mit demselben Bereich nehmen den Artikel auf. */ zone?: string
+  /** Fester Platz im Raum in Metern, gemessen wie die Einbauten. r: Drehung in Grad, 0 = Vorderseite nach vorn, 90 = nach rechts. level: Boden eines Regals von unten gezählt, ohne Angabe obenauf. */ at?: { x: number; z: number; r?: number; level?: number }
+  /** Tiefe eines Quaders (model "box") in Metern. */ deep?: number
   size?: string; condition?: string; note?: string; tags?: string[]
   /** Zusätzliche Fotos in photos/. Standard ist photos/<id>.webp. */
   more?: string[]

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Item, Wear } from './types'
+import { ZONES, type Item, type Wear } from './types'
 import { money } from './message'
 import { Note } from './Note'
 import { dealName, isSet, type Offered } from './deals'
@@ -14,10 +14,14 @@ const sizeOf = (i: Item) => (i.size ?? '').replace(/^size\s+/i, '').trim(), rank
 const SIDE = 6, PER_TURN = 6
 
 /** Inhalt eines Schranks als Rondell: scrollen, wischen, Leiste ziehen oder mit der Maus Kreise drehen. */
-export function Carousel({ items, at, note, src, open, close, what, offers, takeSet }: { offers: Offered[]; takeSet: (o: Offered) => Promise<string>; items: Item[]; at: string | null; note: (i: Item) => string | null; src: (i: Item) => string; open: (id: string) => void; close: () => void; what: string }) {
+export function Carousel({ items, at, note, src, open, close, what, offers, takeSet, zone }: { /** Bereich, der zuerst gezeigt wird. */ zone?: string; offers: Offered[]; takeSet: (o: Offered) => Promise<string>; items: Item[]; at: string | null; note: (i: Item) => string | null; src: (i: Item) => string; open: (id: string) => void; close: () => void; what: string }) {
   const kinds = useMemo(() => (['clothes', 'book', 'other'] as const).filter(k => items.some(i => kindOf(i) === k)), [items])
-  const picked = items.find(i => i.id === at), [tab, setTab] = useState<Kind>(picked ? kindOf(picked) : kinds[0]!), kind = kinds.includes(tab) ? tab : kinds[0]!
-  const [type, setType] = useState(''), [sized, setSized] = useState(''), every = useMemo(() => items.filter(i => kindOf(i) === kind), [items, kind]), many = kind === 'clothes' && every.length >= MANY
+  // Gibt es Bereiche (Kinderzimmer), sind sie die Reiter, sonst die Art: Kleidung, Bücher, Übriges.
+  const zoned = useMemo(() => { const z = Object.keys(ZONES).filter(k => items.some(i => i.zone === k)); return z.length > 1 ? [...z, ...(items.some(i => !i.zone || !ZONES[i.zone]) ? ['more'] : [])] : null }, [items])
+  const groupOf = (i: Item): string => (zoned ? (i.zone && ZONES[i.zone] ? i.zone : 'more') : kindOf(i)), groups: readonly string[] = zoned ?? kinds, label = (g: string) => (zoned ? ZONES[g]?.name ?? 'More' : NAMES[g as Kind])
+  const picked = items.find(i => i.id === at), [tab, setTab] = useState<string>(picked ? groupOf(picked) : zone && groups.includes(zone) ? zone : groups[0]!), group = groups.includes(tab) ? tab : groups[0]!
+  const [type, setType] = useState(''), [sized, setSized] = useState(''), every = useMemo(() => items.filter(i => groupOf(i) === group), [items, group, zoned]) // eslint-disable-line react-hooks/exhaustive-deps
+  const kind: Kind = !zoned ? group as Kind : every.every(i => i.kind === 'book') ? 'book' : every.every(i => i.kind === 'clothes') ? 'clothes' : 'other', many = kind === 'clothes' && every.length >= MANY
   const types = many ? (Object.keys(WEAR) as Wear[]).filter(t => every.some(i => i.type === t)) : [], ofType = every.filter(i => !type || i.type === type)
   const sizes = many ? [...new Set(ofType.map(sizeOf).filter(Boolean))].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'en', { numeric: true })) : []
   const list = useMemo(() => { const f = many ? every.filter(i => (!type || i.type === type) && (!sized || sizeOf(i) === sized)) : every; return f.length ? f : every }, [every, many, type, sized]), n = list.length, loop = n > SIDE
@@ -56,7 +60,7 @@ export function Carousel({ items, at, note, src, open, close, what, offers, take
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = s.current; return () => { cancelAnimationFrame(c.raf); clearTimeout(c.idle); c.raf = 0 } }, [])
   // Von außen gewählter Artikel (Liste, Link) kommt nach vorn.
-  useEffect(() => { if (picked && kindOf(picked) !== kind) setTab(kindOf(picked)); if (picked && !list.includes(picked)) { setType(''); setSized('') } }, [at]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (picked && groupOf(picked) !== group) setTab(groupOf(picked)); if (picked && !list.includes(picked)) { setType(''); setSized('') } }, [at]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const i = list.findIndex(x => x.id === at), c = s.current; if (i >= 0) { c.to = near(c.to, i, n, loop); wake() } else if (c.to > n - 1 && !loop) { c.to = n - 1; wake() } }, [at, list]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const root = useRef<HTMLDivElement>(null)
@@ -91,13 +95,14 @@ export function Carousel({ items, at, note, src, open, close, what, offers, take
   const shown: number[] = []; for (let k = mid - SIDE; k <= mid + SIDE; k++) if (loop || (k >= 0 && k < n)) shown.push(k)
   return <div className={`reel ${kind}`} ref={root} tabIndex={-1} role="group" aria-roledescription="carousel" aria-label={`Inside the ${what}`} onKeyDown={key}>
     <div className="reeltop"><div className="reelbar">
-      {kinds.length > 1 ? <div className="kinds">{kinds.map(k => <button key={k} aria-pressed={k === kind} onClick={() => { setTab(k); first() }}>{NAMES[k]} <span>{items.filter(i => kindOf(i) === k).length}</span></button>)}</div> : <strong>{n} {n === 1 ? 'item' : 'items'}</strong>}
+      {groups.length > 1 ? <div className="kinds">{groups.map(k => <button key={k} aria-pressed={k === group} onClick={() => { setTab(k); first() }}>{label(k)} <span>{items.filter(i => groupOf(i) === k).length}</span></button>)}</div> : <strong>{n} {n === 1 ? 'item' : 'items'}</strong>}
       <button className="btn" onClick={close}>Close {what}</button>
     </div>
     {(types.length > 1 || sizes.length > 1) && <div className="sift">
       {types.length > 1 && <select aria-label="Type of clothing" value={type} onChange={e => { const t = e.target.value; setType(t); if (sized && !every.some(i => (!t || i.type === t) && sizeOf(i) === sized)) setSized(''); first() }}><option value="">All types</option>{types.map(t => <option key={t} value={t}>{WEAR[t]} ({every.filter(i => i.type === t).length})</option>)}</select>}
       {(sizes.length > 1 || sized) && <select aria-label="Size" value={sized} onChange={e => { setSized(e.target.value); first() }}><option value="">All sizes</option>{sizes.map(z => <option key={z} value={z}>{z} ({ofType.filter(i => sizeOf(i) === z).length})</option>)}</select>}
       {(type || sized) && <span role="status">{n} of {every.length}</span>}</div>}
+    {zoned && ZONES[group]?.sub && <div className="sift"><span>Sorted by {ZONES[group]!.sub}, not a maker’s rating.</span></div>}
     {here && <p className="dealbar"><strong>{dealName(here.deal)}</strong>{isSet(here.deal) ? (have === need ? <span>On your list</span> : <button disabled={busy} onClick={() => { setBusy(true); setSaid(''); void takeSet(here).then(e => { setSaid(e); setBusy(false) }) }}>{busy ? 'One moment…' : `Take all ${need}`}</button>) : have > 0 && <span>{have} on your list</span>}</p>}
     {said && <p className="dealbar" role="alert">{said}</p>}
     </div>

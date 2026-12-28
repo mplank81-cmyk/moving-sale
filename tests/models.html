@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>Modelle</title><style>body{margin:0;background:#e9e6e0}</style><canvas id="c"></canvas>
+<script type="module">
+// Alle Modelle nebeneinander, nur zum Prüfen (tests/models.mjs).
+import * as THREE from 'three'
+import { MODELS } from '/src/models.ts'
+import { Kit } from '/src/decor.ts'
+const q = new URLSearchParams(location.search), only = q.get('m')?.split(','), a = Number(q.get('a') ?? .6), names = Object.keys(MODELS).filter(n => !only || only.includes(n))
+const cols = Math.min(names.length, Number(q.get('cols') ?? 4)), rows = Math.ceil(names.length / cols), S = Number(q.get('s') ?? 420)
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true }); r.setSize(cols * S, rows * S); r.setScissorTest(true); r.shadowMap.enabled = true
+names.forEach((n, i) => {
+  const m = MODELS[n], scene = new THREE.Scene(); scene.background = new THREE.Color('#ece8e1')
+  scene.add(new THREE.HemisphereLight('#ffffff', '#e4e0da', 2.4)); const sun = new THREE.DirectionalLight('#fff4e4', 1.6); sun.position.set(2, 5, 4); sun.castShadow = true; scene.add(sun)
+  const f = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshLambertMaterial({ color: '#e6d3b8' })); f.rotation.x = -Math.PI / 2; f.receiveShadow = true; scene.add(f)
+  const k = new Kit(); m.build(k); scene.add(k.mesh())
+  const size = Math.max(m.w, m.d, m.h), cam = new THREE.PerspectiveCamera(35, 1, .05, 50); cam.position.set(Math.sin(a) * size * 2.3, m.h * .5 + size * .8, Math.cos(a) * size * 2.3); cam.lookAt(0, m.h * .45, 0)
+  const x = (i % cols) * S, y = (rows - 1 - Math.floor(i / cols)) * S; r.setViewport(x, y, S, S); r.setScissor(x, y, S, S); r.render(scene, cam)
+})
+document.title = 'fertig'
+</script>

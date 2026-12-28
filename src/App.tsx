@@ -297,21 +297,22 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
 function Stage({ lastDay, plan: given, items, room, item, notes, go, names, offers, takeSet }: { lastDay: string; offers: Offered[]; takeSet: (o: Offered) => Promise<string>; plan: Plan; items: Item[]; room: string | null; item: Item | null; notes: Record<string, string | null>; go: (h: string) => void; names: Record<string, string> }) {
   const [narrow] = useState(() => window.matchMedia('(max-width: 640px) and (orientation: portrait)').matches), plan = useMemo(() => (narrow ? { rooms: given.rooms.map(r => (r.narrow ? { ...r, ...r.narrow } : r)) } : given), [given, narrow])
   const host = useRef<HTMLDivElement>(null), scene = useRef<Scene | null>(null)
-  const [gl] = useState(webgl), [closets, setClosets] = useState<Record<string, boolean>>({}), [pages, setPages] = useState<Record<string, number>>({})
+  const [gl] = useState(webgl), [closets, setClosets] = useState<Record<string, boolean>>({}), [zoneAt, setZoneAt] = useState<Record<string, string | undefined>>({}), [pages, setPages] = useState<Record<string, number>>({})
   const [labels, setLabels] = useState<Record<string, { x: number; y: number }>>({})
   const layouts = useMemo(() => Object.fromEntries(plan.rooms.map(r => [r.id, arrange(items.filter(i => i.room === r.id), spotsOf(r))])) as Record<string, Placed[][]>, [plan, items])
-  const act = useRef({ go, toggle: (_: string): boolean => false })
+  const act = useRef({ go, toggle: (_: string, __?: string): boolean => false })
   /** Alles, was in einem Raum im Schrank oder Regal steckt. */
   const inside = (id: string | null) => items.filter(i => i.room === id && i.place === 'closet' && (i.status !== 'sold' || i.id === item?.id))
-  const toggle = (id: string) => {
+  const toggle = (id: string, zone?: string) => {
     if (!inside(id).length && !scene.current?.hasCloset(id)) return false
-    const next = !closets[id]; setClosets(c => ({ ...c, [id]: next })); if (item || room !== id) go(id); if (next) requestAnimationFrame(() => scene.current?.focusCloset(id))
+    // Ein anderes Regal desselben Raums wechselt den Bereich, statt das Rondell zu schließen.
+    const next = zone && closets[id] && zoneAt[id] !== zone ? true : !closets[id]; setClosets(c => ({ ...c, [id]: next })); setZoneAt(z => ({ ...z, [id]: zone })); if (item || room !== id) go(id); if (next) requestAnimationFrame(() => scene.current?.focusCloset(id, zone))
     return true
   }
   useEffect(() => { act.current = { go, toggle } })
   useEffect(() => {
     if (!gl || !host.current) return
-    const s = new Scene(host.current, plan, { onItem: id => act.current.go(`item-${id}`), onRoom: id => act.current.go(id), onCloset: id => act.current.toggle(id), onLabels: setLabels }, reducedMotion())
+    const s = new Scene(host.current, plan, { onItem: id => act.current.go(`item-${id}`), onRoom: id => act.current.go(id), onCloset: (id, zone) => act.current.toggle(id, zone), onLabels: setLabels }, reducedMotion())
     scene.current = s; (window as unknown as { __scene: Scene }).__scene = s
     return () => { s.dispose(); scene.current = null }
   }, [gl, plan])
@@ -331,7 +332,7 @@ function Stage({ lastDay, plan: given, items, room, item, notes, go, names, offe
   useEffect(() => { for (const r of plan.rooms) scene.current?.setCloset(r.id, isOpen(r.id)) }, [closets, item?.id, plan]) // eslint-disable-line react-hooks/exhaustive-deps
   const had = useRef(false), shut = useRef<string | null>(null)
   useEffect(() => {
-    if (item && inCloset) { if (had.current) scene.current?.focusItem(null); if (shut.current !== item.room) scene.current?.focusCloset(item.room); shut.current = item.room; had.current = false; return }
+    if (item && inCloset) { if (had.current) scene.current?.focusItem(null); if (shut.current !== item.room) scene.current?.focusCloset(item.room, item.zone); shut.current = item.room; had.current = false; return }
     shut.current = room && closets[room] ? room : null
     if (item) scene.current?.focusItem(item.id); else if (had.current) scene.current?.focusItem(null); had.current = !!item
   }, [item?.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -346,8 +347,8 @@ function Stage({ lastDay, plan: given, items, room, item, notes, go, names, offe
   const enter = (id: string) => { const s = scene.current; if (!s) return go(id); setWalking(true); void s.welcome().then(ok => { setWalking(false); if (ok) act.current.go(id) }) }
   const tabs = useRef<HTMLElement>(null)
   useEffect(() => { const t = tabs.current, b = t?.querySelector<HTMLElement>('[aria-pressed=true]'); if (t && b) t.scrollLeft = b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2 }, [room])
-  const what = plan.rooms.find(r => r.id === room)?.type === 'kitchen' ? 'cabinet' : room && spotsOf(plan.rooms.find(r => r.id === room)!).spots.some(s => s.kind === 'closet') ? 'closet' : 'shelf'
-  const doored = fixturesOf(plan.rooms.find(r => r.id === room) ?? plan.rooms[0]!).some(f => f.kind === 'closet' && !f.bare)
+  const what = plan.rooms.find(r => r.id === room)?.theme === 'kids' ? 'shelves' : plan.rooms.find(r => r.id === room)?.type === 'kitchen' ? 'cabinet' : room && spotsOf(plan.rooms.find(r => r.id === room)!).spots.some(s => s.kind === 'closet') ? 'closet' : 'shelf'
+  const doored = what !== 'shelves' && fixturesOf(plan.rooms.find(r => r.id === room) ?? plan.rooms[0]!).some(f => f.kind === 'closet' && !f.bare)
   return <div className="stage">
     <nav className="rooms" ref={tabs} aria-label="Rooms">
       <button aria-pressed={!room} onClick={() => go('')}>Whole apartment</button>
@@ -356,7 +357,7 @@ function Stage({ lastDay, plan: given, items, room, item, notes, go, names, offe
     {gl ? <div className="canvas guided" ref={host} onPointerUp={e => { if (room && e.target instanceof HTMLCanvasElement) setMoved(true) }}>
       {room && !item && !moved && !reel && <p className="tip">Drag to look around. Tap the floor to walk.</p>}
       {!room && !walking && shown.map(r => labels[r.id] && <button key={r.id} className="label" style={{ transform: `translate(-50%,-50%) translate(${labels[r.id]!.x}px,${labels[r.id]!.y}px)` }} onClick={() => go(r.id)}>{names[r.id]} <span>{count(r.id)}</span></button>)}
-      {reel && <Carousel key={room} items={stash} at={item?.id ?? null} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? photo(i.id) : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} offers={offers} takeSet={takeSet} />}
+      {reel && <Carousel key={`${room}-${zoneAt[room!] ?? ''}`} zone={zoneAt[room!]} items={stash} at={item?.id ?? null} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? photo(i.id) : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} offers={offers} takeSet={takeSet} />}
       <div className="over">
         {!!closet && !item && !reel && <button className="btn" onClick={() => toggle(room!)}>{doored ? `Open ${what} (${closet} inside)` : `Browse ${what} (${closet})`}</button>}
         {room && !item && layouts[room]!.length > 1 && <button className="btn" onClick={() => setPages(p => ({ ...p, [room]: (page + 1) % layouts[room]!.length }))}>More items ({page + 1} of {layouts[room]!.length})</button>}
@@ -387,6 +388,7 @@ function Detail({ item: i, pick, set, close, openList, roomName, reserve, mine, 
     <div className="row"><h2 ref={head} tabIndex={-1}>{i.title}</h2><b className="price">{money(i.price)}</b></div>
     <dl>{i.condition && <><dt>Condition</dt><dd>{i.condition}</dd></>}{i.size && <><dt>Size</dt><dd>{i.size}</dd></>}{i.dims && <><dt>Dimensions</dt><dd>{dimsText(i.dims)[0]} <small>({dimsText(i.dims)[1]})</small></dd></>}{!!sale.home?.length && <><dt>Home</dt><dd>{sale.home.join(', ')}</dd></>}<dt>Where</dt><dd>{roomName}, item #{i.id}</dd></dl>
     {i.note && <p>{i.note}</p>}
+    {i.model && i.model !== 'box' && <p className="hint">Shown as a simplified 3D model in the room. The photos show the actual item.</p>}
     {i.status === 'sold' ? <p className="info">Sold. This one has found a new home.</p> : reserve && i.status === 'pending' ? (mine ? <><p className="info">Reserved for you.</p><button className="btn main" onClick={openList}>See my reservation</button></>
       : <><p className="info">Someone has reserved this. It becomes available again if they do not pick it up.</p>{ask && <a className="btn" href={ask}>Ask to be next in line</a>}</>) : over ? <p className="info">This sale has ended.</p> : pick && (pick.offer || cart?.mine !== false) ? <div className="picked">
       {cart?.mine && !pick.offer ? <span className="postit two">Reserved<small>{cart.text}</small></span> : <Note lines={[money(priceOf(pick, i)), ...(time ? [time] : [])]} />}

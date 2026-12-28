@@ -2,18 +2,18 @@ import type { Dot, World } from './leader'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import type { Item, Plan, RoomDef, Side } from './types'
-import { MOUNT_EDGE, TURN, displaySize, type Placed } from './placement'
+import { ZONES, type Item, type Plan, type RoomDef, type Side } from './types'
+import { MOUNT_EDGE, TURN, displaySize, modelOf, shown, type Placed } from './placement'
 import { RAIL, WALL_H, WALL_T, fixturesOf, isCosy } from './fixtures'
-import { Kit, cosy, decorate, fillers } from './decor'
+import { Kit, SIGN, cosy, decorate, fillers, rack } from './decor'
 import { SHADE_LOW, SHADE_SIDE, SHADE_TOP, badgeCanvas, castCanvas, grips, loadImage, makeSticker, noteCanvas, shadeCanvas, type Sticker } from './sticker'
 
 export interface SceneItem { item: Item; url: string; note: string | null }
-export interface Callbacks { onItem(id: string): void; onRoom(id: string): void; /** false: Hier gibt es nichts zu öffnen. */ onCloset(room: string): boolean; onLabels(p: Record<string, { x: number; y: number }>): void }
-interface Node3 { id: string; room: string; placed: Placed; group: THREE.Group; face: THREE.Group; mesh?: THREE.Mesh; sticker?: Sticker; sharp?: boolean; /** Standplatz im Raum. */ home: THREE.Vector3; shade?: THREE.Mesh; size: THREE.Vector2; dead?: boolean; last: SceneItem }
+export interface Callbacks { onItem(id: string): void; onRoom(id: string): void; /** false: Hier gibt es nichts zu öffnen. */ onCloset(room: string, zone?: string): boolean; onLabels(p: Record<string, { x: number; y: number }>): void }
+interface Node3 { id: string; room: string; placed: Placed; group: THREE.Group; face: THREE.Group; mesh?: THREE.Mesh; /** 3D-Modell statt Foto: Breite und Tiefe der Standfläche, Drehung. */ solid?: { w: number; d: number; r: number }; sticker?: Sticker; sharp?: boolean; /** Standplatz im Raum. */ home: THREE.Vector3; shade?: THREE.Mesh; size: THREE.Vector2; dead?: boolean; last: SceneItem }
 /** Jede Wand gibt es zweimal: raumhoch für innen und auf Modellhöhe geschnitten für die Übersicht. Keine blendet sich je nach Blickwinkel aus. */
 interface Wall { full: THREE.Group; low: THREE.Group }
-interface Furniture { room: string; box: Solid; g: THREE.Group; c: THREE.Vector3; w: number; h: number; closet: boolean }
+interface Furniture { room: string; box: Solid; g: THREE.Group; c: THREE.Vector3; w: number; h: number; closet: boolean; /** Bereich des Regals. */ zone?: string; /** Blickrichtung der Vorderseite. */ n?: number }
 /** Hindernis im Grundriss: Wand oder hohes Möbel. */
 export interface Solid { x0: number; x1: number; z0: number; z1: number }
 interface Pose { p: THREE.Vector3; q: THREE.Quaternion; f: number }
@@ -126,16 +126,26 @@ export class Scene {
     // Die Decke ist nur von unten zu sehen, von oben schaut man hindurch.
     if (r.type !== 'balcony') { const c = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), new THREE.MeshBasicMaterial({ color: '#f7f6f2' })); c.rotation.x = Math.PI / 2; c.position.set(r.x + r.w / 2, WALL_H, r.z + r.d / 2); this.scene.add(c) }
     const rootFx = fx, deco = decorate(r)
+    for (const [n, s] of (r.signs ?? []).entries()) {
+      const m = this.sign(s.text, s.sub, n + 2), off = WALL_T + .012, y = s.y ?? 1.7
+      if (s.side === 'back') m.position.set(s.at, y, off); else if (s.side === 'left') { m.position.set(off, y, s.at); m.rotation.y = Math.PI / 2 } else if (s.side === 'right') { m.position.set(r.w - off, y, s.at); m.rotation.y = -Math.PI / 2 } else { m.position.set(s.at, y, r.d - off); m.rotation.y = Math.PI }
+      g.add(m); if (y + SIGN.h / 2 > CUT) this.highs.push(m)
+    }
     { const a = deco.always.mesh(), h = deco.high.mesh(); if (a) g.add(a); if (h) { h.castShadow = false; g.add(h); this.highs.push(h) }
       for (const l of deco.lamps) { const m = l.kit.mesh(); if (m) { m.castShadow = false; g.add(m); this.lamps.push({ m, x: r.x + l.x, z: r.z + l.z }) } } }
     for (const x of fixturesOf(r)) {
       const fx = new THREE.Group(); rootFx.add(fx)
       const y0 = x.kind === 'closet' ? x.y : 0
-      this.furniture.push({ room: r.id, box: { x0: r.x + x.x, x1: r.x + x.x + x.w, z0: r.z + x.z, z1: r.z + x.z + x.d }, g: fx, c: new THREE.Vector3(r.x + x.x + x.w / 2, y0 + x.h / 2, r.z + x.z + x.d / 2), w: x.w, h: x.h, closet: x.kind === 'closet' || (x.kind === 'shelf' && !fixturesOf(r).some(f => f.kind === 'closet')) })
+      this.furniture.push({ room: r.id, box: { x0: r.x + x.x, x1: r.x + x.x + x.w, z0: r.z + x.z, z1: r.z + x.z + x.d }, g: fx, c: new THREE.Vector3(r.x + x.x + x.w / 2, y0 + x.h / 2, r.z + x.z + x.d / 2), w: x.kind === 'rack' && (x.turn ?? 0) % 180 ? x.d : x.w, h: x.h, closet: x.kind === 'closet' || x.kind === 'rack' || (x.kind === 'shelf' && !fixturesOf(r).some(f => f.kind === 'closet')), ...(x.kind === 'rack' ? { zone: x.zone, n: (x.turn ?? 0) * Math.PI / 180 } : {}) })
       if (y0 + x.h > 1.2 && y0 < 1) this.solids.push({ x0: r.x + x.x, x1: r.x + x.x + x.w, z0: r.z + x.z, z1: r.z + x.z + x.d })
       const cx = x.x + x.w / 2, cz = x.z + x.d / 2
       if (x.kind === 'closet') this.closet(r, fx, x)
       else if (isCosy(x)) fx.add(cosy(x).mesh()!)
+      else if (x.kind === 'rack') {
+        fx.add(rack(x).mesh()!)
+        const z = x.zone ? ZONES[x.zone] : undefined
+        if (x.sign && z) { const a = (x.turn ?? 0) * Math.PI / 180, T = (x.turn ?? 0) % 180 ? x.w : x.d, m = this.sign(z.name, z.sub, Object.keys(ZONES).indexOf(x.zone!)); m.position.set(cx + Math.sin(a) * (-T / 2 + .045), x.h + SIGN.up, cz + Math.cos(a) * (-T / 2 + .045)); m.rotation.y = a; rootFx.add(m) }
+      }
       else if (x.kind === 'shelf') {
         for (const s of [-1, 1]) this.box(fx, .04, x.h, x.d, cx + s * (x.w / 2 - .02), 0, cz, PLAIN, .006)
         for (const y of [...x.levels, x.h - .03]) this.box(fx, x.w - .05, .028, x.d, cx, y - .01, cz, WOOD, .005)
@@ -153,6 +163,20 @@ export class Scene {
         if (x.kind === 'vanity') { const m = new THREE.Mesh(new THREE.PlaneGeometry(x.w * .8, .8), new THREE.MeshBasicMaterial({ color: '#eef8fb' })); m.position.set(cx, 1.65, .07); fx.add(m) }
       }
     }
+  }
+
+  /** Kleines Schild mit Text, in den hellen Farben der Kulisse. Nicht anklickbar. */
+  private sign(text: string, sub: string | undefined, n: number) {
+    const c = document.createElement('canvas'); c.width = 600; c.height = 190
+    const t = tex(c), draw = () => {
+      const g = c.getContext('2d')!; g.clearRect(0, 0, 600, 190); g.fillStyle = ['#f6dcd4', '#d9ead9', '#dbe3f3', '#f6ecc9', '#e9dcee'][n % 5]!; g.beginPath(); g.roundRect(4, 4, 592, 182, 26); g.fill(); g.strokeStyle = '#ffffff'; g.lineWidth = 8; g.stroke()
+      g.fillStyle = '#33414f'; g.textAlign = 'center'; g.textBaseline = 'middle'
+      let size = sub ? 62 : 88; do { g.font = `700 ${size}px "Bricolage Grotesque Variable", "Figtree Variable", system-ui, sans-serif`; size -= 3 } while (g.measureText(text).width > 540 && size > 24)
+      g.fillText(text, 300, sub ? 76 : 98); if (sub) { g.font = '500 32px "Figtree Variable", system-ui, sans-serif'; g.fillStyle = '#5b6875'; g.fillText(sub, 300, 138) }
+      t.needsUpdate = true; this.wake()
+    }
+    draw(); void document.fonts?.load('700 60px "Bricolage Grotesque Variable"').then(() => { if (!this.gone) draw() }).catch(() => undefined)
+    return new THREE.Mesh(new THREE.PlaneGeometry(SIGN.w, SIGN.h), new THREE.MeshBasicMaterial({ map: t, transparent: true, toneMapped: false, side: THREE.DoubleSide }))
   }
 
   private wall(r: RoomDef, side: Side) {
@@ -286,12 +310,12 @@ export class Scene {
   private fill = new Map<string, { key: string; mesh: THREE.Mesh | null }>()
   setCloset(room: string, open: boolean) { const c = this.closets[room]; if (!c || c.bare) return; c.to = open ? 1 : 0; if (this.reduced) c.open = c.to; this.doors(); this.wake() }
   hasCloset(room: string) { return !!this.closets[room] }
-  focusCloset(room: string) { const f = this.furniture.find(x => x.closet && x.room === room); if (!f) return; if (this.room?.id === room) this.approach(f); else this.next = f }
-  private approach(f: Furniture) { this.fly(this.view(f.c, f.w, f.h, false, undefined, undefined, 2, 1.2)) }
+  focusCloset(room: string, zone?: string) { const all = this.furniture.filter(x => x.closet && x.room === room), f = (zone ? all.find(x => x.zone === zone) : undefined) ?? all[0]; if (!f) return; if (this.room?.id === room) this.approach(f); else this.next = f }
+  private approach(f: Furniture) { this.fly(this.view(f.c, f.w, Math.max(f.h, f.zone ? 1.3 : 0), false, undefined, f.n, 2, 1.2)) }
   focusItem(id: string | null) {
     this.focus = id
     const n = id ? [...this.nodes.values()].find(x => x.id === id) : undefined
-    if (n) { this.fly(this.view(this.center(n), n.size.x, n.size.y, n.placed.spot.kind === 'floor', n, n.placed.spot.n)); this.sharpen(n) }
+    if (n) { this.fly(this.view(this.center(n), n.size.x, n.size.y, n.placed.spot.kind === 'floor', n, n.solid?.r ?? n.placed.spot.n)); this.sharpen(n) }
     // Artikel geschlossen: stehen bleiben und wieder geradeaus schauen, nicht zurückspringen.
     else if (this.inside && !this.tween) this.fly(this.stance(this.cam.position.x, this.cam.position.z, this.yaw), 350)
     else if (this.started && !this.inside) this.home()
@@ -300,7 +324,7 @@ export class Scene {
   private center(n: Node3) { const c = n.home.clone(); if (n.placed.spot.kind !== 'wall') c.y += n.size.y / 2; return c }
   /** Der ausgewählte Artikel bekommt das Foto in voller Schärfe, die übrigen bleiben klein und schnell. */
   private sharpen(n: Node3) {
-    if (n.sharp || !n.mesh) return
+    if (n.sharp || !n.mesh || n.solid) return
     n.sharp = true
     void loadImage(n.last.url).then(img => {
       if (n.dead || this.gone || Math.max(img.naturalWidth, img.naturalHeight) <= 420) return
@@ -334,11 +358,12 @@ export class Scene {
     // Begehbarer Schrank: gerade davor stehen, das ganze Regal im Blick.
     const niche = r.type === 'hall' && this.furniture.find(f => f.room === r.id && f.closet)
     if (niche) return this.view(niche.c, niche.w, niche.h, false, undefined, undefined, 2, 1.2)
+    if (r.view) { const v = this.cam.aspect < 1 && r.view.tall ? r.view.tall : r.view; return this.stance(r.x + v.x, r.z + v.z, THREE.MathUtils.degToRad(v.yaw), THREE.MathUtils.degToRad(v.pitch ?? -9)) }
     interface Thing { x: number; y: number; z: number; w: number; h: number; /** Blickrichtung, falls es nicht frei steht. */ n: number | null; k: number; floor: boolean; /** Möbel. */ prop?: boolean; /** So weit dreht es sich zum Betrachter. */ lim: number }
     const own = [...this.nodes.values()].filter(n => n.room === r.id && n.placed.spot.kind !== 'closet'), star = own.find(n => n.placed.item.mount && n.placed.spot.kind === 'wall')
     const things: Thing[] = own.map(n => {
-      const s = n.placed.spot, i = n.placed.item, floor = s.kind === 'floor', { w, h } = s === star?.placed.spot ? { w: s.maxW + MOUNT_EDGE * 2, h: s.maxH + MOUNT_EDGE * 2 } : displaySize(i, s.maxW, s.maxH)
-      return { x: n.home.x, y: n.home.y + (s.kind === 'wall' ? 0 : h / 2), z: n.home.z, w, h, n: s.n ?? (floor ? null : 0), floor, lim: s.kind === 'wall' ? 0 : floor ? TURN : .6, k: star && Math.hypot(n.home.x - star.home.x, n.home.z - star.home.z) < 1 ? 4 : i.status === 'sold' ? .5 : 1 }
+      const s = n.placed.spot, i = n.placed.item, floor = s.kind === 'floor', { w, h } = s === star?.placed.spot ? { w: s.maxW + MOUNT_EDGE * 2, h: s.maxH + MOUNT_EDGE * 2 } : shown(i, s)
+      return { x: n.home.x, y: n.home.y + (s.kind === 'wall' ? 0 : h / 2), z: n.home.z, w, h, n: n.solid ? n.solid.r : s.n ?? (floor ? null : 0), floor, lim: s.kind === 'wall' || n.solid ? 0 : floor ? TURN : .6, k: star && Math.hypot(n.home.x - star.home.x, n.home.z - star.home.z) < 1 ? 4 : i.status === 'sold' ? .5 : 1 }
     })
     const inRoom = this.furniture.filter(f => f.room === r.id && f.c.x > r.x && f.c.x < r.x + r.w), low = inRoom.filter(f => f.c.y - f.h / 2 < .5)
     if (!star) for (const f of inRoom) things.push({ x: f.c.x, y: f.c.y, z: f.c.z, w: f.w, h: f.h, n: f.c.z < r.z + r.d / 2 ? 0 : null, k: (own.length > 3 ? .15 : .4) * (f.w > 1.8 ? 1.8 : 1), floor: false, prop: true, lim: 0 })
@@ -454,8 +479,31 @@ export class Scene {
     group.position.set(def.x + p.spot.x, p.spot.y, def.z + p.spot.z); group.add(face); this.scene.add(group); if (p.spot.kind === 'wall') face.rotation.y = p.spot.n ?? 0
     const n: Node3 = { id: p.item.id, room, placed: p, group, face, home: group.position.clone(), size: new THREE.Vector2(.4, .4), last: d }
     this.nodes.set(key, n)
+    const model = modelOf(p.item)
+    if (model) {
+      // Echtes Modell: steht fest, dreht sich nicht mit und wirft Schatten. Nur das Schild dreht sich zum Betrachter.
+      const kit = new Kit(), r = p.spot.r ?? p.spot.n ?? 0; model.build(kit)
+      const m = kit.mesh()!; m.rotation.y = r; group.add(m)
+      n.mesh = m; n.solid = { w: model.w, d: model.d, r }; n.size.set(p.spot.fixed ? p.spot.maxW : Math.max(model.w, model.d), model.h)
+      this.r.shadowMap.needsUpdate = true; this.tag(n, d); this.wake()
+      return n
+    }
     void loadImage(d.url).then(img => {
       if (n.dead || this.gone) return
+      if (p.item.model === 'box') {
+        // Echter Quader mit dem Foto auf der Vorderseite: Schachtel, Buch, Puzzle. Steht fest und lehnt sich leicht an.
+        const ar = img.naturalWidth / img.naturalHeight, want = displaySize({ h: p.item.h, ar }, p.spot.maxW, p.spot.maxH), k = want.h / p.item.h, deep = Math.min((p.item.deep ?? (p.item.kind === 'book' ? .02 : .05)) * k, .16), r = p.spot.r ?? p.spot.n ?? 0
+        const c = document.createElement('canvas'), s = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight)); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s); const g = c.getContext('2d')!; g.drawImage(img, 0, 0, c.width, c.height)
+        // Seiten in der mittleren Farbe des Fotorands, etwas heller.
+        const px = g.getImageData(0, 0, c.width, 2).data; let R = 0, G = 0, B = 0; for (let i = 0; i < px.length; i += 4) { R += px[i]!; G += px[i + 1]!; B += px[i + 2]! } const q = px.length / 4, side = new THREE.MeshLambertMaterial({ color: new THREE.Color(R / q / 255, G / q / 255, B / q / 255).lerp(new THREE.Color('#ffffff'), .35) })
+        const front = new THREE.MeshBasicMaterial({ map: tex(c), toneMapped: false }), lean = deep < .045 * k ? .13 : 0
+        // Drei Gruppen statt sechs: Seiten, Vorderseite, Rückseite. Das spart auf dem Handy Zeichenaufrufe.
+        const geo = new THREE.BoxGeometry(want.w, want.h, deep); geo.clearGroups(); geo.addGroup(0, 24, 0); geo.addGroup(24, 6, 1); geo.addGroup(30, 6, 0)
+        const m = new THREE.Mesh(geo, [side, front]); m.castShadow = true
+        const hold = new THREE.Group(); hold.rotation.y = r; m.rotation.x = -lean; m.position.set(0, want.h / 2 * Math.cos(lean) + deep / 2 * Math.sin(lean), -want.h / 2 * Math.sin(lean)); hold.add(m); group.add(hold)
+        n.mesh = m; n.solid = { w: want.w, d: deep, r }; n.size.set(want.w, want.h); this.r.shadowMap.needsUpdate = true
+        this.tag(n, n.last); if (this.focus === n.id) this.focusItem(n.id); this.wake(); return
+      }
       const st = makeSticker(img, p.item.mode, 420), want = displaySize({ h: p.item.mount && p.spot.kind === 'wall' ? p.spot.maxH : p.item.h, ar: st.aspect }, p.spot.maxW, p.spot.maxH), floor = p.spot.kind === 'floor'
       const m = new THREE.Mesh(new THREE.PlaneGeometry(want.w, want.h), new THREE.MeshBasicMaterial({ map: tex(st.canvas), alphaTest: .5, toneMapped: false, side: THREE.DoubleSide }))
       m.position.y = p.spot.kind === 'wall' ? 0 : want.h * (.5 - st.pad)
@@ -463,7 +511,7 @@ export class Scene {
       if (p.spot.kind !== 'wall' && p.spot.top === undefined) {
         const b = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, SHADE_ROWS), new THREE.MeshBasicMaterial({ map: tex(shadeCanvas(st.feet, st.aspect)), transparent: true, depthWrite: false, side: THREE.DoubleSide })); b.position.y = floor ? .016 : .006; b.renderOrder = 1; b.frustumCulled = false; face.add(b); n.shade = b
         // Schräg fotografierte Dinge brauchen hinten Platz, damit auch das hintere Rad noch auf dem Boden steht.
-        if (p.spot.n !== undefined) { const y = Math.max(0, ...st.feet.map(f => f.y)) * want.h, more = Math.min(.75, Math.max(0, 2.4 * y / (EYE - y) - want.w / 2 * Math.sin(TURN))); n.home.x += Math.sin(p.spot.n) * more; n.home.z += Math.cos(p.spot.n) * more; group.position.copy(n.home) }
+        if (p.spot.n !== undefined && floor) { const y = Math.max(0, ...st.feet.map(f => f.y)) * want.h, more = Math.min(.75, Math.max(0, 2.4 * y / (EYE - y) - want.w / 2 * Math.sin(TURN))); n.home.x += Math.sin(p.spot.n) * more; n.home.z += Math.cos(p.spot.n) * more; group.position.copy(n.home) }
       }
       if (p.item.mount && p.spot.kind === 'wall') this.mount(n, img, st)
       this.tag(n, n.last); if (this.focus === n.id) this.focusItem(n.id); else if (this.focus) this.doors()
@@ -484,7 +532,7 @@ export class Scene {
   private tag(n: Node3, d: SceneItem) {
     n.last = d; if (!n.mesh) return
     const st = d.item.status, t = st === 'sold' ? 'sold' : d.note ? `n:${d.note}` : st === 'pending' ? 'pending' : ''
-    ;(n.mesh.material as THREE.MeshBasicMaterial).color.set(st === 'sold' ? '#aeb7be' : '#ffffff')
+    for (const m of (Array.isArray(n.mesh.material) ? n.mesh.material : [n.mesh.material]) as THREE.MeshBasicMaterial[]) { m.userData.c ??= `#${m.color.getHexString()}`; m.color.set(m.userData.c as string); if (st === 'sold') m.color.multiply(new THREE.Color('#aeb7be')) }
     const old = n.face.getObjectByName('tag') as THREE.Mesh | undefined
     if ((old?.userData.t ?? '') === t) return
     if (old) { n.face.remove(old); free(old, this.sold, this.pending) }
@@ -493,6 +541,7 @@ export class Scene {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({ map: t === 'sold' ? this.sold : t === 'pending' ? this.pending : tex(noteCanvas(d.note!)), transparent: true, toneMapped: false }))
     m.name = 'tag'; m.userData.t = t; m.renderOrder = 3; m.rotation.z = d.note ? -.08 : .1
     // Klebt am Artikel selbst, nicht daneben in der Luft: von rechts oben nach innen bis zur ersten Stelle, an der etwas ist.
+    if (n.solid) { m.position.set(Math.max(0, Math.min(n.solid.w, n.solid.d) / 2 - s * .3), Math.max(n.size.y * .72, n.size.y - s * .3), .1); n.face.add(m); return }
     let k = 0; while (k < .45 && !n.sticker!.hit(1 - k, 1 - k * .5)) k += .03
     m.position.set(n.size.x * (.5 - k) - s * .3, n.mesh.position.y + n.size.y * (.5 - k * .5) - s * .35, .025); n.face.add(m)
   }
@@ -509,7 +558,7 @@ export class Scene {
     }
     g.needsUpdate = true
   }
-  private drop(n: Node3) { n.dead = true; this.scene.remove(n.group); n.group.traverse(o => { if (o instanceof THREE.Mesh) free(o, this.sold, this.pending) }) }
+  private drop(n: Node3) { n.dead = true; if (n.solid) this.r.shadowMap.needsUpdate = true; this.scene.remove(n.group); n.group.traverse(o => { if (o instanceof THREE.Mesh) free(o, this.sold, this.pending) }) }
 
   /* ---------- Bild ---------- */
   private fly(b: Pose, ms = 750, inside = true, through = false) {
@@ -552,7 +601,11 @@ export class Scene {
     // An der Halterung hängt es über der Schnitthöhe. In der Übersicht rutscht es so weit herunter, dass es vor der Wand bleibt.
     for (const n of this.nodes.values()) if (n.placed.spot.kind === 'wall' && n.placed.item.mount) n.group.position.y = n.home.y - (1 - this.grow) * Math.max(0, n.home.y + n.size.y / 2 + MOUNT_EDGE - CUT)
     // Fotos drehen sich zum Betrachter. Auf Möbeln nur ein Stück, damit sie im Regal bleiben.
-    for (const n of this.nodes.values()) if (n.placed.spot.kind !== 'wall') {
+    for (const n of this.nodes.values()) if (n.solid) {
+      // Das Schild klebt vorn am Modell, auf der Seite des Betrachters.
+      const t = n.face.children[0]; if (!t) continue
+      const a = Math.atan2(cam.x - n.home.x, cam.z - n.home.z), b = a - n.solid.r; n.face.rotation.y = a; t.position.z = Math.abs(Math.sin(b)) * n.solid.w / 2 + Math.abs(Math.cos(b)) * n.solid.d / 2 + .02
+    } else if (n.placed.spot.kind !== 'wall') {
       const side = n.placed.spot.n, base = side ?? 0, lim = side !== undefined ? THREE.MathUtils.lerp(1.25, TURN, this.grow) : n.placed.spot.kind !== 'floor' ? .6 : this.inside ? Math.PI : 1.15
       // Von oben rücken Artikel an den Seitenwänden etwas vor und drehen sich weiter mit, sonst sähe man sie nur von der Kante.
       if (side) n.group.position.x = n.home.x + Math.sin(side) * (1 - this.grow) * n.size.x / 2 * (Math.sin(1.25) - Math.sin(TURN))
@@ -567,7 +620,7 @@ export class Scene {
   private labelSpots() {
     const o = this.overview(), cam = new THREE.PerspectiveCamera(o.f, this.cam.aspect, .1, 200), W = this.host.clientWidth / 2, H = this.host.clientHeight / 2; cam.position.copy(o.p); cam.quaternion.copy(o.q); cam.updateMatrixWorld()
     const at = (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(cam); return { x: v.x * W, y: v.y * H } }, px = Math.abs(at(1, 0, 1).x - at(0, 0, 1).x)
-    const busy = [...this.nodes.values()].filter(n => n.placed.spot.kind !== 'closet').map(n => { const s = n.placed.spot, d = displaySize(n.placed.item, s.maxW, s.maxH), wall = s.kind === 'wall'; return { ...at(n.home.x, wall ? Math.min(n.home.y, CUT - .6) : n.home.y + d.h / 2, n.home.z), w: d.w / 2 * px, h: d.h * .3 * px, k: n.placed.item.place === 'closet' ? .2 : 1 } }), out = new Map<string, number>()
+    const busy = [...this.nodes.values()].filter(n => n.placed.spot.kind !== 'closet').map(n => { const s = n.placed.spot, d = shown(n.placed.item, s), wall = s.kind === 'wall'; return { ...at(n.home.x, wall ? Math.min(n.home.y, CUT - .6) : n.home.y + d.h / 2, n.home.z), w: d.w / 2 * px, h: d.h * .3 * px, k: n.placed.item.place === 'closet' ? .2 : 1 } }), out = new Map<string, number>()
     for (const r of this.plan.rooms) {
       if (!r.name || ![...this.nodes.values()].some(n => n.room === r.id)) continue
       const half = r.name.length * 3.6 + 24; let best = { c: Infinity, z: .28, p: { x: 0, y: 0 } }
@@ -596,6 +649,10 @@ export class Scene {
     const at = { x: v.x, y: v.y, z: v.z }, side = v.clone().applyMatrix4(this.cam.matrixWorldInverse), p = this.project(v)
     return { ...p, ahead: side.z < 0, side: Math.sign(side.x) || 1, v: at }
   }
+  /** Für Tests und Bilder: an einen Punkt stellen und in eine Richtung schauen. */
+  peek(x: number, z: number, yaw: number, pitch = -.15) { this.fly(this.stance(x, z, yaw, pitch), 0) }
+  /** Für Bilder: schräg von der Seite auf einen Artikel schauen, a im Bogenmaß um ihn herum. */
+  around(id: string, a: number) { const n = [...this.nodes.values()].find(x => x.id === id); if (!n) return; const c = this.center(n), d = Math.max(1.1, Math.max(n.size.x, n.size.y) * 1.5), b = (n.solid?.r ?? n.placed.spot.n ?? 0) + a; this.fly(look(new THREE.Vector3(c.x + Math.sin(b) * d, c.y + d * .45, c.z + Math.cos(b) * d), c, 50), 0) }
   get flying() { return !!this.tween }
   get heading() { return new THREE.Euler().setFromQuaternion(this.cam.quaternion, 'YXZ').y }
   /** Eingangstür: Schwelle, und ob sie aufgeht. */
@@ -607,7 +664,7 @@ export class Scene {
     return { x: this.cam.position.x, z: this.cam.position.z, yaw: this.heading, th, W: this.host.clientWidth, H, walls: this.solids, low: this.furniture.filter(f => f.c.y - f.h / 2 < 1).map(f => f.box),
       things: [...this.nodes.values()].filter(n => n.room === r && n.group.visible && n.placed.spot.kind !== 'closet').map(n => ({ x: n.home.x, y: this.center(n).y, z: n.home.z, w: n.size.x, h: n.size.y, floor: n.placed.spot.kind === 'floor' })), dot: (x, y, z) => this.dot(x, y, z), inside: (x, z) => !!this.roomAt(x, z) }
   }
-  screenPos(id: string) { const n = [...this.nodes.values()].find(x => x.id === id); if (!n?.mesh) return null; return { ...this.project(n.mesh.getWorldPosition(new THREE.Vector3())), visible: n.group.visible } }
+  screenPos(id: string) { const n = [...this.nodes.values()].find(x => x.id === id); if (!n?.mesh) return null; return { ...this.project(n.solid ? this.center(n) : n.mesh.getWorldPosition(new THREE.Vector3())), visible: n.group.visible } }
   get info(): Record<string, unknown> { return { nodes: this.nodes.size, loaded: [...this.nodes.values()].filter(n => n.mesh).length, busy: !!this.tween, room: this.room?.id ?? null, inside: this.inside, at: this.cam.position.toArray(), yaw: this.yaw, walls: this.walls.filter(w => (this.grow > .001 ? w.full : w.low).visible).length, allWalls: this.walls.length, tris: this.r.info.render.triangles, textures: this.r.info.memory.textures, calls: this.r.info.render.calls } }
   private resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return
@@ -630,7 +687,7 @@ export class Scene {
     for (const h of ray.intersectObjects([...what.keys()], false)) {
       const x = what.get(h.object)!
       if (typeof x === 'string') return x ? { room: this.main(x), floor: h.point } : {}
-      if ('placed' in x) { if (h.uv && x.sticker!.hit(h.uv.x, h.uv.y)) return { item: x.id }; continue }
+      if ('placed' in x) { if (x.solid || (h.uv && x.sticker!.hit(h.uv.x, h.uv.y))) return { item: x.id }; continue }
       return { furniture: x }
     }
     return {}
@@ -650,7 +707,7 @@ export class Scene {
     if (p.item) this.calls.onItem(p.item)
     else if (p.furniture) {
       const f = p.furniture, id = this.main(f.room); if (!id) return
-      if (f.closet && this.calls.onCloset(id)) return
+      if (f.closet && this.calls.onCloset(id, f.zone)) return
       if (id === this.room?.id) this.approach(f)
       else { this.next = { ...f, room: id }; this.calls.onRoom(id) }
     }
@@ -696,7 +753,7 @@ export function crosses(s: Solid, x0: number, z0: number, x1: number, z1: number
   }
   return true
 }
-function free(m: THREE.Mesh, ...shared: THREE.Texture[]) { m.geometry.dispose(); const a = m.material as THREE.MeshBasicMaterial; if (a.map && !shared.includes(a.map)) a.map.dispose(); a.dispose() }
+function free(m: THREE.Mesh, ...shared: THREE.Texture[]) { m.geometry.dispose(); for (const a of (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshBasicMaterial[]) { if (a.map && !shared.includes(a.map)) a.map.dispose(); a.dispose() } }
 function tex(c: HTMLCanvasElement) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t }
 function canvas(size: number, draw: (g: CanvasRenderingContext2D, s: number) => void) { const c = document.createElement('canvas'); c.width = c.height = size; draw(c.getContext('2d')!, size); const t = tex(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t }
 function planks(c: string) {

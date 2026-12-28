@@ -1,0 +1,246 @@
+import type { Kit } from './decor'
+
+/**
+ * Einfache 3D-Modelle der großen und frei stehenden Artikel, aus Grundkörpern und nach den Fotos gebaut.
+ * Maße in Metern. Ursprung: Mitte der Standfläche auf dem Boden. Die Vorderseite zeigt nach +z.
+ * Ein Modell zeigt nur, was zum Artikel gehört, und nie einen besseren Zustand als das Foto.
+ */
+export interface Model { w: number; d: number; h: number; /** Steht frei im Raum, man geht darum herum. Alles andere hat eine Rückseite und steht gerade vor einer Wand. */ free?: boolean; build(k: Kit): void }
+
+const BLACK = '#2a2c2f', STEEL = '#b9bec3'
+type P3 = readonly [number, number, number]
+
+/** Rad mit Achse quer (x). */
+function wheel(k: Kit, x: number, z: number, r: number, t = .05, tire = '#26282b', hub = STEEL) {
+  k.cyl(r, r, t, x, r, z, tire, 0, Math.PI / 2, 20); k.cyl(r * .55, r * .55, t + .008, x, r, z, hub, 0, Math.PI / 2, 14)
+}
+
+export const MODELS: Record<string, Model> = {
+  /** 161: schwarze Heißluftfritteuse, zwei Körbe übereinander mit hellen Griffen, Bedienleiste rechts. */
+  ninja: { w: 0.29, d: 0.49, h: 0.38, build(k) {
+    k.box(.28, .385, .47, 0, 0, 0, BLACK, .035)
+    for (const y of [.03, .2]) {
+      k.box(.185, .16, .02, -.035, y, .232, '#35383c', .018)
+      for (const a of [.035, .125]) k.rod([-.085, y + a, .24], [-.085, y + a, .292], .011, '#1d1e20')
+      k.box(.03, .135, .026, -.085, y + .0125, .298, '#e9e5da', .012)
+    }
+    k.box(.062, .34, .012, .098, .022, .232, '#141517', .006)
+    k.box(.042, .04, .004, .098, .285, .238, '#4a5c72', .003)
+    for (const [y, c] of [[.245, '#c9ccd0'], [.215, '#c9ccd0'], [.17, '#8e9297'], [.14, '#8e9297'], [.11, '#8e9297'], [.07, '#c9ccd0']] as const) k.cyl(.009, .009, .004, .098, y, .239, c, Math.PI / 2, 0, 10)
+    k.box(.07, .003, .016, -.03, .384, .19, '#8d9196', 0)
+    for (const y of [.06, .23]) k.box(.004, .09, .06, .14, y, -.05, '#18191b', 0)
+    k.scale(0.29 / 0.28, 0.38 / 0.385, 0.49 / 0.47)
+  } },
+
+  /** 105: Kinderwagen in Jeansblau mit Verdeck, Schiebebügel mit Schaumgriff, Bügel vorn, Korb unten, vier Räder. */
+  stroller: { w: 0.54, d: 0.98, h: 1.1, free: true, build(k) {
+    const denim = '#5d6d85', dark = '#46546a', pipe = '#d6d1c2'
+    for (const s of [-1, 1]) {
+      wheel(k, s * .26, -.3, .14); wheel(k, s * .22, .36, .1)
+      k.rod([s * .2, .1, .36], [s * .25, 1.03, -.46], .013, BLACK); k.rod([s * .25, .14, -.3], [s * .235, .55, -.03], .013, BLACK)
+      k.rod([s * .2, .62, .2], [s * .22, .5, .04], .012, BLACK)
+    }
+    k.rod([-.26, .14, -.3], [.26, .14, -.3], .012, BLACK); k.rod([-.22, .1, .36], [.22, .1, .36], .012, BLACK)
+    k.rod([-.25, 1.03, -.46], [.25, 1.03, -.46], .022, '#74787e', 10)
+    // Korb, Sitz, Rückenlehne, Beinstütze, Fußbrett
+    k.box(.36, .13, .42, 0, .2, -.06, '#3a4352', .03)
+    k.box(.38, .1, .34, 0, .42, .06, denim, .03); k.box(.36, .46, .07, 0, .46, -.17, denim, .03, 0, 0, -.3)
+    k.box(.34, .28, .05, 0, .2, .29, dark, .02, 0, 0, .4); k.box(.34, .025, .14, 0, .15, .41, BLACK, .01)
+    for (const s of [-1, 1]) k.box(.03, .2, .3, s * .19, .44, .05, dark, .012)
+    // Verdeck: außen Stoff, innen dunkel, heller Keder an der Kante
+    k.hood(.27, 0, .78, -.12, dark, '#2c3545', -.5, .9, 1, 1.05)
+    k.torus(.245, .009, 0, .78, -.12, pipe, -.5, 0, Math.PI); k.box(.4, .3, .03, 0, .5, -.3, dark, .012, 0, 0, -.3)
+    // Bügel vor dem Sitz
+    k.tube([[-.2, .56, .1], [-.2, .63, .22], [0, .64, .25], [.2, .63, .22], [.2, .56, .1]], .014, BLACK)
+    k.scale(0.54 / 0.58, 1.1 / 1.09, 0.98 / 0.98)
+  } },
+
+  /** 140: Sideboard mit geriffelter Front in Taupe, drei Türen, schwarze Metallfüße. */
+  sideboard: { w: 1.57, d: .4, h: .74, build(k) {
+    const body = '#9d9080', rib = '#b5a897', W = 1.57
+    k.box(W, .57, .385, 0, .15, -.005, body, .004); k.box(W + .01, .022, .4, 0, .718, 0, '#ada091', .004)
+    const n = 63, step = (W - .02) / n
+    for (let i = 0; i < n; i++) { if (i === 21 || i === 42) continue; k.box(step * .55, .55, .012, -W / 2 + .01 + (i + .5) * step, .16, .192, rib, 0) }
+    for (const x of [-W / 2 + .07, W / 2 - .07]) for (const z of [-.15, .15]) k.box(.022, .15, .022, x, 0, z, '#1f2022', 0)
+  } },
+
+  /** 113: weißes Würfelregal, 2 breit und 4 hoch, offen und leer. */
+  cubeshelf: { w: .77, d: .39, h: 1.47, build(k) {
+    const c = '#f6f6f2', in_ = '#e6e8e4', W = .77, H = 1.47, D = .39, T = .038
+    for (const s of [-1, 1]) k.box(T, H, D, s * (W - T) / 2, 0, 0, c, .003)
+    for (const y of [0, H - T]) k.box(W - 2 * T, T, D, 0, y, 0, c, .003)
+    k.box(.016, H - 2 * T, D - .004, 0, T, 0, in_, 0)
+    for (let i = 1; i < 4; i++) k.box(W - 2 * T, .016, D - .004, 0, T + i * (H - 2 * T) / 4 - .008, 0, in_, 0)
+  } },
+
+  /** 171: runder Seilkorb in Creme mit Bärengesicht und zwei Ohren. */
+  basket: { w: .3, d: .3, h: .32, free: true, build(k) {
+    const rope = '#ece3cf', line = '#e2d8c2'
+    k.lathe([[0, 0], [.125, 0], [.15, .28], [.138, .28], [.116, .022], [0, .022]], 0, 0, 0, rope, 32)
+    for (let i = 1; i < 13; i++) { const y = i * .0215; k.torus(.125 + .025 * y / .28, .0018, 0, y, 0, line, Math.PI / 2) }
+    for (const s of [-1, 1]) { k.cyl(.04, .04, .016, s * .075, .282, .122, rope, Math.PI / 2, 0, 18); k.cyl(.022, .022, .018, s * .075, .284, .123, line, Math.PI / 2, 0, 14) }
+    k.cyl(.03, .03, .004, 0, .1, .1345, '#b38d62', Math.PI / 2 - .09, 0, 18); k.ball(.007, 0, .108, .138, '#2f2a26')
+    for (const s of [-1, 1]) k.torus(.014, .0028, s * .055, .135, .1255, '#2f2a26', 0, s * .4, Math.PI, Math.PI)
+  } },
+
+  /** 101: künstlicher Christbaum mit Lichterkette und Ständer, ohne Schmuck. */
+  tree: { w: 1, d: 1, h: 2.1, free: true, build(k) {
+    for (const a of [0, Math.PI / 2]) k.box(.52, .025, .045, 0, 0, 0, '#2b4a36', .005, a)
+    k.cyl(.025, .03, .4, 0, .2, 0, '#5a4632')
+    const n = 8; for (let i = 0; i < n; i++) { const t = i / (n - 1), y = .3 + t * 1.5, r = .5 - t * .38, h = .42 - t * .12; k.cyl(r * .2, r, h, 0, y + h / 2, 0, i % 2 ? '#2f6b47' : '#3a7a52', 0, 0, 11) }
+    k.cyl(.001, .09, .25, 0, 1.975, 0, '#3a7a52', 0, 0, 8)
+    for (let i = 0; i < 46; i++) { const t = (i + .5) / 46, y = .36 + t * 1.6, r = (.5 * (2.1 - y) / 1.8 + .03) * .93, a = i * 2.4; k.ball(.014, Math.cos(a) * r, y, Math.sin(a) * r, '#fff0b8', 1, 1, 1, 0) }
+  } },
+
+  /** 102: E-Gravelbike in Pistaziengrün mit Rennlenker und hinterem Schutzblech, hängt an einer Wandhalterung (Holzwand und Arme gehören nicht dazu). */
+  ebike: { w: 1.9, d: .5, h: 1.66, build(k) {
+    const H = .9, g = '#b7d2ae', blk = '#232528', R: P3 = [.5, H, 0], F: P3 = [-.53, H, 0], BB: P3 = [.07, H - .07, 0], S: P3 = [.22, H + .42, 0], HT: P3 = [-.38, H + .46, 0], HB: P3 = [-.42, H + .33, 0]
+    // Holzwand und zwei Arme, in den ruhigen Farben der Kulisse
+    for (let i = 0; i < 6; i++) k.box(1.9, .193, .02, 0, .46 + i * .2, -.238, ['#dcc6a2', '#d3bb95', '#d8c19b'][i * 2 % 3]!, .004)
+    for (const x of [-.2, .1]) { const y = H + .435 - (x + .38) / .6 * .04; k.box(.03, .03, .3, x, y - .05, -.09, '#4a5560', .006); k.box(.05, .16, .016, x, y - .16, -.222, '#4a5560', .004) }
+    for (const [x] of [R, F]) { k.torus(.335, .021, x, H, 0, blk); k.torus(.31, .008, x, H, 0, '#3d4044'); k.cyl(.02, .02, .09, x, H, 0, '#8d9399', Math.PI / 2); k.cyl(.08, .08, .004, x, H, -.035, STEEL, Math.PI / 2, 0, 16)
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 8; k.rod([x + Math.cos(a) * .31, H + Math.sin(a) * .31, 0], [x - Math.cos(a) * .31, H - Math.sin(a) * .31, 0], .002, '#9aa0a5', 4) } }
+    k.rod(BB, S, .017, g); k.rod(S, HT, .016, g); k.rod(BB, HB, .03, g, 10); k.rod(HB, HT, .021, g); k.rod(BB, R, .012, g); k.rod(S, R, .01, g); k.rod(HB, F, .014, g)
+    k.rod(S, [.25, H + .57, 0], .012, blk); k.box(.25, .03, .13, .27, H + .565, 0, blk, .014)
+    k.rod(HT, [-.48, H + .5, 0], .013, blk); k.rod([-.48, H + .5, -.2], [-.48, H + .5, .2], .012, blk)
+    for (const z of [-.2, .2]) k.tube([[-.48, H + .5, z], [-.58, H + .5, z], [-.62, H + .43, z], [-.57, H + .36, z], [-.5, H + .36, z]], .012, blk)
+    k.cyl(.09, .09, .008, BB[0], BB[1], .05, blk, Math.PI / 2); k.rod([BB[0], BB[1], .06], [BB[0] + .12, BB[1] - .12, .07], .009, blk); k.rod([BB[0], BB[1], -.06], [BB[0] - .12, BB[1] + .12, -.07], .009, blk)
+    k.box(.09, .016, .06, BB[0] + .12, BB[1] - .13, .1, blk, .004); k.box(.09, .016, .06, BB[0] - .12, BB[1] + .11, -.1, blk, .004); k.cyl(.05, .05, .03, R[0], H, .03, '#55595e', Math.PI / 2)
+    k.torus(.37, .012, R[0], H, 0, blk, 0, 0, 1.9, .5)
+  } },
+
+  /** 103: Fahrradanhänger für zwei Kinder, schwarz und oliv, große Räder, kleine Buggyräder vorn, Deichsel. */
+  trailer: { w: .82, d: 1.5, h: .95, free: true, build(k) {
+    const blk = '#26282b', tan = '#8c8368'
+    for (const s of [-1, 1]) { k.torus(.24, .022, s * .38, .26, -.3, blk, 0, Math.PI / 2); k.cyl(.03, .03, .05, s * .38, .26, -.3, STEEL, 0, Math.PI / 2); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 6; k.rod([s * .38, .26 + Math.sin(a) * .23, -.3 + Math.cos(a) * .23], [s * .38, .26 - Math.sin(a) * .23, -.3 - Math.cos(a) * .23], .003, '#9aa0a5', 4) }
+      wheel(k, s * .2, .32, .09, .04) }
+    k.box(.62, .22, .8, 0, .2, -.2, blk, .05); k.box(.62, .32, .56, 0, .42, -.32, tan, .05); k.box(.6, .42, .03, 0, .4, .1, '#3b3f44', .01, 0, 0, -.5); k.box(.62, .05, .5, 0, .74, -.36, blk, .02)
+    k.tube([[-.3, .7, -.62], [-.3, .95, -.74], [.3, .95, -.74], [.3, .7, -.62]], .014, STEEL)
+    k.tube([[-.3, .24, .15], [-.34, .2, .5], [-.1, .22, .7], [0, .28, .74]], .016, STEEL)
+  } },
+
+  /** 106: Kaufladen aus Holz: hohes Regal mit Preistafel links, Kasse mit Laufband und Kartenleser rechts, grüne Kanten. */
+  grocery: { w: 0.89, d: 0.7, h: 1.1, build(k) {
+    const wood = '#d2a970', green = '#2f5d45', white = '#f5f4f0'
+    for (const x of [-.43, .09]) for (const z of [-.29, .01]) k.box(.022, .95, .022, x + (x < 0 ? .011 : -.011), 0, z, green, .003)
+    for (const x of [-.424, .084]) k.box(.012, .93, .28, x, 0, -.14, wood, 0)
+    for (const y of [.36, .6, .84]) k.box(.5, .014, .3, -.17, y, -.14, white, 0)
+    for (const y of [.06, .2]) k.box(.5, .014, .3, -.17, y, -.13, white, 0, 0, 0, .28)
+    k.box(.54, .22, .014, -.17, .95, -.14, white, .006); k.box(.54, .028, .016, -.17, 1.142, -.14, green, .004)
+    for (let i = 0; i < 16; i++) k.box(.03, .03, .004, -.38 + (i % 8) * .06, i < 8 ? 1.07 : 1.0, -.131, ['#d64a3a', '#e9a23b', '#6fa85a', '#e6cf4f', '#c8402f', '#8a5a3c', '#e07a3a', '#b0423a'][(i * 3) % 8]!, .01)
+    // Kasse
+    k.box(.012, .6, .6, .424, 0, 0, wood, 0); k.box(.012, .6, .3, .096, 0, .15, wood, 0)
+    for (const y of [.1, .34]) k.box(.32, .014, .56, .26, y, 0, white, 0)
+    k.box(.36, .04, .62, .26, .59, 0, '#b6bbc0', .01); k.box(.22, .006, .4, .26, .63, .08, '#34373b', 0); k.box(.36, .07, .012, .26, .52, .3, white, 0); k.box(.14, .03, .004, .26, .54, .307, '#c8402f', 0)
+    k.box(.004, .1, .3, .432, .26, .02, '#c8402f', 0)
+    k.rod([.3, .63, -.2], [.3, .78, -.2], .01, '#1f2022'); k.box(.13, .09, .016, .3, .76, -.19, '#1f2022', .006, 0, 0, -.5)
+    k.scale(0.89 / 0.86, 1.1 / 1.17, 0.7 / 0.6)
+  } },
+
+  /** 107: Spielküche in Holzoptik mit weißer Platte, weißem Spülbecken, goldenem Hahn und Knöpfen, Mikrowelle oben links. */
+  playkitchen: { w: 1.07, d: .36, h: 1.14, build(k) {
+    const oak = '#d3b07c', white = '#f6f5f1', gold = '#c9a548', dark = '#4a3f35', mint = '#9fd0b6'
+    k.box(.38, .55, .35, -.345, 0, 0, oak, .03); k.box(.69, .55, .33, .19, 0, -.01, oak, .02)
+    k.box(1.08, .03, .36, 0, .55, 0, white, .008)
+    // Spender links, zwei Türen mit Fenster, Bedienleiste mit Uhr und Knöpfen
+    k.box(.1, .13, .02, -.36, .16, .172, gold, .012); k.box(.07, .1, .024, -.36, .175, .172, white, .01); k.box(.12, .014, .02, -.33, .44, .178, gold, .006)
+    for (const [x, w] of [[.0, .26], [.34, .3]] as const) { k.box(w, .3, .012, x, .08, .156, '#dcbd8c', .03); k.box(w - .1, .18, .014, x, .14, .157, dark, .02) }
+    k.box(.012, .16, .02, .11, .15, .168, gold, .005); k.box(.2, .014, .02, .34, .36, .168, gold, .006)
+    k.box(.42, .12, .014, .3, .43, .158, white, .006); k.box(.09, .05, .016, .15, .465, .159, '#2a2c2f', .004); for (const x of [.28, .37, .46]) k.cyl(.022, .022, .02, x, .49, .172, gold, Math.PI / 2, 0, 14)
+    k.box(.24, .14, .06, -.045, .43, .17, white, .01); k.box(.2, .03, .2, -.045, .555, .06, '#e9e8e3', .008)
+    k.tube([[-.045, .58, -.1], [-.045, .76, -.1], [-.045, .8, -.03], [-.045, .72, .02]], .013, gold); k.box(.03, .05, .03, -.09, .58, -.1, gold, .008)
+    for (const [x, z] of [[.24, .0], [.42, .0]] as const) { k.cyl(.055, .055, .006, x, .585, z, '#3a3d41'); k.cyl(.03, .03, .012, x, .59, z, '#1f2022') }
+    // Aufsatz links mit Mikrowelle und mintgrünem Aufsatz, rechts Rückwand mit kleinem Bord
+    for (const x of [-.515, -.205]) k.box(.02, .42, .2, x, .58, -.07, oak, .004)
+    k.box(.33, .014, .2, -.36, .78, -.07, oak, 0); k.box(.33, .2, .22, -.36, .8, -.06, oak, .02); k.box(.19, .12, .012, -.4, .84, .052, dark, .02); k.box(.07, .12, .012, -.25, .84, .052, white, .006)
+    k.box(.2, .14, .02, -.36, 1.0, -.1, '#efe8d2', .03); k.box(.15, .09, .024, -.36, 1.03, -.1, mint, .02)
+    k.box(.07, .08, .05, -.15, .66, -.12, '#b9b47c', .008)
+    k.box(.56, .3, .014, .25, .58, -.17, white, .004); k.box(.26, .014, .07, .32, .74, -.135, oak, 0); k.box(.2, .014, .07, .35, .84, -.135, oak, 0)
+  } },
+
+  /** 123: Schaukelpferd aus dunkelbraunem Plüsch mit weißer Mähne und Schnauze, Holzgriffe, cremefarbene Kunststoffwippe. */
+  rockinghorse: { w: .4, d: 1.04, h: .69, free: true, build(k) {
+    const cream = '#ebe2c8', fur = '#3d2b22', white = '#f3f0ea'
+    for (const s of [-1, 1]) k.tube([-.5, -.36, -.18, 0, .18, .36, .5].map(z => [s * .15, .03 + .13 * (z / .5) ** 2, z] as const), .028, cream)
+    k.box(.36, .03, .5, 0, .055, 0, cream, .012); for (const z of [-.44, .44]) k.box(.3, .025, .06, 0, .13, z, cream, .01)
+    k.ball(.15, 0, .37, -.03, fur, .85, .8, 1.5)
+    for (const x of [-.07, .07]) for (const z of [-.17, .15]) { k.cyl(.04, .042, .22, x, .19, z, fur); k.ball(.047, x, .1, z + .01, white, .7) }
+    k.rod([0, .42, .13], [0, .57, .25], .07, fur, 10); k.ball(.088, 0, .6, .29, fur, 1, 1, 1.15); k.ball(.05, 0, .555, .375, white); for (const s of [-1, 1]) k.ball(.012, s * .055, .625, .355, '#14100e')
+    for (const [y, z, r] of [[.69, .27, .06], [.655, .2, .065], [.59, .13, .06], [.52, .08, .05]] as const) k.ball(r, 0, y - .025, z, white, 1, .8)
+    for (const s of [-1, 1]) k.ball(.022, s * .06, .675, .3, fur, 1.4)
+    k.rod([-.15, .615, .27], [.15, .615, .27], .013, '#b08a5e'); k.torus(.064, .006, 0, .565, .345, '#d9c9a2'); k.ball(.05, 0, .42, -.27, white, 1.3, .8)
+  } },
+
+  /** 125: Puppenwagen aus orange lackiertem Holz mit Buchengriff, roten Rädern mit Gummireifen und gelbem Bettzeug mit Punkten. */
+  dollpram: { w: .38, d: .6, h: .56, free: true, build(k) {
+    const o = '#f08a1c', beech = '#dcbd8e'
+    for (const s of [-1, 1]) { k.box(.014, .2, .5, s * .15, .09, 0, o, .004); k.box(.014, .16, .24, s * .15, .27, -.13, o, .03); k.cyl(.045, .045, .016, s * .15, .34, -.14, '#f7b05a', 0, Math.PI / 2, 18)
+      for (const z of [-.18, .19]) { k.cyl(.062, .062, .028, s * .178, .062, z, '#1f2022', 0, Math.PI / 2, 18); k.cyl(.045, .045, .032, s * .178, .062, z, '#d2322d', 0, Math.PI / 2, 16) }
+      k.rod([s * .15, .3, -.24], [s * .15, .55, -.3], .012, beech) }
+    k.rod([-.17, .55, -.3], [.17, .55, -.3], .014, beech)
+    k.box(.3, .014, .5, 0, .09, 0, o, 0); k.box(.3, .09, .014, 0, .09, .245, o, .004); k.box(.3, .32, .014, 0, .09, -.245, o, .004)
+    k.box(.27, .05, .42, 0, .105, .01, '#f6c531', .02); k.box(.24, .045, .15, 0, .15, -.14, '#f8cf4a', .02)
+    for (let i = 0; i < 12; i++) k.cyl(.008, .008, .002, -.09 + (i % 4) * .06, .157, -.02 + Math.floor(i / 4) * .08 + (i % 2) * .02, '#ef9a2a', 0, 0, 8)
+  } },
+
+  /** 131: schwarzes Metall-Türgitter, lehnt an der Wand. */
+  gate: { w: .92, d: .16, h: .76, build(k) {
+    const c = '#1f2022', z = (y: number) => .06 - y * .15
+    for (const y of [.02, .74]) k.rod([-.45, y, z(y)], [.45, y, z(y)], .011, c)
+    for (const x of [-.45, .45]) k.rod([x, 0, z(0)], [x, .75, z(.75)], .012, c)
+    for (let i = 1; i < 14; i++) { const x = -.45 + i * .9 / 14; k.rod([x, .02, z(.02)], [x, .74, z(.74)], .006, c, 6) }
+    k.box(.1, .05, .03, .3, .36, z(.38), '#34373b', .006)
+  } },
+
+  /** 111: Herrendiener aus weißem Metallrohr mit bügelförmigem Kopf, Querstange und rundem Fuß. Am Fuß schwarzes Klebeband wie auf dem Foto. */
+  valet: { w: .46, d: .36, h: 1.02, free: true, build(k) {
+    const c = '#f4f4f1', R = .17
+    k.torus(R, .014, 0, .014, 0, c, Math.PI / 2, 0, 5.3); k.torus(R, .0165, 0, .014, 0, '#2a2a2a', Math.PI / 2, 0, .45, 1.6); k.torus(R, .0165, 0, .014, 0, '#2a2a2a', Math.PI / 2, 0, .3, 3.6)
+    k.tube([[R, .014, 0], [R, .08, 0], [R, .3, 0], [.03, .52, 0], [0, .62, 0], [0, .8, 0]], .014, c, false, .2)
+    k.rod([-.18, .7, 0], [.18, .7, 0], .012, c)
+    k.tube([[-.2, .8, 0], [-.225, .86, 0], [-.1, .95, 0], [0, 1.005, 0], [.1, .95, 0], [.225, .86, 0], [.2, .8, 0], [0, .8, 0]], .014, c, true, .3)
+  } },
+
+  /** 141: kleiner Treteimer in Taupe mit Edelstahldeckel und schwarzem Pedal. */
+  bin: { w: .21, d: .26, h: .28, free: true, build(k) {
+    k.cyl(.1, .1, .02, 0, .01, 0, '#26282b'); k.cyl(.1, .1, .21, 0, .125, 0, '#bdb3a6', 0, 0, 24); k.cyl(.102, .102, .02, 0, .238, 0, '#c7cacc', 0, 0, 24); k.ball(.1, 0, .248, 0, '#c7cacc', .32)
+    k.box(.07, .012, .05, 0, .022, .12, '#26282b', .005); k.box(.03, .03, .04, 0, .01, .095, '#26282b', .005)
+  } },
+
+  /** 112: runder Schminkspiegel zum Schwenken auf Chromfuß. */
+  mirror: { w: .22, d: .15, h: .34, build(k) {
+    const ch = '#c9cdd0'
+    k.cyl(.07, .075, .012, 0, .006, 0, ch, 0, 0, 24); k.cyl(.008, .008, .13, 0, .075, 0, ch, 0, 0, 8); k.torus(.1, .006, 0, .24, 0, ch, 0, 0, Math.PI, Math.PI)
+    k.cyl(.094, .094, .014, 0, .24, 0, ch, Math.PI / 2 - .12, 0, 28); k.cyl(.086, .086, .017, 0, .24, 0, '#e3eef2', Math.PI / 2 - .12, 0, 28)
+  } },
+
+  /** 155: Toaster für zwei Scheiben, Chrom, Hebel und Knöpfe an der Schmalseite. */
+  toaster: { w: 0.16, d: 0.29, h: 0.19, build(k) {
+    const ch = '#c9cdd0', blk = '#26282b'
+    k.box(.16, .02, .26, 0, 0, 0, blk, .008); k.box(.17, .175, .27, 0, .015, 0, ch, .03)
+    for (const x of [-.035, .035]) k.box(.022, .004, .16, x, .1875, 0, '#3a3d41', 0)
+    k.box(.012, .09, .004, 0, .07, .134, '#3a3d41', 0); k.box(.05, .018, .022, 0, .125, .143, blk, .005)
+    for (const x of [-.05, -.025, 0]) k.cyl(.008, .008, .006, x, .04, .136, '#8d96b8', Math.PI / 2, 0, 10)
+    k.cyl(.016, .016, .016, .045, .042, .14, blk, Math.PI / 2, 0, 14); k.cyl(.01, .01, .018, .045, .042, .141, ch, Math.PI / 2, 0, 12)
+    k.scale(0.16 / 0.17, 0.19 / 0.19, 0.29 / 0.27)
+  } },
+
+  /** 156: Wasserkocher aus Edelstahl mit schwarzem Deckel, Griff und Sockel, Wasserstandsfenster. */
+  kettle: { w: .24, d: .17, h: .25, build(k) {
+    const st = '#c4c8cb', blk = '#26282b'
+    k.cyl(.082, .084, .02, 0, .01, 0, blk, 0, 0, 24); k.cyl(.06, .08, .19, 0, .115, 0, st, 0, 0, 24); k.cyl(.052, .06, .022, 0, .221, 0, blk, 0, 0, 20); k.ball(.014, 0, .238, 0, blk)
+    k.box(.05, .03, .045, -.07, .185, 0, st, .01, 0, .5); k.torus(.062, .012, .075, .125, 0, blk, 0, 0, Math.PI, -Math.PI / 2)
+    k.box(.022, .1, .004, 0, .07, .07, '#dfe8ea', .002, 0, 0, -.105)
+  } },
+
+  /** 117: Thermobecher mit Griff in Salbeigrün, Stahlring und heller Deckel. */
+  tumbler: { w: .16, d: .1, h: .25, free: true, build(k) {
+    const sage = '#8fb9ae'
+    k.cyl(.036, .034, .075, -.02, .0375, 0, sage, 0, 0, 20); k.cyl(.047, .043, .125, -.02, .1375, 0, sage, 0, 0, 20); k.cyl(.0475, .0475, .012, -.02, .206, 0, '#b9bec3', 0, 0, 20); k.cyl(.049, .048, .034, -.02, .229, 0, '#e3d5e4', 0, 0, 20)
+    k.torus(.045, .009, .03, .14, 0, sage, 0, 0, Math.PI, -Math.PI / 2)
+  } },
+}
+
+/** Standfläche nach der Drehung um r (Bogenmaß): Breite in x und Tiefe in z. */
+export function footprint(m: { w: number; d: number }, r = 0) { const c = Math.abs(Math.cos(r)), s = Math.abs(Math.sin(r)); return { w: m.w * c + m.d * s, d: m.w * s + m.d * c } }
+export type { P3 }

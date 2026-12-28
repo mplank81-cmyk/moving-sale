@@ -1,15 +1,18 @@
 import type { Item, Place } from './types'
+import { MODELS, footprint } from './models'
 
 /** Artikel an einer Halterung: Höhe der Mitte, größte Vergrößerung, Rand der Holzwand. */
 export const MOUNT_Y = 1.32, MOUNT_GROW = 1.25, MOUNT_EDGE = .1
 /** So niedrig muss sein, was unter der Halterung steht. */
 const UNDER = 1
 
-export interface Spot { x: number; y: number; z: number; maxW: number; maxH: number; kind: Place; /** Hängt von dieser Höhe herunter. */ top?: number; /** Steht an einer Wand und schaut in diese Richtung (Drehung um die Hochachse). */ n?: number }
+export interface Spot { x: number; y: number; z: number; maxW: number; maxH: number; kind: Place; /** Fester Platz aus `at`. */ fixed?: boolean; /** Drehung eines Modells um die Hochachse. */ r?: number; /** Tiefe der Standfläche eines Modells. */ deep?: number; /** Gehört zu diesem Bereich. */ zone?: string; /** Hängt von dieser Höhe herunter. */ top?: number; /** Steht an einer Wand und schaut in diese Richtung (Drehung um die Hochachse). */ n?: number }
 /** Freies Stück Wand: Anfang, Länge, Blickrichtung in den Raum. Vor Fenstern nur Niedriges. */
 export interface Run { side: 'back' | 'left' | 'right'; from: number; len: number; maxH: number }
 export interface Placed { item: Item; spot: Spot }
-export interface RoomSpots { w: number; d: number; spots: Spot[]; /** Ab hier ist der Boden frei von Einbauten. */ floorFrom: number; /** Vorn steht ein Sofa: hier endet der freie Boden. */ floorTo?: number; /** Rechts steht ein Bett. */ floorRight?: number; runs?: Run[] }
+/** Fläche, auf der etwas stehen kann: Grundriss eines Möbels und seine Böden von unten nach oben. */
+export interface Top { x0: number; x1: number; z0: number; z1: number; ys: number[] }
+export interface RoomSpots { w: number; d: number; spots: Spot[]; /** Möbel, auf oder in denen Artikel mit festem Platz stehen. */ tops?: Top[]; /** Ab hier ist der Boden frei von Einbauten. */ floorFrom: number; /** Vorn steht ein Sofa: hier endet der freie Boden. */ floorTo?: number; /** Rechts steht ein Bett. */ floorRight?: number; runs?: Run[] }
 
 const GAP = .22, SIDE = .3, MAX_ROWS = 4
 
@@ -18,6 +21,19 @@ export function displaySize(i: Pick<Item, 'h' | 'ar'>, maxW = 3, maxH = 2.2) {
   let h = Math.min(maxH, i.h * (i.h < .45 ? 1.6 : i.h < .7 ? 1.2 : 1)), w = h * i.ar
   if (w > maxW) { w = maxW; h = w / i.ar }
   return { w, h }
+}
+
+/** Ergänzt die Artikel um Modell, Bereich und festen Platz aus dem Grundriss. */
+export function withPlaces<T extends { id: string }>(items: T[], plan: { items?: Record<string, object> }): T[] { return items.map(i => (plan.items?.[i.id] ? { ...i, ...plan.items[i.id] } : i)) }
+/** Das Modell eines Artikels, falls er als 3D-Modell im Raum steht. */
+export const modelOf = (i: Pick<Item, 'model'>) => (i.model ? MODELS[i.model] : undefined)
+/** Größe im Raum: Modelle in echter Größe, Fotos wie displaySize. */
+export function shown(i: Item, s: Spot) { return modelOf(i) ? { w: s.maxW, h: s.maxH } : displaySize(i, s.maxW, s.maxH) }
+/** Fester Platz: steht auf dem Boden oder auf dem Möbel, das dort steht. So schwebt nichts. */
+export function fixedSpot(i: Item, room: RoomSpots): Spot {
+  const a = i.at!, m = modelOf(i), r = (a.r ?? 0) * Math.PI / 180, top = (room.tops ?? []).find(t => a.x > t.x0 && a.x < t.x1 && a.z > t.z0 && a.z < t.z1)
+  const y = top ? top.ys[a.level === undefined ? top.ys.length - 1 : Math.min(a.level, top.ys.length - 1)]! : 0, f = m ? footprint(m, r) : null, s = m ? null : displaySize(i)
+  return { x: a.x, y, z: a.z, maxW: f?.w ?? s!.w, maxH: m?.h ?? s!.h, kind: top ? 'surface' : 'floor', fixed: true, ...(m ? { r, deep: f!.d } : a.r !== undefined ? { n: r } : {}) }
 }
 
 /**
@@ -44,8 +60,21 @@ function fill(items: Item[], room: RoomSpots): [Placed[], Item[]] {
 }
 
 function fillAt(items: Item[], room: RoomSpots, k: number): [Placed[], Item[]] {
-  const out: Placed[] = [], floor: Item[] = [], left: Item[] = [], free = [...room.spots]
-  const take = (kind: Place, hang?: boolean) => { const n = free.findIndex(s => s.kind === kind && (hang === undefined || (s.top !== undefined) === hang)); return n < 0 ? undefined : free.splice(n, 1)[0] }
+  const out: Placed[] = [], floor: Item[] = [], left: Item[] = []; let free = [...room.spots]
+  // Feste Plätze zuerst. Freie Plätze, auf denen dann schon etwas steht, fallen weg.
+  for (const item of items.filter(i => i.at)) {
+    const spot = fixedSpot(item, room); out.push({ item, spot })
+    free = free.filter(s => s.kind === 'wall' || Math.abs(s.y - spot.y) > .2 || Math.abs(s.x - spot.x) > (s.maxW * .7 + spot.maxW) / 2 || Math.abs(s.z - spot.z) > (spot.deep ?? spot.maxW) / 2 + .15)
+  }
+  items = items.filter(i => !i.at)
+  room = { ...room, runs: clear(room, out.filter(p => p.spot.kind === 'floor').map(p => p.spot)) }
+  const take = (kind: Place, hang?: boolean) => { const n = free.findIndex(s => !s.zone && s.kind === kind && (hang === undefined || (s.top !== undefined) === hang)); return n < 0 ? undefined : free.splice(n, 1)[0] }
+  // Bereiche: Jeder Artikel kommt in ein Regal seines Bereichs, Hohes zuerst und nach oben. Was nicht hineinpasst, bleibt im Rondell.
+  const closets = room.spots.some(s => s.kind === 'closet' && s.top === undefined)
+  for (const item of items.filter(i => i.zone && i.place !== 'floor' && i.status !== 'sold').sort((a, b) => displaySize(b).h - displaySize(a).h)) {
+    const n = free.findIndex(s => s.zone === item.zone); if (n >= 0) out.push({ item, spot: free.splice(n, 1)[0]! })
+  }
+  { const zoned = new Set(room.spots.map(s => s.zone).filter(Boolean)); items = items.filter(i => !(i.zone && zoned.has(i.zone) && i.place !== 'floor')) }
   for (const item of items.filter(i => i.place !== 'closet')) {
     if (item.place === 'floor' || item.mount) { floor.push(item); continue }
     const spot = take(item.place)
@@ -54,7 +83,7 @@ function fillAt(items: Item[], room: RoomSpots, k: number): [Placed[], Item[]] {
     else left.push(item)
   }
   for (const item of items) if (item.place === 'closet' && item.status !== 'sold') {
-    const hang = item.kind === 'clothes' && item.type !== 'shoes', spot = take('closet', hang) ?? (hang ? undefined : take('surface'))
+    const hang = item.kind === 'clothes' && item.type !== 'shoes', spot = take('closet', hang) ?? (hang || closets ? undefined : take('surface'))
     if (spot) out.push({ item, spot: spot.top === undefined ? spot : { ...spot, y: spot.top - displaySize(item, spot.maxW, spot.maxH).h } })
   }
   const lined = line(floor, room, out), margin = Math.max(SIDE, lined.left), cap = Math.max(.9, (room.floorRight ?? room.w - Math.max(SIDE, lined.right)) - margin)
@@ -87,6 +116,20 @@ function fillAt(items: Item[], room: RoomSpots, k: number): [Placed[], Item[]] {
     }
   })
   return [out, left]
+}
+
+/** Wandstücke ohne das, was dort schon fest steht. */
+function clear(room: RoomSpots, fixed: Spot[]): Run[] {
+  let runs = room.runs ?? []
+  for (const s of fixed) {
+    const hw = s.maxW / 2 + .12, hd = (s.deep ?? s.maxW) / 2 + .12
+    runs = runs.flatMap(r => {
+      const near = r.side === 'back' ? s.z - hd < .75 : r.side === 'left' ? s.x - hw < .75 : s.x + hw > room.w - .75, [a, b] = r.side === 'back' ? [s.x - hw, s.x + hw] : [s.z - hd, s.z + hd]
+      if (!near || b <= r.from || a >= r.from + r.len) return [r]
+      return [{ ...r, len: a - r.from }, { ...r, from: b, len: r.from + r.len - b }].filter(x => x.len > .4)
+    })
+  }
+  return runs
 }
 
 /** Drehwinkel, um den sich ein Foto an der Wand höchstens zum Betrachter dreht. */

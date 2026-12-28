@@ -7,6 +7,7 @@ import { App } from './App'
 import { Safe } from './Safe'
 import { connect } from './api'
 import type { Item, Plan, Sale } from './types'
+import { withPlaces } from './placement'
 
 const root = createRoot(document.getElementById('root')!)
 const get = async <T,>(f: string): Promise<T> => { const r = await fetch(`./data/${f}.json`, { cache: 'no-cache' }); if (!r.ok) throw new Error(f); return r.json() as Promise<T> }
@@ -16,7 +17,7 @@ function start() {
   // Die Handschrift der Post-its muss vor dem ersten Zeichnen geladen sein.
   const font = Promise.race([document.fonts.load('700 40px Kalam'), new Promise(r => setTimeout(r, 1500))]).catch(() => null)
   Promise.all([get<Sale>('sale'), get<Item[]>('items'), get<Plan>('plan'), font])
-    .then(([sale, items, plan]) => root.render(<Safe sale={sale} items={items}><App sale={sale} items={items} plan={plan} api={connect(sale.backend)} /></Safe>))
+    .then(([sale, raw, plan]) => { const items = withPlaces(raw, plan); root.render(<Safe sale={sale} items={items}><App sale={sale} items={items} plan={plan} api={connect(sale.backend)} /></Safe>) })
     .catch(() => root.render(<div className="boot"><p>The item list could not be loaded.</p><button className="btn" onClick={start}>Try again</button></div>))
 }
 start()

@@ -4,7 +4,7 @@ import { noGuide } from './noguide.mjs'
 import { preview } from 'vite'
 import { mkdirSync, readFileSync } from 'node:fs'
 mkdirSync('tests/output', { recursive: true })
-const server = await preview({ preview: { port: 4397 }, logLevel: 'silent' }), U = server.resolvedUrls.local[0], all = JSON.parse(readFileSync('public/data/items.json')).filter(i => i.credit || Number(i.id) < 105), bike = all.find(i => i.mount)
+const server = await preview({ preview: { port: 4397 }, logLevel: 'silent' }), U = server.resolvedUrls.local[0], all = JSON.parse(readFileSync('public/data/items.json')).filter(i => i.credit || Number(i.id) < 105), bike = all.find(i => i.mount), plan = JSON.parse(readFileSync('public/data/plan.json'))
 const sale = { title: 'Test', intro: '', area: 'Test', lastDay: '2099-01-10', contact: {}, payment: ['cash'], daily: [{ from: '09:00', to: '12:00' }], backend: { demo: true } }
 const side = `<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="600" fill="none" stroke="#7fae8c" stroke-width="22"><g stroke="#222" stroke-width="24"><circle cx="190" cy="410" r="175"/><circle cx="830" cy="410" r="175"/><path d="M700 40h130M755 40v90M270 60h-90q-60 60 10 90"/></g><path d="M190 410 280 90M290 150 745 140M300 190 540 420M745 130 690 420H540M690 420h140L745 170"/></svg>`
 let ok = 0, bad = 0; const is = (n, v, i = '') => { v ? ok++ : bad++; if (!v) console.log('FEHL', n, i) }
@@ -12,6 +12,8 @@ const browser = noGuide(await chromium.launch({ args: ['--use-gl=angle', '--use-
 async function look(name, o, change = {}, photo) {
   const c = await browser.newContext({ reducedMotion: 'reduce', ...o }), items = all.map(i => (i.id === bike.id ? { ...i, ...change } : i)), errs = []
   await c.route('**/data/items.json', r => r.fulfill({ json: items })); await c.route('**/data/sale.json', r => r.fulfill({ json: sale }))
+  // Ohne feste Plätze und Modelle aus dem Grundriss: Hier geht es um die Halterung für Fotos.
+  await c.route('**/data/plan.json', r => r.fulfill({ json: { rooms: plan.rooms } }))
   if (photo) await c.route(`**/cut/${bike.id}.webp`, r => r.fulfill({ contentType: 'image/svg+xml', body: photo }))
   const p = await c.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(`${U}#${bike.room}`)
   const ready = () => p.waitForFunction(() => { const i = window.__scene?.info; return i && i.nodes > 0 && i.loaded === i.nodes }, null, { timeout: 20000 }).then(() => p.waitForTimeout(400))
