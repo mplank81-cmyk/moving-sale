@@ -5,7 +5,7 @@ import type { Kit } from './decor'
  * Maße in Metern. Ursprung: Mitte der Standfläche auf dem Boden. Die Vorderseite zeigt nach +z.
  * Ein Modell zeigt nur, was zum Artikel gehört, und nie einen besseren Zustand als das Foto.
  */
-export interface Model { w: number; d: number; h: number; /** Steht frei im Raum, man geht darum herum. Alles andere hat eine Rückseite und steht gerade vor einer Wand. */ free?: boolean; build(k: Kit): void }
+export interface Model { w: number; d: number; h: number; /** Steht frei im Raum, man geht darum herum. Alles andere hat eine Rückseite und steht gerade vor einer Wand. */ free?: boolean; /** Liegt flach, die Höhe am Artikel meint dann die Länge. */ lies?: boolean; build(k: Kit): void }
 
 const BLACK = '#2a2c2f', STEEL = '#b9bec3'
 type P3 = readonly [number, number, number]
@@ -238,6 +238,31 @@ export const MODELS: Record<string, Model> = {
     const sage = '#8fb9ae'
     k.cyl(.036, .034, .075, -.02, .0375, 0, sage, 0, 0, 20); k.cyl(.047, .043, .125, -.02, .1375, 0, sage, 0, 0, 20); k.cyl(.0475, .0475, .012, -.02, .206, 0, '#b9bec3', 0, 0, 20); k.cyl(.049, .048, .034, -.02, .229, 0, '#e3d5e4', 0, 0, 20)
     k.torus(.045, .009, .03, .14, 0, sage, 0, 0, Math.PI, -Math.PI / 2)
+  } },
+
+  /** 154: zwei flache runde Servierschalen mit fünf Fächern und grünem Rand, nebeneinander. */
+  dipbowls: { w: .64, d: .31, h: .04, free: true, lies: true, build(k) {
+    for (const x of [-.165, .165]) {
+      k.lathe([[0, 0], [.13, 0], [.15, .035], [.143, .035], [.125, .008], [0, .008]], x, 0, 0, '#f4f2ec', 28); k.torus(.1465, .004, x, .035, 0, '#4f7a5c', Math.PI / 2)
+      k.torus(.05, .004, x, .03, 0, '#f4f2ec', Math.PI / 2); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + .6; k.box(.09, .024, .006, x + Math.cos(a) * .096, .008, Math.sin(a) * .096, '#f4f2ec', 0, -a) }
+    }
+  } },
+
+  /** 146: zehn dünne Mappen mit Reitern, flach gestapelt und leicht versetzt. Farben wie auf dem Foto. */
+  folders: { w: .3, d: .25, h: .05, free: true, lies: true, build(k) {
+    const c = ['#efe6b4', '#efe6b4', '#c9c2ae', '#c9c2ae', '#3f7f8c', '#3f7f8c', '#3f7f8c', '#7a2f48', '#7a2f48', '#7d5aa6']
+    c.forEach((col, i) => { const x = ((i * 7) % 5 - 2) * .006, z = ((i * 3) % 4 - 1.5) * .004, a = ((i * 5) % 3 - 1) * .03; k.box(.29, .0045, .225, x, i * .005, z, col, 0, a); k.box(.07, .0045, .014, x - .09 + (i % 3) * .09, i * .005, z - .118, col, 0, a) })
+  } },
+
+  /** 108: kleine Lampe in der blauen Originalschachtel, steht gerade. */
+  echoglow: { w: .11, d: .11, h: .13, free: true, build(k) {
+    k.box(.11, .13, .11, 0, 0, 0, '#1ea5dc', .004); k.cyl(.034, .034, .004, 0, .055, .056, '#f3ead2', Math.PI / 2, 0, 20); k.box(.07, .012, .003, 0, .105, .056, '#ffffff', 0)
+  } },
+
+  /** 145: kleine schwarze Hantel mit sechseckigen Köpfen, liegt auf dem Boden. */
+  dumbbell: { w: .17, d: .075, h: .075, free: true, lies: true, build(k) {
+    for (const s of [-1, 1]) k.cyl(.0375, .0375, .05, s * .06, .0375, 0, '#232528', 0, Math.PI / 2, 6)
+    k.cyl(.014, .014, .08, 0, .0375, 0, '#2f3134', 0, Math.PI / 2, 10)
   } },
 }
 

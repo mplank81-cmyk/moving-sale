@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import type { Item, Plan, RoomDef } from './types'
 import { ZONES } from './types'
-import { arrange, fixedSpot, modelOf, withPlaces } from './placement'
+import { arrange, fixedSpots, modelOf, ordered, withPlaces } from './placement'
 import { fixturesOf, spotsOf, WALL_T } from './fixtures'
 import { MODELS } from './models'
 
@@ -13,7 +13,8 @@ const room = (id: string) => plan.rooms.find(r => r.id === id)!
 interface Box { x0: number; x1: number; z0: number; z1: number; y0: number; y1: number; name: string }
 const cross = (a: Box, b: Box, gap = 0) => a.x0 < b.x1 - gap && b.x0 < a.x1 - gap && a.z0 < b.z1 - gap && b.z0 < a.z1 - gap && a.y0 < b.y1 - .01 && b.y0 < a.y1 - .01
 /** Standfläche und Höhe eines Artikels mit festem Platz. */
-function boxOf(i: Item): Box { const s = fixedSpot(i, spotsOf(room(i.room))), side = !s.deep && !!((i.at!.r ?? 0) % 180), d0 = s.deep ?? Math.min(s.maxW, .12), w = side ? d0 : s.maxW, d = side ? s.maxW : d0; return { x0: s.x - w / 2, x1: s.x + w / 2, z0: s.z - d / 2, z1: s.z + d / 2, y0: s.y, y1: s.y + s.maxH, name: `#${i.id} ${i.title}` } }
+const spotOf = (i: Item) => fixedSpots(all.filter(o => o.room === i.room), spotsOf(room(i.room))).get(i.id)!
+function boxOf(i: Item): Box { const s = spotOf(i), side = !s.deep && !!((i.at!.r ?? 0) % 180), d0 = s.deep ?? Math.min(s.maxW, .12), w = side ? d0 : s.maxW, d = side ? s.maxW : d0; return { x0: s.x - w / 2, x1: s.x + w / 2, z0: s.z - d / 2, z1: s.z + d / 2, y0: s.y, y1: s.y + s.maxH, name: `#${i.id} ${i.title}` } }
 /** Der Raum samt Nischen, die zu ihm gehören. */
 const parts = (r: RoomDef) => [r, ...plan.rooms.filter(x => x.partOf === r.id)]
 const fixed = all.filter(i => i.at)
@@ -21,12 +22,14 @@ const fixed = all.filter(i => i.at)
 describe('Platzregeln', () => {
   test('jedes Modell und jeder Bereich ist bekannt, jeder Platz gehört zu einem Artikel', () => {
     const ids = new Set(read<Item[]>('items').map(i => i.id))
-    for (const [id, p] of Object.entries(plan.items ?? {})) { expect(ids.has(id), `#${id} steht im Grundriss, aber nicht in items.json`).toBe(true); if (p.model && p.model !== 'box') expect(MODELS[p.model], `Modell ${p.model} für #${id}`).toBeDefined(); if (p.zone) expect(ZONES[p.zone], `Bereich ${p.zone} für #${id}`).toBeDefined() }
+    for (const [id, p] of Object.entries(plan.items ?? {})) { expect(ids.has(id), `#${id} steht im Grundriss, aber nicht in items.json`).toBe(true); if (p.model && p.model !== 'box' && p.model !== 'flat') expect(MODELS[p.model], `Modell ${p.model} für #${id}`).toBeDefined(); if (p.zone) expect(ZONES[p.zone], `Bereich ${p.zone} für #${id}`).toBeDefined() }
   })
   test('Schwerkraft: nichts schwebt, alles steht auf dem Boden oder ganz auf einem Möbel', () => {
     for (const i of fixed) {
       const b = boxOf(i), tops = spotsOf(room(i.room)).tops ?? []
       if (b.y0 === 0) continue
+      // Entweder auf einem Möbel oder auf einem anderen Artikel, etwa dem Sideboard.
+      const on = fixed.filter(o => o !== i && o.room === i.room).map(boxOf).find(o => Math.abs(o.y1 - b.y0) < .001 && b.x0 >= o.x0 - .02 && b.x1 <= o.x1 + .02 && b.z0 >= o.z0 - .02 && b.z1 <= o.z1 + .02); if (on) continue
       const t = tops.find(t => i.at!.x > t.x0 && i.at!.x < t.x1 && i.at!.z > t.z0 && i.at!.z < t.z1)
       expect(t, `${b.name} steht auf Höhe ${b.y0} ohne Möbel darunter`).toBeDefined(); expect(t!.ys, b.name).toContain(b.y0)
       expect(b.x0 >= t!.x0 - .02 && b.x1 <= t!.x1 + .02 && b.z0 >= t!.z0 - .02 && b.z1 <= t!.z1 + .02, `${b.name} ragt über das Möbel hinaus`).toBe(true)
@@ -77,7 +80,7 @@ describe('Platzregeln', () => {
     for (const r of plan.rooms) for (const f of r.fixtures ?? []) if (f.kind === 'rack') check(`Regal ${f.zone} in ${r.id}`, r, f.x + f.w / 2, f.z + f.d / 2, f.turn ?? 0, (f.turn ?? 0) % 180 ? f.w : f.d)
   })
   test('echte Größe: Modelle sind so hoch wie der Artikel', () => {
-    for (const i of all) { const m = modelOf(i); if (!m || i.model === 'ebike') continue; expect(m.h / i.h, `#${i.id} ${i.title}: Modell ${m.h} m, Artikel ${i.h} m`).toBeGreaterThan(.7); expect(m.h / i.h, `#${i.id} ${i.title}: Modell ${m.h} m, Artikel ${i.h} m`).toBeLessThan(1.45) }
+    for (const i of all) { const m = modelOf(i); if (!m || m.lies || i.model === 'ebike') continue; expect(m.h / i.h, `#${i.id} ${i.title}: Modell ${m.h} m, Artikel ${i.h} m`).toBeGreaterThan(.7); expect(m.h / i.h, `#${i.id} ${i.title}: Modell ${m.h} m, Artikel ${i.h} m`).toBeLessThan(1.45) }
   })
   test('Großes steht fest: Jeder echte Bodenartikel hat einen festen Platz und ein Modell', () => {
     for (const i of real) if (i.place === 'floor' || i.mount) { expect(i.at, `#${i.id} ${i.title} braucht einen festen Platz`).toBeDefined(); expect(modelOf(i), `#${i.id} ${i.title} braucht ein Modell`).toBeDefined() }
@@ -93,6 +96,27 @@ describe('Platzregeln', () => {
       if (i.kind === 'book' || i.type === 'shoes') expect(s.y, `#${i.id} ${i.title} steht nicht im Regal`).toBeGreaterThan(0)
       if (i.place === 'closet' && room(i.room).type === 'kitchen') expect(s.kind, `#${i.id} ${i.title} gehört in den Küchenschrank`).toBe('closet')
     }
+  })
+  test('was in echt liegt, liegt flach: Schalen, Tablett und Kuchenformen stehen nicht aufrecht', () => {
+    for (const id of ['151', '152', '153', '154']) { const i = real.find(x => x.id === id)!; expect(i.model === 'flat' || modelOf(i)?.lies, `#${id} ${i.title}`).toBeTruthy(); expect(i.at, `#${id}`).toBeDefined() }
+  })
+  test('kein stiller Überlauf: Was in Schrank oder Regal gehört, steht dort oder nur im Rondell, nie auf einer anderen Fläche', () => {
+    for (const r of plan.rooms) {
+      const sp = spotsOf(r), closets = sp.spots.some(s => s.kind === 'closet' && s.top === undefined), zones = new Set(sp.spots.map(s => s.zone).filter(Boolean))
+      for (const p of arrange(real.filter(i => i.room === r.id), sp).flat()) {
+        if (p.item.place !== 'closet' || p.spot.fixed) continue
+        if (p.item.zone && zones.has(p.item.zone)) expect(p.spot.zone, `#${p.item.id}`).toBe(p.item.zone); else if (closets) expect(p.spot.kind, `#${p.item.id} ${p.item.title} steht außerhalb des Schranks`).toBe('closet')
+        expect(p.item.show, `#${p.item.id} sollte nur im Rondell sein`).not.toBe(false)
+      }
+    }
+  })
+  test('sichtbare Plätze und Rondell: Wertvolles zuerst, Zusammengehöriges direkt hintereinander, Verkauftes gibt seinen Platz frei', () => {
+    const k = ordered(real.filter(i => i.room === 'kitchen' && i.place === 'closet')), at = (id: string) => k.findIndex(i => i.id === id)
+    for (const [a, b] of [['109', '110'], ['157', '158']] as const) expect(Math.abs(at(a) - at(b)), `#${a} und #${b} gehören zusammen`).toBeLessThanOrEqual(2)
+    const top = ordered([{ id: 'a', price: 5 }, { id: 'b', price: 50, group: 'g' }, { id: 'c', price: 20 }, { id: 'd', price: 1, group: 'g' }]).map(i => i.id); expect(top).toEqual(['b', 'd', 'c', 'a'])
+    const r = room('kitchen'), mine = real.filter(i => i.room === 'kitchen'), shown = (list: Item[]) => arrange(list, spotsOf(r))[0]!.filter(p => p.spot.kind === 'closet').map(p => p.item.id)
+    const before = shown(mine), sold = before[0]!, after = shown(mine.map(i => (i.id === sold ? { ...i, status: 'sold' as const } : i)))
+    expect(after).not.toContain(sold); expect(after.length).toBe(Math.min(before.length, mine.filter(i => i.place === 'closet' && i.show !== false).length - 1))
   })
   test('Kinderzimmer: jeder Artikel hat einen Bereich, und jeder Bereich hat Platz für alle seine Artikel', () => {
     const r = room('bedroom2'), mine = real.filter(i => i.room === 'bedroom2'), spots = spotsOf(r).spots, placed = arrange(mine, spotsOf(r))

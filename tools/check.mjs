@@ -17,7 +17,7 @@ for (const i of items) {
 // Modell, Bereich und fester Platz: am Artikel oder im Grundriss unter "items". Die Platzregeln selbst prüft src/rooms.test.ts.
 const models = new Set([...readFileSync(at('src/models.ts'), 'utf8').matchAll(/^  (\w+): \{ w:/gm)].map(m => m[1])), zones = new Set([...readFileSync(at('src/types.ts'), 'utf8').matchAll(/(\w+): \{ name: '/g)].map(m => m[1]))
 for (const [id, p] of [...items.map(i => [i.id, i]), ...Object.entries(plan.items ?? {})]) {
-  need(p.model === undefined || p.model === 'box' || models.has(p.model), `#${id}: Modell „${p.model}“ gibt es nicht in src/models.ts`)
+  need(p.model === undefined || p.model === 'box' || p.model === 'flat' || models.has(p.model), `#${id}: Modell „${p.model}“ gibt es nicht in src/models.ts`)
   need(p.zone === undefined || zones.has(p.zone), `#${id}: Bereich „${p.zone}“ gibt es nicht (ZONES in src/types.ts)`)
   need(p.at === undefined || ([p.at.x, p.at.z, p.at.r ?? 0, p.at.level ?? 0].every(Number.isFinite) && Math.abs(p.at.x) < 20 && Math.abs(p.at.z) < 20), `#${id}: at braucht x und z in Metern, dazu wahlweise r in Grad und level`)
   need(p.deep === undefined || (p.deep > 0 && p.deep < .5), `#${id}: deep ist die Tiefe eines Quaders in Metern`)

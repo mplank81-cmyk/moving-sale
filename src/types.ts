@@ -34,7 +34,7 @@ export const ZONES: Record<string, { name: string; sub?: string }> = {
   baby: { name: 'Baby and toddler', sub: 'our guess: ages 0 to 2' }, preschool: { name: 'Preschool', sub: 'our guess: ages 3 to 5' }, pretend: { name: 'Pretend play' },
   games: { name: 'Puzzles, games and crafts' }, books: { name: 'Books' },
 }
-export interface Plan { rooms: RoomDef[]; /** Platzierung je Artikelnummer: Modell, Bereich und fester Platz. Steht hier statt in items.json, damit Grundriss und Plätze zusammen bleiben. */ items?: Record<string, Pick<Item, 'model' | 'zone' | 'at' | 'deep'>> }
+export interface Plan { rooms: RoomDef[]; /** Platzierung je Artikelnummer: Modell, Bereich und fester Platz. Steht hier statt in items.json, damit Grundriss und Plätze zusammen bleiben. */ items?: Record<string, Pick<Item, 'model' | 'zone' | 'at' | 'deep' | 'show' | 'group' | 'front'>> }
 
 export type Place = 'floor' | 'surface' | 'closet' | 'wall'
 export type Status = 'available' | 'pending' | 'sold'
@@ -57,7 +57,10 @@ export interface Item {
   /** Steht als 3D-Modell im Raum statt als Foto: Name aus src/models.ts, oder "box" für einen Quader mit dem Foto auf der Vorderseite. */ model?: string
   /** Bereich im Raum, z. B. im Kinderzimmer: baby, preschool, pretend, games, books. Regale mit demselben Bereich nehmen den Artikel auf. */ zone?: string
   /** Fester Platz im Raum in Metern, gemessen wie die Einbauten. r: Drehung in Grad, 0 = Vorderseite nach vorn, 90 = nach rechts. level: Boden eines Regals von unten gezählt, ohne Angabe obenauf. */ at?: { x: number; z: number; r?: number; level?: number }
-  /** Tiefe eines Quaders (model "box") in Metern. */ deep?: number
+  /** Tiefe eines Quaders (model "box") oder Dicke eines liegenden Teils (model "flat") in Metern. */ deep?: number
+  /** false: nur im Rondell, nicht im offenen Schrank oder Regal. Für schwach fotografierte oder unscheinbare Teile. */ show?: boolean
+  /** Zusammengehöriges: steht nebeneinander und folgt im Rondell direkt aufeinander. */ group?: string
+  /** Es gibt eine gerade Vorderansicht in front/<id>.webp, die auf die Vorderseite des Modells gelegt wird. */ front?: boolean
   size?: string; condition?: string; note?: string; tags?: string[]
   /** Zusätzliche Fotos in photos/. Standard ist photos/<id>.webp. */
   more?: string[]

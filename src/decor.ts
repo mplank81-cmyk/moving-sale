@@ -87,7 +87,7 @@ export function cosy(f: Fixture): Kit {
   return k
 }
 /** Höhe der Schildmitte über dem Regal und Maße des Schilds. */
-export const SIGN = { up: .42, w: .82, h: .26 }
+export const SIGN = { up: .3, w: .56, h: .18 }
 /** Offenes Regal oder niedriger Tisch für einen Bereich, helles Holz wie die übrige Kulisse. */
 export function rack(f: Extract<Fixture, { kind: 'rack' }>): Kit {
   const k = new Kit(), side = !!((f.turn ?? 0) % 180), L = side ? f.d : f.w, T = side ? f.w : f.d, wood = '#ecdfca'
@@ -97,7 +97,6 @@ export function rack(f: Extract<Fixture, { kind: 'rack' }>): Kit {
     for (const y of [...f.levels, f.h - .022]) k.box(L - .04, .022, T - .01, 0, y, .003, wood, .004)
     k.box(L - .03, f.h - .03, .012, 0, .01, -T / 2 + .008, '#f5efe5', 0)
   }
-  if (f.sign) for (const s of [-1, 1]) k.box(.014, SIGN.up, .014, s * .28, f.h - .01, -T / 2 + .03, wood, .003)
   k.move(f.x + f.w / 2, 0, f.z + f.d / 2, (f.turn ?? 0) * Math.PI / 180)
   return k
 }

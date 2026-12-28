@@ -3,6 +3,8 @@ import type { Item, Plan } from './types'
 import type { Scene } from './scene'
 import { GUIDES, HAND, avatar } from './avatars'
 import { Leader, TALL } from './leader'
+import { GROUPS, groupOf, minutes, route, type Group, type Stop } from './tour'
+import { money } from './message'
 
 const KEY = 'moving-sale-guide-v1'
 /** id: gewählte Figur, null: ausgeschaltet, undefined: noch nicht gefragt. game: Sternensuche für Kinder, undefined: noch nicht gefragt. stars: Räume, deren Stern gefunden ist. */
@@ -20,8 +22,8 @@ export const until = (day: string, now = new Date()) => { const [y, m, d] = day.
 const starRooms = (rooms: Plan['rooms'], items: Item[]) => { const rank = ['living', 'bedroom', 'kitchen', 'garage', 'balcony', 'bath']; return rooms.filter(r => r.name && rank.includes(r.type) && items.some(i => i.room === r.id)).sort((a, b) => rank.indexOf(a.type) - rank.indexOf(b.type)).slice(0, 5).map(r => r.id) }
 
 /** Figur, die durch die Wohnung führt: läuft im Raum mit und zeigt auf Artikel und Schränke. Lädt zum Schauen ein, nie zum Reservieren. Die Sternensuche gibt es nur auf Wunsch. */
-export function Guide({ scene, rooms, room, busy, walking, enter, items, seen, closet, lastDay, go, toggle }: { scene: RefObject<Scene | null>; rooms: Plan['rooms']; room: string | null; /** Artikel oder Schrank offen: Platz machen. */ busy: boolean; /** Läuft gerade von der Übersicht zur Eingangstür. */ walking: boolean; /** Zur Eingangstür und dann in diesen Raum. */ enter: (room: string) => void; items: Item[]; /** Artikel, die gerade frei im Raum stehen. */ seen: Item[]; closet: { n: number; what: string; /** Hat Türen, lässt sich also auch leer öffnen. */ doored: boolean; open: boolean }; lastDay: string; go: (h: string) => void; toggle: (room: string) => boolean }) {
-  const [me, setMe] = useState(load), [open, setOpen] = useState(false), [step, setStep] = useState(0), [note, setNote] = useState<string | null>(null), [quiet, setQuiet] = useState(false), [greeted, setGreeted] = useState(false), [full, setFull] = useState(false)
+export function Guide({ scene, rooms, room, busy, walking, enter, items, seen, closet, lastDay, go, toggle, open, setOpen, play: tourOn }: { /** Auswahl offen: Was suchst du, und wer führt? */ open: boolean; setOpen: (o: boolean) => void; play: (want: Group[]) => void; scene: RefObject<Scene | null>; rooms: Plan['rooms']; room: string | null; /** Artikel oder Schrank offen: Platz machen. */ busy: boolean; /** Läuft gerade von der Übersicht zur Eingangstür. */ walking: boolean; /** Zur Eingangstür und dann in diesen Raum. */ enter: (room: string) => void; items: Item[]; /** Artikel, die gerade frei im Raum stehen. */ seen: Item[]; closet: { n: number; what: string; /** Hat Türen, lässt sich also auch leer öffnen. */ doored: boolean; open: boolean }; lastDay: string; go: (h: string) => void; toggle: (room: string) => boolean }) {
+  const [me, setMe] = useState(load), [want, setWant] = useState<Group[]>([]), [step, setStep] = useState(0), [note, setNote] = useState<string | null>(null), [quiet, setQuiet] = useState(false), [greeted, setGreeted] = useState(false), [full, setFull] = useState(false)
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(me)) } catch { /* nur Komfort */ } }, [me])
   // Vor der Auswahl winkt die erste Figur.
   const fresh = me.id === undefined, g = GUIDES.find(x => x.id === me.id) ?? (fresh && !room ? GUIDES[0] : undefined), game = !!me.game
@@ -37,7 +39,7 @@ export function Guide({ scene, rooms, room, busy, walking, enter, items, seen, c
   const tips: Tip[] = !g ? [] : !room ? [onward, { say: 'You can open closets and cabinets, too. Tap them and peek inside!' }, ...(game && found < stars.length ? [{ say: `${stars.length - found} of my stars ${stars.length - found === 1 ? 'is' : 'are'} still hiding. Can you help me look?` }] : [])]
     : [...ask, ...(closet.n && !closet.open ? [{ say: closet.doored ? `Let’s open the ${closet.what}! ${closet.n} ${closet.n === 1 ? 'thing' : 'things'} inside.` : `Let’s look through the ${closet.what}! ${closet.n} ${closet.n === 1 ? 'thing' : 'things'} here.`, at: { closet: room }, act: { label: closet.doored ? 'Open it' : 'Show me', run: () => void toggle(room) } }] : []), ...seen.slice(0, 1).map(look), ...(hidden ? [{ say: 'A star is hiding in this room. Drag to look around!', at: { star: room } }] : []), ...seen.slice(1, 5).map((i, k) => look(i, k + 1)), ...(!closet.n && closet.doored && !closet.open ? [{ say: `This ${closet.what} opens, too. Try it!`, at: { closet: room }, act: { label: 'Open it', run: () => { toggle(room); setNote('Nothing in here yet. We are still adding things!') } } }] : []), onward]
   function look(i: Item, k: number): Tip { return { say: `${LOOK[k % LOOK.length]} ${short(i.title)}`, at: { item: i.id }, act: { label: 'Show me', run: () => go(`item-${i.id}`) } } }
-  const invite = !room && !greeted && !walking, start = () => { if (fresh) setOpen(true); else enter(next?.id ?? stars[0] ?? rooms[0]!.id) }
+  const invite = !room && !greeted && !walking, start = () => setOpen(true)
   const tip = tips[step % (tips.length || 1)], at = note || !room ? undefined : tip?.at
   useEffect(() => { setStep(0); setNote(null); setQuiet(false); setFull(false); if (room) setGreeted(true) }, [room])
   // Nach dem Schließen eines Artikels geht es mit dem nächsten Hinweis weiter.
@@ -82,17 +84,25 @@ export function Guide({ scene, rooms, room, busy, walking, enter, items, seen, c
     raf = requestAnimationFrame(f); return () => cancelAnimationFrame(raf)
   }, [on, scene])
   const collect = () => { if (!room) return; const n = found + 1; setMe(m => ({ ...m, stars: [...m.stars, room] })); setQuiet(false); setNote(n >= stars.length ? 'You found all the stars! Now you know this home by heart.' : YAY[n - 1 + (5 - stars.length)] ?? 'A star!') }
-  const pick = (id: string | null) => { setMe(m => ({ ...m, id })); setOpen(false); setQuiet(false); setNote(null); setStep(0); if (id && !room && !greeted) enter(next?.id ?? stars[0] ?? rooms[0]!.id) }
+  const pick = (id: string | null) => { setMe(m => ({ ...m, id })); if (id === null) setOpen(false); setQuiet(false); setNote(null); setStep(0) }
+  // Ohne Auswahl führt die erste Figur.
+  const own = () => { setMe(m => ({ ...m, id: m.id ?? GUIDES[0]!.id })); setOpen(false) }, alone = () => { own(); if (!room && !greeted) enter(next?.id ?? stars[0] ?? rooms[0]!.id) }
+  const groups = GROUPS.map(x => ({ ...x, n: items.filter(i => i.status === 'available' && groupOf(i) === x.id).length })).filter(x => x.n), wish = want.filter(w => groups.some(x => x.id === w))
 
-  if (busy) return null
   if (open) return <section className="guides" aria-labelledby="guides">
-    <h2 id="guides">Pick your guide</h2><p>Your new friend shows you around.</p>
-    <ul>{GUIDES.map(x => <li key={x.id}><button type="button" className={x.move} onClick={() => pick(x.id)}><Art id={x.id} /><b>{x.name}</b></button></li>)}</ul>
+    <button type="button" className="gx" aria-label="Close" onClick={() => setOpen(false)}>×</button>
+    <h2 id="guides">What are you looking for?</h2><p>Pick as many as you like, or none to see it all.</p>
+    <div className="cats">{groups.map(x => <button type="button" key={x.id} aria-pressed={wish.includes(x.id)} onClick={() => setWant(w => (w.includes(x.id) ? w.filter(y => y !== x.id) : [...w, x.id]))}><i aria-hidden="true">{x.icon}</i> {x.name} <span>{x.n}</span></button>)}</div>
+    <div className="goes"><button type="button" className="btn note play" disabled={!groups.length} onClick={() => { own(); tourOn(wish) }}>▶ Play the tour <small>about {minutes(route(rooms, items, wish))} min</small></button>
+      <button type="button" className="link" onClick={alone}>Look around on my own</button></div>
+    <h3>Who shows you around?</h3>
+    <ul>{GUIDES.map((x, k) => <li key={x.id}><button type="button" className={x.move} aria-pressed={me.id ? me.id === x.id : !k} onClick={() => pick(x.id)}><Art id={x.id} /><b>{x.name}</b></button></li>)}</ul>
     {!fresh && !!stars.length && <button type="button" className="link" onClick={() => play(!game)}>{game ? 'Stop the star game' : 'For kids: play the star game'}</button>}
-    <button type="button" className="link" onClick={() => pick(null)}>{g && !fresh ? 'Turn the guide off' : 'No thanks, I will look around myself'}</button>
+    {me.id !== null && <button type="button" className="link" onClick={() => pick(null)}>{g && !fresh ? 'Turn the guide off' : 'No guide, thanks'}</button>}
   </section>
+  if (busy) return null
   if (!g) return <button type="button" className="getguide" aria-label="Pick a guide who shows you around" onClick={() => setOpen(true)}><Art id="cozy" /></button>
-  const day = until(lastDay), text = walking ? (fresh ? 'Follow me!' : `${g.name} here. Follow me to the front door!`) : invite ? (fresh ? `Hey! ${day ? `Everything has to go by ${day}, so be quick! ` : ''}Tap me and we start at the front door.` : `Hey, it is me, ${g.name}! ${day ? `Everything has to go by ${day}. ` : ''}Tap me and we go in.`) : note ?? tip?.say
+  const day = until(lastDay), text = walking ? (fresh ? 'Follow me!' : `${g.name} here. Follow me to the front door!`) : invite ? (fresh ? `Hey! ${day ? `Everything has to go by ${day}, so be quick! ` : ''}Tap me and I will show you around.` : `Hey, it is me, ${g.name}! ${day ? `Everything has to go by ${day}. ` : ''}Tap me and I will show you around.`) : note ?? tip?.say
   const act: Act | undefined = invite ? { label: 'Let’s go', run: start } : note || walking ? undefined : tip?.act, shy = quiet && !invite && !walking
   return <div className={`guide ${room ? 'in' : ''}`} ref={root}>
     {hidden && <button type="button" className="gstar" ref={star} aria-label="A star! Collect it" onClick={collect}><i>★</i></button>}
@@ -100,8 +110,29 @@ export function Guide({ scene, rooms, room, busy, walking, enter, items, seen, c
       <span className={`turn ${invite ? 'come' : ''}`}><span className={`${g.move} ${invite || walking ? 'hello wave' : note ? 'cheer' : at ? 'point' : quiet ? '' : 'hello'} ${note && game && found === stars.length ? 'dance' : ''}`}><Art id={g.id} /></span></span></button>
     {at && !at.star && <span className="ghand" ref={hand} aria-hidden="true"><i dangerouslySetInnerHTML={{ __html: HAND }} /></span>}
     <div className={`gsay ${invite ? 'come' : walking ? 'going' : ''}`} role="status" ref={say} hidden={shy}>{!shy && <><p>{text}</p>
-      {!walking && <div>{act && <button type="button" className="btn note" onClick={act.run}>{act.label}</button>}{asking && !invite ? <button type="button" className="link" onClick={tip!.no!.run}>{tip!.no!.label}</button> : <>{!invite && (full || !room) && <button type="button" className="link" onClick={more}>Next</button>}{!(invite && fresh) && (full || !room) && <button type="button" className="link" aria-label="Change guide" onClick={() => setOpen(true)}>Change</button>}</>}</div>}
+      {!walking && <div>{act && <button type="button" className="btn note" onClick={act.run}>{act.label}</button>}{asking && !invite ? <button type="button" className="link" onClick={tip!.no!.run}>{tip!.no!.label}</button> : <>{!invite && (full || !room) && <button type="button" className="link" onClick={more}>Next</button>}{!(invite && fresh) && (full || !room) && <button type="button" className="link" aria-label="Guided tour and change guide" onClick={() => setOpen(true)}>▶ Tour</button>}</>}</div>}
       {!invite && !walking && <button type="button" className="gx" aria-label="Hide this message" onClick={() => { if (asking) play(false); setQuiet(true) }}>×</button>}</>}</div>
     {game && !invite && !walking && <span className="gcount" role="img" aria-label={`${found} of ${stars.length} stars found`}>★ {found}/{stars.length}</span>}
   </div>
+}
+
+export interface Playing { stops: Stop[]; at: number; on: boolean }
+/** Leiste unter dem Bild, während die Führung läuft: Figur, was gerade zu sehen ist, Pause, nächster Raum, beenden. */
+export function TourBar({ tour, set, rooms, items, what, show, again }: { tour: Playing; set: (t: Playing | null) => void; rooms: Plan['rooms']; items: Item[]; what: (room: string) => { name: string; doored: boolean }; show: (id: string) => void; again: () => void }) {
+  const [id] = useState(() => load().id ?? GUIDES[0]!.id), g = GUIDES.find(x => x.id === id) ?? GUIDES[0]!, s = tour.stops[tour.at]!, i = 'id' in s ? items.find(x => x.id === s.id) : undefined
+  const things = (n: number) => `${n} ${n === 1 ? 'thing' : 'things'}`, room = 'room' in s ? rooms.find(r => r.id === s.room)?.name ?? '' : '', w = 'room' in s ? what(s.room) : null
+  const inside = tour.stops.flatMap((x, k) => (x.kind === 'room' ? [k] : [])), next = tour.stops.findIndex((x, k) => k > tour.at && (x.kind === 'room' || x.kind === 'end')), end = s.kind === 'end', back = inside.filter(k => k < tour.at).at(-1) ?? 0
+  const text = s.kind === 'room' ? `${room}! ${things(s.n)} for you here.` : s.kind === 'open' ? (w!.doored ? `Let’s open the ${w!.name}: ${things(s.n)} inside.` : `Let’s look through the ${w!.name}: ${things(s.n)}.`) : s.kind === 'end' ? 'That was the tour! Now look around on your own, tap anything you like.' : ''
+  return <section className={`tour ${tour.on ? 'on' : ''}`} aria-label="Guided tour">
+    <span className={`face ${g.move} ${tour.on ? 'hello' : ''} ${end ? 'dance cheer' : s.kind === 'open' ? 'wave' : ''}`} aria-hidden="true"><Art id={g.id} /></span>
+    <div className="said"><p role={i ? undefined : 'status'}>{i ? <><strong>{i.title}</strong> <b>{money(i.price)}</b></> : text}</p>
+      <small>{end ? '' : <>{tour.on ? '' : 'Paused. '}{i && room}{i && 'rest' in s && s.rest ? `, ${s.rest} more in the ${w!.name}` : ''}{!i && `Room ${inside.filter(k => k <= tour.at).length} of ${inside.length}`}</>}</small></div>
+    <div className="keys">{end ? <><button type="button" className="btn note" onClick={() => set(null)}>Look around</button><button type="button" className="btn" onClick={again}>Play again</button></> : <>
+      {i && <button type="button" className="btn see" onClick={() => show(i.id)}>See details</button>}
+      <button type="button" className="btn" aria-label="Room before" disabled={tour.at === 0} onClick={() => set({ ...tour, at: back })}>⏮</button>
+      <button type="button" className="btn note pp" onClick={() => set({ ...tour, on: !tour.on })}>{tour.on ? <>❚❚ <span>Pause</span></> : <>▶ <span>Continue</span></>}</button>
+      <button type="button" className="btn" aria-label="Next room" onClick={() => set({ ...tour, at: next })}>⏭</button>
+      <button type="button" className="btn" aria-label="Stop the tour" onClick={() => set(null)}>✕ <span>Stop</span></button></>}</div>
+    <i className="far" style={{ transform: `scaleX(${tour.at / Math.max(1, tour.stops.length - 1)})` }} />
+  </section>
 }

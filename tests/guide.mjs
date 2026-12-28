@@ -20,7 +20,7 @@ async function run(name, o, many = true) {
   await p.locator('.gme').click(); await p.waitForSelector('.guides'); t('sieben Figuren', await p.locator('.guides li').count() === 7)
   const inside = s => p.evaluate(q => { const a = document.querySelector(q)?.getBoundingClientRect(), b = document.querySelector('.canvas').getBoundingClientRect(); return !!a && a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom }, s)
   t('Auswahl passt ins Bild', await inside('.guides'))
-  await p.locator('.guides button', { hasText: 'Honey' }).click(); 
+  await p.locator('.guides button', { hasText: 'Honey' }).click(); await p.locator('.guides .link', { hasText: 'on my own' }).click(); 
   if (o.reducedMotion) t('ohne Bewegung direkt hinein', true)
   else { t('kündigt die Haustür an', /Honey.*front door/.test(await p.locator('.gsay').innerText())); t('Namensschilder weg', !(await p.locator('.label').count())); await p.waitForFunction(() => window.__scene.closets['@front'].to === 1); t('Haustür geht auf', !await p.evaluate(() => location.hash.length > 1)) }
   await p.waitForFunction(r => location.hash === `#${r}`, rooms[0]); t('Sprechblase im Bild', await inside('.gsay')); t('führt ins Wohnzimmer', true)
@@ -40,7 +40,7 @@ async function run(name, o, many = true) {
   await p.mouse.move(1, 1); await p.evaluate(() => document.activeElement?.blur()); await p.waitForFunction(() => document.querySelector('.gsay').hidden, null, { timeout: 12000 }); t('Sprechblase geht von selbst zu', true); await p.locator('.gme').evaluate(e => e.click())
   await p.locator('.gsay .gx').click(); t('Hinweis lässt sich wegklicken', !(await p.locator('.gsay').isVisible())); await p.locator('.gme').click(); t('kommt auf Tippen wieder', await p.locator('.gsay').isVisible())
   // Spiel im Auswahlfenster einschalten.
-  await p.locator('.gsay .link', { hasText: 'Change' }).click(); await p.locator('.guides .link', { hasText: 'star game' }).click(); t('Spiel nachträglich an', /I hid/.test(await p.locator('.gsay').innerText()))
+  await p.locator('.gsay .link', { hasText: 'Tour' }).click(); await p.locator('.guides .link', { hasText: 'star game' }).click(); t('Spiel nachträglich an', /I hid/.test(await p.locator('.gsay').innerText()))
   // Alle Sterne: je Raum mit Artikeln einer, durch Umschauen erreichbar.
   const total = many ? 5 : 3
   for (let n = 1; n <= total; n++) {
@@ -55,10 +55,10 @@ async function run(name, o, many = true) {
   await p.goto(`${U}#item-g0`); await p.reload(); await p.waitForSelector('.detail'); t('macht der Artikelkarte Platz', !(await p.locator('.guide').count()))
   await p.goto(U); await p.reload(); await p.waitForSelector('.gme'); t('Figur gemerkt', /Honey/.test(await p.locator('.gsay').innerText()))
   // Unterwegs etwas anderes antippen: Der Rundgang drängt sich nicht vor.
-  if (!o.reducedMotion) { await p.locator('.gme').click(); await p.waitForTimeout(500); await p.locator('.rooms button', { hasText: 'Kitchen' }).click(); await p.waitForTimeout(6000); t('eigene Wahl gewinnt', await p.evaluate(() => location.hash) === `#${rooms[1]}`) } else await p.locator('.rooms button', { hasText: 'Kitchen' }).click()
+  if (!o.reducedMotion) { await p.locator('.gme').click(); await p.locator('.guides .link', { hasText: 'on my own' }).click(); await p.waitForTimeout(500); await p.locator('.rooms button', { hasText: 'Kitchen' }).click(); await p.waitForTimeout(6000); t('eigene Wahl gewinnt', await p.evaluate(() => location.hash) === `#${rooms[1]}`) } else await p.locator('.rooms button', { hasText: 'Kitchen' }).click()
   t('Sterne gemerkt', (await p.locator('.gcount').innerText()).includes(`${total}/${total}`))
   await p.reload(); await p.waitForSelector('.gme'); t('neu geladen beginnt es vorn', await p.evaluate(() => !location.hash.slice(1)))
-  await p.locator('.gsay .link', { hasText: 'Change' }).click(); await p.locator('.guides .link', { hasText: 'Turn the guide off' }).click(); t('ausschaltbar', !(await p.locator('.guide').count()) && await p.locator('.getguide').isVisible())
+  await p.locator('.gsay .link', { hasText: 'Tour' }).click(); await p.locator('.guides .link', { hasText: 'Turn the guide off' }).click(); t('ausschaltbar', !(await p.locator('.guide').count()) && await p.locator('.getguide').isVisible())
   await p.reload(); await p.waitForSelector('.getguide'); t('bleibt aus', !(await p.locator('.guides').count())); t('Aus heißt aus, keine Einladung', !(await p.locator('.gsay').count())); t('keine Fehler', !errs.length, errs.join()); await c.close()
 }
 /** Leerer Schrank geht auf, sagt ehrlich, dass nichts drin ist. Voller Schrank öffnet sich über die Figur. */

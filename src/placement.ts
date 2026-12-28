@@ -25,15 +25,34 @@ export function displaySize(i: Pick<Item, 'h' | 'ar'>, maxW = 3, maxH = 2.2) {
 
 /** Ergänzt die Artikel um Modell, Bereich und festen Platz aus dem Grundriss. */
 export function withPlaces<T extends { id: string }>(items: T[], plan: { items?: Record<string, object> }): T[] { return items.map(i => (plan.items?.[i.id] ? { ...i, ...plan.items[i.id] } : i)) }
+/** Reihenfolge für sichtbare Plätze und das Rondell: Wertvolles zuerst, Zusammengehöriges direkt hintereinander. */
+export function ordered<T extends Pick<Item, 'id' | 'price' | 'group'>>(items: readonly T[]): T[] {
+  // Eine Gruppe zählt mit ihrem teuersten Teil. Bei gleichem Preis bleibt die gewohnte Reihenfolge.
+  const top = new Map<string, number>(), first = new Map<string, number>(), key = (i: T) => i.group ?? `#${i.id}`
+  items.forEach((i, n) => { const k = key(i); top.set(k, Math.max(top.get(k) ?? 0, i.price)); if (!first.has(k)) first.set(k, n) })
+  return items.map((i, n) => ({ i, n, k: key(i) })).sort((a, b) => top.get(b.k)! - top.get(a.k)! || first.get(a.k)! - first.get(b.k)! || b.i.price - a.i.price || a.n - b.n).map(x => x.i)
+}
 /** Das Modell eines Artikels, falls er als 3D-Modell im Raum steht. */
 export const modelOf = (i: Pick<Item, 'model'>) => (i.model ? MODELS[i.model] : undefined)
 /** Größe im Raum: Modelle in echter Größe, Fotos wie displaySize. */
 export function shown(i: Item, s: Spot) { return modelOf(i) ? { w: s.maxW, h: s.maxH } : displaySize(i, s.maxW, s.maxH) }
 /** Fester Platz: steht auf dem Boden oder auf dem Möbel, das dort steht. So schwebt nichts. */
 export function fixedSpot(i: Item, room: RoomSpots): Spot {
-  const a = i.at!, m = modelOf(i), r = (a.r ?? 0) * Math.PI / 180, top = (room.tops ?? []).find(t => a.x > t.x0 && a.x < t.x1 && a.z > t.z0 && a.z < t.z1)
+  const a = i.at!, m = modelOf(i) ?? (i.model === 'flat' ? { w: i.h * i.ar, d: i.h, h: i.deep ?? .03 } : undefined), r = (a.r ?? 0) * Math.PI / 180, top = (room.tops ?? []).find(t => a.x > t.x0 && a.x < t.x1 && a.z > t.z0 && a.z < t.z1)
   const y = top ? top.ys[a.level === undefined ? top.ys.length - 1 : Math.min(a.level, top.ys.length - 1)]! : 0, f = m ? footprint(m, r) : null, s = m ? null : displaySize(i)
   return { x: a.x, y, z: a.z, maxW: f?.w ?? s!.w, maxH: m?.h ?? s!.h, kind: top ? 'surface' : 'floor', fixed: true, ...(m ? { r, deep: f!.d } : a.r !== undefined ? { n: r } : {}) }
+}
+
+/** Feste Plätze eines Raums. Was auf einem anderen festen Modell steht (Mappen auf dem Sideboard), liegt auf dessen Oberseite. */
+export function fixedSpots(items: readonly Item[], room: RoomSpots): Map<string, Spot> {
+  const out = new Map<string, Spot>(), mine = items.filter(i => i.at)
+  for (const i of mine) out.set(i.id, fixedSpot(i, room))
+  for (const i of mine) {
+    const s = out.get(i.id)!; if (s.y > 0) continue
+    const under = mine.find(o => { const m = modelOf(o), t = out.get(o.id)!; return o !== i && !!m && !m.free && m.h < 1.3 && t.y === 0 && Math.abs(s.x - t.x) < t.maxW / 2 && Math.abs(s.z - t.z) < (t.deep ?? t.maxW) / 2 })
+    if (under) out.set(i.id, { ...s, y: modelOf(under)!.h, kind: 'surface' })
+  }
+  return out
 }
 
 /**
@@ -62,16 +81,18 @@ function fill(items: Item[], room: RoomSpots): [Placed[], Item[]] {
 function fillAt(items: Item[], room: RoomSpots, k: number): [Placed[], Item[]] {
   const out: Placed[] = [], floor: Item[] = [], left: Item[] = []; let free = [...room.spots]
   // Feste Plätze zuerst. Freie Plätze, auf denen dann schon etwas steht, fallen weg.
+  const fixed = fixedSpots(items, room)
   for (const item of items.filter(i => i.at)) {
-    const spot = fixedSpot(item, room); out.push({ item, spot })
+    const spot = fixed.get(item.id)!; out.push({ item, spot })
     free = free.filter(s => s.kind === 'wall' || Math.abs(s.y - spot.y) > .2 || Math.abs(s.x - spot.x) > (s.maxW * .7 + spot.maxW) / 2 || Math.abs(s.z - spot.z) > (spot.deep ?? spot.maxW) / 2 + .15)
   }
-  items = items.filter(i => !i.at)
+  // Sichtbare Plätze gehen an die wertvollsten Teile. Mit show: false bleibt ein Teil im Rondell.
+  items = ordered(items.filter(i => !i.at && !(i.show === false && i.place === 'closet')))
   room = { ...room, runs: clear(room, out.filter(p => p.spot.kind === 'floor').map(p => p.spot)) }
   const take = (kind: Place, hang?: boolean) => { const n = free.findIndex(s => !s.zone && s.kind === kind && (hang === undefined || (s.top !== undefined) === hang)); return n < 0 ? undefined : free.splice(n, 1)[0] }
   // Bereiche: Jeder Artikel kommt in ein Regal seines Bereichs, Hohes zuerst und nach oben. Was nicht hineinpasst, bleibt im Rondell.
   const closets = room.spots.some(s => s.kind === 'closet' && s.top === undefined)
-  for (const item of items.filter(i => i.zone && i.place !== 'floor' && i.status !== 'sold').sort((a, b) => displaySize(b).h - displaySize(a).h)) {
+  for (const item of items.filter(i => i.zone && i.place !== 'floor' && i.status !== 'sold')) {
     const n = free.findIndex(s => s.zone === item.zone); if (n >= 0) out.push({ item, spot: free.splice(n, 1)[0]! })
   }
   { const zoned = new Set(room.spots.map(s => s.zone).filter(Boolean)); items = items.filter(i => !(i.zone && zoned.has(i.zone) && i.place !== 'floor')) }
