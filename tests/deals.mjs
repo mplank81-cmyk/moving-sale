@@ -1,5 +1,6 @@
 // Pakete, Mengenpreis, Kleiderfilter, Maße, Gratis-Ansicht. Mit echter Datenbank und zwei Käufern (vorher tests/db.sh ORDNER).
 import { chromium } from 'playwright'
+import { noGuide } from './noguide.mjs'
 import { preview } from 'vite'
 import { createHmac } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -14,7 +15,7 @@ const sale = { title: 'Test', intro: '', area: 'Test', lastDay: '2099-01-10', co
 let ok = 0, bad = 0; const is = (n, v, i = '') => { v ? ok++ : bad++; if (!v) console.log('FEHL', n, String(i).slice(0, 600)) }, errs = []
 const b64 = x => Buffer.from(JSON.stringify(x)).toString('base64url'), h0 = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: '00000000-0000-4000-8000-000000000001', role: 'authenticated', exp: 4e9 })}`, jwt = `${h0}.${createHmac('sha256', 'test-secret-only-for-local-tests-0123456789').update(h0).digest('base64url')}`
 const sql = q => execFileSync('psql', ['-qAt', '-h', '127.0.0.1', '-p', '54329', '-U', 'postgres', '-c', q]).toString().trim(), reset = () => sql('delete from public.orders; delete from public.holds; delete from public.carts; delete from public.bids'), expire = () => sql("update public.carts set until = now() - interval '1 second'")
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+const browser = noGuide(await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }))
 async function person(hash = '', o = {}) {
   const c = await browser.newContext({ viewport: { width: 1200, height: 820 }, reducedMotion: 'reduce', ...o })
   await c.route('**/data/items.json', r => r.fulfill({ json: items })); await c.route('**/data/sale.json', r => r.fulfill({ json: sale })); await c.route(/\/(photos|cut|full)\//, r => r.fulfill({ path: `public/cut/${pic}` }))

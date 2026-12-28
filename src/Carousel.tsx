@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Item, Wear } from './types'
 import { money } from './message'
+import { Note } from './Note'
 import { dealName, isSet, type Offered } from './deals'
 import { circleTurn, mod, near } from './spin'
 
@@ -107,7 +108,7 @@ export function Carousel({ items, at, note, src, open, close, what, offers, take
         {kind === 'clothes' && <svg className="hanger" viewBox="0 0 100 34" aria-hidden="true"><path d="M50 14c0-4 5-4 5-8a5 5 0 0 0-10 0M50 14 8 31h84Z" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" /></svg>}
         {kind === 'book' && <><i className="spine" style={{ backgroundImage: `url(${src(i)})` }} /><i className="pages" /></>}
         <img src={src(i)} alt="" draggable={false} />
-        {k === mid && no && <span className={`postit ${no[1] ? 'two' : ''}`}>{no[0]}{no[1] && <small>{no[1]}</small>}</span>}
+        {k === mid && no && <Note lines={no} />}
       </span></button> })}</div>
       {kind !== 'clothes' && <i className="board" />}
     </div>

@@ -1,7 +1,7 @@
 import type { Deal, Item, Sale } from './types'
 import { bill, dealName, explain, isSet } from './deals'
 
-export interface Pick { id: string; /** Angebot in ganzen Dollar; fehlt = zum genannten Preis. */ offer?: number; /** Betrag, den die Datenbank schon als Zettel kennt. */ shared?: number; /** Bei der Reservierung vereinbart, zum Beispiel im Paket. */ price?: number }
+export interface Pick { id: string; /** Angebot in ganzen Dollar; fehlt = zum genannten Preis. */ offer?: number; /** Betrag, den die Datenbank schon als Zettel kennt. */ shared?: number; /** Wann das Angebot angeklebt wurde, Zeit dieses Geräts. */ at?: number; /** Bei der Reservierung vereinbart, zum Beispiel im Paket. */ price?: number }
 /** 14:05 */
 export const countdown = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 export const money = (n: number) => (n === 0 ? 'Free' : `$${n.toLocaleString('en-US')}`)

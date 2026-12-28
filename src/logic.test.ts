@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import { compose, dayParts, daysLeft, links, matches, parseOffer, pickupDays, slotText } from './message'
 import { arrange, displaySize, type RoomSpots } from './placement'
@@ -40,6 +41,10 @@ test('Abholzeiten: täglich 9–12 und 14–20 Uhr im Viertelstundentakt', () =>
   expect(d[1]!.times).toHaveLength(35); expect(d[2]!.times).toHaveLength(36); expect(d[2]!.times.map(t => t.id.slice(11))).not.toContain('12:00'); expect(d[2]!.times.at(-1)!.id).toBe('2027-01-02 19:45')
   expect(dayParts(d[2]!).map(p => [p.name, p.times.length])).toEqual([['Morning', 12], ['Afternoon', 12], ['Evening', 12]])
   expect(pickupDays({ ...s, closed: ['2027-01-01'] }, [], new Date(2027, 0, 1)).map(x => x.date)).toEqual(['2027-01-02']); expect(pickupDays(s, [], new Date(2027, 0, 5))).toEqual([])
+})
+test('update.sql enthält genau die Funktionen aus setup.sql', () => {
+  const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), all = read('setup.sql'), parts = read('update.sql').match(/create or replace function[\s\S]*?\n(end )?\$\$;/g)!
+  expect(parts).toHaveLength(7); for (const p of parts) expect(all).toContain(p); expect(read('update.sql')).not.toMatch(/drop |truncate|alter table (?!public\.carts add column if not exists)/i)
 })
 test('Suche', () => { const i = it('07', { title: 'Oak desk', tags: ['table', 'office'] }); expect(matches(i, 'desk office')).toBe(true); expect(matches(i, 'desks')).toBe(true); expect(matches(i, 'sofa')).toBe(false); expect(matches(i, '')).toBe(true) })
 describe('Anordnung', () => {

@@ -1,5 +1,6 @@
 // Rondell im Schrank: jede Bedienart einmal, mit Büchern und Kleidung, am Computer und am Handy.
 import { chromium } from 'playwright'
+import { noGuide } from './noguide.mjs'
 import { preview } from 'vite'
 import { mkdirSync, readdirSync } from 'node:fs'
 mkdirSync('tests/output', { recursive: true })
@@ -8,7 +9,7 @@ const I = (id, title, room, kind, o = {}) => ({ id, title, room, place: 'closet'
 const items = [...Array.from({ length: 24 }, (_, k) => I(`b${k}`, `Book ${k}`, 'living', 'book', k === 5 ? { status: 'sold' } : {})), ...Array.from({ length: 9 }, (_, k) => I(`c${k}`, `Shirt ${k}`, 'closet', 'clothes', { size: 'Size M' })), I('x1', 'Shoe box', 'closet', undefined), I('g1', 'Glass set', 'kitchen', undefined), { ...I('t1', 'Lamp', 'living'), place: 'surface' }]
 const sale = { title: 'Test', intro: '', area: 'Test', lastDay: '2099-01-10', contact: {}, payment: ['cash'], daily: [{ from: '09:00', to: '12:00' }], backend: { demo: true } }
 let ok = 0, bad = 0; const is = (n, v, i = '') => { v ? ok++ : bad++; if (!v) console.log('FEHL', n, i) }, errs = []
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+const browser = noGuide(await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }))
 async function person(hash, o = {}) {
   const c = await browser.newContext({ viewport: { width: 1200, height: 820 }, ...o })
   await c.route('**/data/items.json', r => r.fulfill({ json: items })); await c.route('**/data/sale.json', r => r.fulfill({ json: sale })); await c.route(/\/(photos|cut|full)\//, r => r.fulfill({ path: `public/cut/${pic}` }))

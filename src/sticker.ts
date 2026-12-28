@@ -102,7 +102,7 @@ export function shadeCanvas(at: Contact[], ar: number): HTMLCanvasElement {
   return c
 }
 
-/** Zweite Zeile nach \n, zum Beispiel der Countdown. */
+/** Weitere Zeilen nach \n: Zahl der Angebote, Countdown. */
 export function noteCanvas(text: string): HTMLCanvasElement {
   const c = document.createElement('canvas'); c.width = c.height = 160
   const g = c.getContext('2d')!
@@ -111,8 +111,8 @@ export function noteCanvas(text: string): HTMLCanvasElement {
   g.fillStyle = 'rgba(170,130,0,.16)'; g.fillRect(8, 8, 138, 24)
   g.fillStyle = '#16283a'; g.textAlign = 'center'; g.textBaseline = 'middle'
   const write = (t: string, y: number, max: number) => { let size = max; do { g.font = `700 ${size}px Kalam, cursive`; size -= 2 } while (g.measureText(t).width > 126 && size > 16); g.fillText(t, 77, y) }
-  const [a, b] = text.split('\n') as [string, string?]
-  if (!b) write(a, 90, 60); else { const timer = /^\d+:\d\d$/.test(b); write(a, timer ? 58 : 78, timer ? 34 : 54); write(b, timer ? 106 : 124, timer ? 54 : 30) }
+  const [a, b, c3] = text.split('\n') as [string, string?, string?]
+  if (c3) { write(a, 54, 44); write(b!, 88, 24); write(c3, 122, 42) } else if (!b) write(a, 90, 60); else { const timer = /^\d+:\d\d$/.test(b); write(a, timer ? 58 : 78, timer ? (a.startsWith('$') ? 46 : 34) : 54); write(b, timer ? 106 : 124, timer ? (a.startsWith('$') ? 44 : 54) : 30) }
   return c
 }
 export function badgeCanvas(item: string, color: string): HTMLCanvasElement {

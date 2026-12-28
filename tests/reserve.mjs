@@ -1,5 +1,6 @@
 // Reservierung durchgängig im Browser. "demo": Testmodus. "db": gegen echtes PostgreSQL + PostgREST (vorher tests/db.sh ORDNER).
 import { chromium } from 'playwright'
+import { noGuide } from './noguide.mjs'
 import { preview } from 'vite'
 import { createHmac } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -12,7 +13,7 @@ const items = [I('a1', 'Oak desk', 100), I('a2', 'Floor lamp', 30), I('a3', 'Sof
 const sale = { title: 'Moving sale test', intro: '', area: 'Test', lastDay: '2099-01-10', contact: { sms: '+1 555 010 0123' }, payment: ['Zelle', 'cash'], pickup: [{ date: '2099-01-03', from: '10:00', to: '13:00' }], backend: db ? { url: 'https://test.supabase.co', key: 'sb_publishable_test' } : { demo: true } }
 let ok = 0, fail = 0; const is = (n, v, i = '') => { v ? ok++ : fail++; if (!v) console.log('FEHL', n, i) }
 const b64 = x => Buffer.from(JSON.stringify(x)).toString('base64url'), jwt = () => { const h = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: '00000000-0000-4000-8000-000000000001', role: 'authenticated', exp: 4e9 })}`; return `${h}.${createHmac('sha256', 'test-secret-only-for-local-tests-0123456789').update(h).digest('base64url')}` }
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+const browser = noGuide(await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }))
 let down = false, lose = false, refreshed = 0; const seen = []
 async function person(o = {}) {
   const c = await browser.newContext({ viewport: { width: 1200, height: 820 }, reducedMotion: 'reduce', ...o }), errs = []

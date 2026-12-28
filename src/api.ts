@@ -1,4 +1,5 @@
 import type { Sale } from './types'
+import { parsePhone } from './phone'
 
 export type Live = Record<string, 'held' | 'sold'>
 export type LineState = 'held' | 'offer' | 'released' | 'sold'
@@ -8,8 +9,10 @@ export interface Request { id: string; name: string; phone: string; slot: string
 export type Result = { ok: true; code: string } | { ok: false; error: 'name' | 'phone' | 'items' | 'limit' | 'busy' | 'taken' | 'slot'; items?: string[] }
 export interface Order { id: string; code: string; name: string; phone: string; slot: string; note: string; state: OrderState; created_at: string; order_lines: { item_id: string; price: number; offer: number | null; state: LineState }[] }
 export interface Mine { state: OrderState; slot?: string; lines: Record<string, LineState> }
-/** Zettel an den Artikeln. bids: alle Beträge ohne Namen, höchster zuerst. carts: wie viele Sekunden der Artikel noch freigehalten wird. */
-export interface Notes { bids: Record<string, number[]>; carts: Record<string, { left: number; mine: boolean }> }
+/** Ein Angebot ohne Namen. left: Restzeit in Sekunden, null heißt abgeschickt (oder ältere Datenbank) und ohne Frist. */
+export interface Offer { amount: number; left: number | null; mine: boolean }
+/** Zettel an den Artikeln, höchstes Angebot zuerst. timed: Die Datenbank kennt schon die 15 Minuten für Angebote. carts: wie viele Sekunden der Artikel noch freigehalten wird. */
+export interface Notes { timed: boolean; offers: Record<string, Offer[]>; carts: Record<string, { left: number; mine: boolean; /** Lässt sich noch einmal verlängern. Fehlt bei älterer Datenbank. */ more?: boolean }> }
 export const HOLD_SECONDS = 900
 export type OrderAction = 'confirm' | 'release' | 'done' | 'undo'
 
@@ -24,6 +27,8 @@ export interface Api {
   bid(item: string, amount: number | null): Promise<boolean>
   /** 15 Minuten freihalten. false: Jemand war schneller. null: Schon zehn Artikel gleichzeitig. */
   hold(item: string, on: boolean): Promise<boolean | null>
+  /** Eigenes Freihalten einmal um 15 Minuten verlängern. Gibt zurück, was jetzt freigehalten wird. */
+  extend(items: string[]): Promise<string[]>
   reserve(r: Request): Promise<Result>
   cancel(id: string): Promise<boolean>
   mine(id: string): Promise<Mine | null>
@@ -42,7 +47,6 @@ export interface Api {
 /** code: network, login, denied oder die Meldung der Datenbank (taken, in_order, state). */
 export class ApiError extends Error { constructor(readonly code: string) { super(code) } }
 
-export const digits = (s: string) => { const d = s.replace(/\D/g, ''); return d.length === 10 ? `1${d}` : d }
 export function connect(b: Sale['backend']): Api | null { return !b ? null : 'demo' in b ? demo() : rest(b.url.replace(/\/$/, ''), b.key) }
 
 const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v) } catch { /* gesperrt */ } } }
@@ -89,10 +93,12 @@ function rest(url: string, key: string): Api {
     slots: async () => (await call<{ slot: string }[]>('/rest/v1/slots?select=slot')).map(s => s.slot),
     notes: async () => {
       if (shared === false) return null
-      try { const n = await call<Notes>(rpc('notes_feed'), { p_bidder: who() }); shared = true; return n } catch (e) { if (e instanceof ApiError && e.code !== 'network' && shared === null) { shared = false; return null } throw e }
+      try { const n = await call<{ bids: Record<string, number[]>; offers?: Notes['offers']; carts: Notes['carts'] }>(rpc('notes_feed'), { p_bidder: who() }); shared = true
+        return { timed: !!n.offers, carts: n.carts, offers: n.offers ?? Object.fromEntries(Object.entries(n.bids).map(([k, a]) => [k, a.map(amount => ({ amount, left: null, mine: false }))])) } } catch (e) { if (e instanceof ApiError && e.code !== 'network' && shared === null) { shared = false; return null } throw e }
     },
     bid: (item, amount) => call<boolean>(rpc('place_bid'), { p_bidder: who(), p_item: item, p_amount: amount }),
     hold: (item, on) => call<boolean | null>(rpc('hold_item'), { p_bidder: who(), p_item: item, p_on: on }),
+    extend: ids => call<string[]>(rpc('extend_items'), { p_bidder: who(), p_items: ids }),
     reserve: r => call<Result>(rpc('reserve'), { p_id: r.id, p_name: r.name, p_phone: r.phone, p_slot: r.slot, p_note: r.note, p_lines: r.lines, ...(shared ? { p_bidder: who() } : {}) }),
     cancel: id => call<boolean>(rpc('cancel_order'), { p_id: id }),
     mine: id => call<Mine | null>(rpc('my_order'), { p_id: id }),
@@ -110,7 +116,7 @@ function rest(url: string, key: string): Api {
 /* ---------- Testmodus: gleiche Regeln, aber nur auf diesem Gerät ---------- */
 export function demo(): Api {
   const K = 'moving-sale-demo-v1'
-  interface Db { orders: Order[]; holds: Record<string, { state: 'held' | 'sold'; order: string | null }>; bids?: Record<string, number>; carts?: Record<string, number> }
+  interface Db { orders: Order[]; holds: Record<string, { state: 'held' | 'sold'; order: string | null }>; notes?: Record<string, { n: number; until: number }>; carts?: Record<string, number>; /** Schon verlängert. */ longer?: Record<string, boolean> }
   let mem: Db = { orders: [], holds: {} }
   const read = (): Db => { try { const v = JSON.parse(store.get(K) ?? '') as Db; if (Array.isArray(v.orders)) mem = v } catch { /* Speicher leer oder gesperrt */ } return mem }
   const write = (d: Db) => { mem = d; store.set(K, JSON.stringify(d)) }
@@ -124,26 +130,27 @@ export function demo(): Api {
     live: async () => Object.fromEntries(Object.entries(read().holds).map(([k, h]) => [k, h.state])),
     slots: async () => booked(read()),
     notes: async () => {
-      const d = read(), bids: Record<string, number[]> = {}, add = (k: string, n: number) => { (bids[k] ??= []).push(n) }
-      for (const [k, n] of Object.entries(d.bids ?? {})) add(k, n)
-      for (const o of d.orders) if (isOpen(o)) for (const l of o.order_lines) if (l.state === 'offer' && l.offer) add(l.item_id, l.offer)
-      for (const a of Object.values(bids)) a.sort((x, y) => y - x)
-      return { bids, carts: Object.fromEntries(Object.entries(d.carts ?? {}).filter(([, t]) => t > Date.now()).map(([k, t]) => [k, { left: Math.ceil((t - Date.now()) / 1000), mine: true }])) }
+      const d = read(), offers: Notes['offers'] = {}, add = (k: string, o: Offer) => { (offers[k] ??= []).push(o) }
+      for (const [k, x] of Object.entries(d.notes ?? {})) if (x.until > Date.now()) add(k, { amount: x.n, left: Math.ceil((x.until - Date.now()) / 1000), mine: true })
+      for (const o of d.orders) if (isOpen(o)) for (const l of o.order_lines) if (l.state === 'offer' && l.offer) add(l.item_id, { amount: l.offer, left: null, mine: false })
+      for (const a of Object.values(offers)) a.sort((x, y) => y.amount - x.amount)
+      return { timed: true, offers, carts: Object.fromEntries(Object.entries(d.carts ?? {}).filter(([, t]) => t > Date.now()).map(([k, t]) => [k, { left: Math.ceil((t - Date.now()) / 1000), mine: true, more: !d.longer?.[k] }])) }
     },
-    bid: async (item, n) => { await act(d => { d.bids ??= {}; if (n === null) delete d.bids[item]; else d.bids[item] = n }); return true },
-    hold: async (item, on) => { let ok = true; await act(d => { d.carts ??= {}; if (!on) delete d.carts[item]; else if (d.holds[item]) ok = false; else if (!(d.carts[item]! > Date.now())) d.carts[item] = Date.now() + HOLD_SECONDS * 1000 }); return ok },
-    clear: id => act(d => { delete d.bids?.[id]; delete d.carts?.[id] }),
+    bid: async (item, n) => { await act(d => { d.notes ??= {}; const was = d.notes[item]; if (n === null) delete d.notes[item]; else d.notes[item] = { n, until: was && was.until > Date.now() ? was.until : Date.now() + HOLD_SECONDS * 1000 } }); return true },
+    hold: async (item, on) => { let ok = true; await act(d => { d.carts ??= {}; if (!on) delete d.carts[item]; else if (d.holds[item]) ok = false; else if (!(d.carts[item]! > Date.now())) { d.carts[item] = Date.now() + HOLD_SECONDS * 1000; delete d.longer?.[item] } }); return ok },
+    extend: async ids => { const kept: string[] = []; await act(d => { d.carts ??= {}; d.longer ??= {}; for (const k of ids) { const t = d.carts[k] ?? 0, on = t > Date.now(); if (d.holds[k] || (!on && d.longer[k])) continue; if (!d.longer[k]) d.carts[k] = (on ? t : Date.now()) + HOLD_SECONDS * 1000; d.longer[k] = true; kept.push(k) } }); return kept },
+    clear: id => act(d => { delete d.notes?.[id]; delete d.carts?.[id] }),
     reserve: async r => {
-      const d = structuredClone(read()), phone = digits(r.phone), code = r.id.replace(/-/g, '').slice(0, 5).toUpperCase()
+      const d = structuredClone(read()), tel = parsePhone(r.phone), phone = tel.ok ? tel.full.slice(1) : '', code = r.id.replace(/-/g, '').slice(0, 5).toUpperCase()
       if (d.orders.some(o => o.id === r.id)) return { ok: true, code }
       if (!r.name.trim()) return { ok: false, error: 'name' }
-      if (phone.length < 11 || phone.length > 15) return { ok: false, error: 'phone' }
+      if (!phone) return { ok: false, error: 'phone' }
       if (!r.lines.length || r.lines.length > 30) return { ok: false, error: 'items' }
       if (d.orders.filter(o => o.phone === phone && isOpen(o)).length >= 3) return { ok: false, error: 'limit' }
       const taken = r.lines.filter(l => d.holds[l.id]).map(l => l.id)
       if (taken.length) return { ok: false, error: 'taken', items: taken }
       if (r.slot && booked(d).includes(r.slot)) return { ok: false, error: 'slot' }
-      for (const l of r.lines) { delete d.bids?.[l.id]; delete d.carts?.[l.id] }
+      for (const l of r.lines) { delete d.notes?.[l.id]; delete d.carts?.[l.id] }
       for (const l of r.lines) if (l.offer === undefined) d.holds[l.id] = { state: 'held', order: r.id }
       d.orders.unshift({ id: r.id, code, name: r.name.trim(), phone, slot: r.slot, note: r.note, state: 'new', created_at: new Date().toISOString(), order_lines: r.lines.map(l => ({ item_id: l.id, price: l.price, offer: l.offer ?? null, state: l.offer === undefined ? 'held' : 'offer' })) })
       write(d); return { ok: true, code }

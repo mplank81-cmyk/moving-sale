@@ -1,5 +1,6 @@
 // Jeder Schrank und jedes Regal: Nach dem Öffnen steht die Kamera davor, nichts dazwischen, Möbel ganz im Bild.
 import { chromium } from 'playwright'
+import { noGuide } from './noguide.mjs'
 import { preview } from 'vite'
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs'
 mkdirSync('tests/output', { recursive: true })
@@ -8,7 +9,7 @@ const rooms = plan.rooms.filter(r => r.fixtures?.some(f => f.kind === 'closet' |
 const items = rooms.map((r, k) => ({ id: `k${k}`, title: `Thing ${r}`, room: r, place: 'closet', price: 5, status: 'available', h: .3, ar: 1, mode: 'cutout' }))
 const sale = { title: 'Test', intro: '', area: 'Test', lastDay: '2099-01-10', contact: {}, payment: ['cash'], daily: [{ from: '09:00', to: '12:00' }], backend: { demo: true } }
 let ok = 0, bad = 0; const is = (n, v, i = '') => { v ? ok++ : bad++; if (!v) console.log('FEHL', n, i) }
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+const browser = noGuide(await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }))
 async function look(name, o) {
   const c = await browser.newContext({ reducedMotion: 'reduce', ...o })
   await c.route('**/data/items.json', r => r.fulfill({ json: items })); await c.route('**/data/sale.json', r => r.fulfill({ json: sale })); await c.route(/\/(photos|cut|full)\//, r => r.fulfill({ path: `public/cut/${pic}` }))

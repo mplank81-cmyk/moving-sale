@@ -539,6 +539,16 @@ export class Scene {
     const inView = [-1, 1].every(x => [-1, 1].every(y => { const v = f.c.clone().add(new THREE.Vector3(x * f.w / 2, y * f.h / 2, 0)).project(this.cam); return v.z < 1 && Math.abs(v.x) <= 1.02 && Math.abs(v.y) <= 1.02 }))
     return { inView, blocked: hit, facing: Math.round(dir.z / dist * -100) / 100, dist: Math.round(dist * 100) / 100 }
   }
+  /** Bildpunkt für die Figur: über einem Artikel, am Schrank oder am Stern eines Raums. side: links (-1) oder rechts (1) vom Blick. */
+  spotOf(kind: 'item' | 'closet' | 'star', id: string) {
+    let v: THREE.Vector3 | null = null
+    if (kind === 'item') { const n = [...this.nodes.values()].find(x => x.id === id); if (n) { v = this.center(n); v.y += n.size.y * .3 } }
+    else if (kind === 'closet') v = this.furniture.find(f => f.closet && f.room === id)?.c.clone() ?? null
+    else { const r = this.plan.rooms.find(x => x.id === id), f = this.furniture.filter(x => x.room === id && x.c.y + x.h / 2 < 1.4).at(-1); if (r) v = f ? new THREE.Vector3(f.c.x + f.w * .36, f.c.y + f.h / 2 + .3, f.c.z) : new THREE.Vector3(r.x + r.w * .75, 1.1, r.z + r.d * .3) }
+    if (!v) return null
+    const side = v.clone().applyMatrix4(this.cam.matrixWorldInverse), p = this.project(v)
+    return { ...p, ahead: side.z < 0, side: Math.sign(side.x) || 1 }
+  }
   screenPos(id: string) { const n = [...this.nodes.values()].find(x => x.id === id); if (!n?.mesh) return null; return { ...this.project(n.mesh.getWorldPosition(new THREE.Vector3())), visible: n.group.visible } }
   get info(): Record<string, unknown> { return { nodes: this.nodes.size, loaded: [...this.nodes.values()].filter(n => n.mesh).length, busy: !!this.tween, room: this.room?.id ?? null, inside: this.inside, at: this.cam.position.toArray(), yaw: this.yaw, walls: this.walls.filter(w => (this.grow > .001 ? w.full : w.low).visible).length, allWalls: this.walls.length, tris: this.r.info.render.triangles, textures: this.r.info.memory.textures, calls: this.r.info.render.calls } }
   private resize() {
