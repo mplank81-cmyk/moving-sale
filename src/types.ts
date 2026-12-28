@@ -67,6 +67,8 @@ export interface Item {
   /** Es gibt eine große Fassung in full/ für die Vollbildansicht. */
   full?: boolean
   credit?: string
+  /** Es gibt noch kein Foto, das Bild ist eine Zeichnung. */
+  drawn?: boolean
 }
 export type Wear = 'top' | 'pants' | 'dress' | 'skirt' | 'jacket' | 'shoes' | 'accessory'
 /**

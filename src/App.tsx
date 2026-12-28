@@ -443,7 +443,7 @@ function Detail({ item: i, pick, set, close, openList, roomName, reserve, mine, 
     <div className="row"><h2 ref={head} tabIndex={-1}>{i.title}</h2><b className="price">{money(i.price)}</b></div>
     <dl>{i.condition && <><dt>Condition</dt><dd>{i.condition}</dd></>}{i.size && <><dt>Size</dt><dd>{i.size}</dd></>}{i.dims && <><dt>Dimensions</dt><dd>{dimsText(i.dims)[0]} <small>({dimsText(i.dims)[1]})</small></dd></>}{!!sale.home?.length && <><dt>Home</dt><dd>{sale.home.join(', ')}</dd></>}<dt>Where</dt><dd>{roomName}, item #{i.id}</dd></dl>
     {i.note && <p>{i.note}</p>}
-    {i.model && i.model !== 'box' && i.model !== 'flat' && <p className="hint">Shown as a simplified 3D model in the room. The photos show the actual item.</p>}
+    {i.model && i.model !== 'box' && i.model !== 'flat' && !i.drawn && <p className="hint">Shown as a simplified 3D model in the room. The photos show the actual item.</p>}
     {i.status === 'sold' ? <p className="info">Sold. This one has found a new home.</p> : reserve && i.status === 'pending' ? (mine ? <><p className="info">Reserved for you.</p><button className="btn main" onClick={openList}>See my reservation</button></>
       : <><p className="info">Someone has reserved this. It becomes available again if they do not pick it up.</p>{ask && <a className="btn" href={ask}>Ask to be next in line</a>}</>) : over ? <p className="info">This sale has ended.</p> : pick && (pick.offer || cart?.mine !== false) ? <div className="picked">
       {cart?.mine && !pick.offer ? <span className="postit two">Reserved<small>{cart.text}</small></span> : <Note lines={[money(priceOf(pick, i)), ...(time ? [time] : [])]} />}

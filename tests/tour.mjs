@@ -30,6 +30,7 @@ async function run(name, o) {
   await p.locator('[aria-label="Next room"]').click(); await until(/Room 2 of 2/); t('nächster Raum', true); await p.locator('[aria-label="Room before"]').click(); await until(/Room 1 of 2/); t('Raum zurück', true)
   t('keine Fehler', !errs.length, errs.join()); await c.close()
 }
-const all = await Promise.allSettled([run('Computer', { viewport: { width: 1300, height: 760 } }), run('Handy', { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true }), run('Ruhig', { viewport: { width: 360, height: 640 }, reducedMotion: 'reduce' })])
+// Auf langsamen Rechnern einzeln: node tests/tour.mjs Handy
+const all = await Promise.allSettled([['Computer', { viewport: { width: 1300, height: 760 } }], ['Handy', { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true }], ['Ruhig', { viewport: { width: 360, height: 640 }, reducedMotion: 'reduce' }]].filter(r => !process.argv[2] || r[0] === process.argv[2]).map(r => run(...r)))
 for (const x of all) if (x.status === 'rejected') { bad++; console.log('FEHL', String(x.reason).slice(0, 500)) }
 console.log(`${ok}/${ok + bad} geführte Tour`); await browser.close(); await server.close(); process.exit(bad ? 1 : 0)

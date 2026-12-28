@@ -84,6 +84,8 @@ export function spotsOf(r: RoomDef): RoomSpots {
 /** Worauf etwas stehen kann: Platten und Regalböden, von unten nach oben. */
 export function topsOf(fx: Fixture[]): Top[] {
   return fx.flatMap(f => {
+    // Auf der Bettdecke darf ein Kissen liegen.
+    if (f.kind === 'bed') return [{ x0: f.x, x1: f.x + f.w, z0: f.z, z1: f.z + f.d, ys: [f.h + .02] }]
     if (isCosy(f) || f.kind === 'fridge' || f.kind === 'tub' || f.kind === 'box' || (f.kind === 'counter' && f.bare)) return []
     const ys = f.kind === 'shelf' || f.kind === 'rack' ? [...f.levels.map(y => y + .02), f.h] : f.kind === 'closet' ? f.levels.map(y => f.y + y + .02) : [f.h]
     return [{ x0: f.x, x1: f.x + f.w, z0: f.z, z1: f.z + f.d, ys: ys.sort((a, b) => a - b) }]

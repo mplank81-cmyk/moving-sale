@@ -264,6 +264,58 @@ export const MODELS: Record<string, Model> = {
     for (const s of [-1, 1]) k.cyl(.0375, .0375, .05, s * .06, .0375, 0, '#232528', 0, Math.PI / 2, 6)
     k.cyl(.014, .014, .08, 0, .0375, 0, '#2f3134', 0, Math.PI / 2, 10)
   } },
+
+  /** 217: Zeltbett aus hellem Holz mit cremefarbenem Tuch, grünem Bogenrand oben, Matratze. */
+  teepee: { w: 2, d: 1.02, h: 1.47, build(k) {
+    const wood = '#cf9a5f', cloth = '#efe6d6', green = '#40684a'
+    k.box(1.9, .2, .92, 0, .1, 0, '#f3f2ef', .04)
+    for (const z of [-.48, .48]) k.box(1.94, .1, .03, 0, .06, z, wood, .008)
+    for (const s of [-1, 1]) {
+      for (const y of [.06, .3]) k.box(.03, .05, .96, s * .97, y, 0, wood, .008); for (const z of [-.3, -.1, .1, .3]) k.box(.025, .22, .04, s * .97, .09, z, wood, .005)
+      k.rod([s * .97, 0, .5], [s * .97, 1.46, -.07], .022, wood); k.rod([s * .97, 0, -.5], [s * .97, 1.46, .07], .022, wood)
+      for (const z of [-1, 1]) k.box(.01, 1.3, .1, s * .94, .08, z * .24, cloth, 0, 0, 0, -z * .372)
+    }
+    k.rod([-1, 1.31, 0], [1, 1.31, 0], .018, wood)
+    // Tuch auf der Rückseite, vorn offen
+    k.box(1.9, 1.32, .01, 0, .05, -.245, cloth, 0, 0, 0, .372)
+    for (const z of [-1, 1]) { k.box(1.94, .2, .014, 0, 1.13, z * .05, green, 0, 0, 0, -z * .372); for (let i = 0; i < 6; i++) k.cyl(.155, .155, .014, -.81 + i * .324, 1.13, z * .095, green, Math.PI / 2 - z * .372, 0, 18) }
+  } },
+
+  /** 218: schwarzer runder Lautsprecher mit Glasfläche oben. */
+  speaker: { w: .19, d: .19, h: .23, free: true, build(k) {
+    k.cyl(.093, .088, .18, 0, .09, 0, '#1f2022', 0, 0, 28); k.cyl(.095, .095, .045, 0, .2, 0, '#2b2c2f', 0, 0, 28); k.cyl(.078, .078, .006, 0, .226, 0, '#0c0d0f', 0, 0, 28); k.box(.05, .006, .003, 0, .2, .094, '#d9dcdf', 0)
+  } },
+
+  /** 219: breite schwarzbraune Kommode, sechs Schubladen ohne Griffe. */
+  dresser6: { w: 1.6, d: .48, h: .78, build(k) {
+    const c = '#35312f', f = '#3f3a38'; k.box(1.6, .78, .45, 0, 0, -.015, c, .006)
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) k.box(.765, .215, .02, s * .389, .06 + i * .235, .222, f, .004)
+  } },
+
+  /** 221: Kinderrutsche aus Holz, mintgrüne Seiten, weiße Bahn, gemalte Sonnenblume. */
+  slide: { w: .42, d: 1.25, h: .56, free: true, build(k) {
+    const mint = '#9fcdb9', a = Math.atan2(.36, 1.05)
+    k.box(.36, .015, 1.12, 0, .21, .06, '#f4f4f6', 0, 0, 0, a)
+    for (const s of [-1, 1]) {
+      k.box(.022, .15, 1.16, s * .195, .16, .05, mint, .01, 0, 0, a); k.cyl(.15, .15, .022, s * .195, .41, -.46, mint, 0, Math.PI / 2, 24); k.box(.022, .36, .16, s * .195, 0, -.52, mint, .01)
+      k.cyl(.075, .075, .003, s * .208, .36, -.46, '#e9bd3c', 0, Math.PI / 2, 14); k.cyl(.032, .032, .005, s * .209, .36, -.46, '#6b2f22', 0, Math.PI / 2, 14)
+    }
+    k.box(.38, .02, .14, 0, .4, -.52, '#f4f4f6', .004)
+  } },
+
+  /** 222: U-förmiges Stillkissen in Rosa, liegt auf dem Bett. */
+  nursing: { w: .78, d: .9, h: .17, free: true, lies: true, build(k) {
+    const c = '#ecd0cd'; k.tube([[-.27, .085, .36], [-.3, .085, 0], [-.22, .085, -.27], [0, .085, -.36], [.22, .085, -.27], [.3, .085, 0], [.27, .085, .36]], .085, c)
+    for (const s of [-1, 1]) k.ball(.085, s * .27, .085, .36, c)
+  } },
+
+  /** 224: Bügelbrett, zusammengeklappt an die Wand gelehnt, blauer Bezug mit hellen Faltern. */
+  ironing: { w: .4, d: .14, h: 1.4, build(k) {
+    k.box(.36, 1.02, .03, 0, .16, 0, '#7f9bbd', .012); k.cyl(.18, .18, .03, 0, .18, 0, '#7f9bbd', Math.PI / 2, 0, 24)
+    for (const [x, y] of [[-.1, .35], [.08, .5], [-.05, .68], [.1, .82], [-.1, .98], [.06, .24], [.05, 1.08]] as const) for (const s of [-1, 1]) k.ball(.02, x + s * .015, y, .016, '#eef1ea', 1.3, .8, .15, 1)
+    for (const s of [-1, 1]) k.rod([s * .1, .02, -.045], [s * .14, 1.3, -.045], .011, '#d6d9dc')
+    k.box(.26, .2, .03, 0, 1.19, -.02, '#e4e4e0', .01); k.tube([[.08, 1.2, .02], [-.05, 1, .024], [.05, .8, .024], [.02, .6, .024]], .005, '#f2f2ee')
+  } },
 }
 
 /** Standfläche nach der Drehung um r (Bogenmaß): Breite in x und Tiefe in z. */

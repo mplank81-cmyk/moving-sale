@@ -142,7 +142,7 @@ export function decorate(r: RoomDef): Decor {
     high.cyl(.004, .004, .5, r.w * .5, 2.35, r.d * .55, C.dark, 0, 0, 6); high.cyl(.1, .24, .2, r.w * .5, 2.02, r.d * .55, '#f3eee4')
   }
   if (r.type === 'bedroom') {
-    if (r.theme) { /* Ecke gehört dem Spielzeugregal */ } else if (!shelf) plant(k, r.w - .3, 0, .32, 1.05)
+    if (r.theme) { /* Ecke gehört dem Spielzeugregal */ } else if (!shelf && !fx.some(f => f.kind === 'bed' && f.z < .7)) plant(k, r.w - .3, 0, .32, 1.05)
     high.cyl(.004, .004, .35, r.w * .5, 2.43, r.d * .5, C.dark, 0, 0, 6); high.cyl(.2, .2, .16, r.w * .5, 2.18, r.d * .5, '#f3eee4')
   }
   if (r.type === 'kitchen') {

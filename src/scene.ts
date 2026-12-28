@@ -320,11 +320,29 @@ export class Scene {
   focusItem(id: string | null) {
     this.focus = id
     const n = id ? [...this.nodes.values()].find(x => x.id === id) : undefined
-    if (n) { this.fly((n.solid && this.askew(n)) || this.view(this.center(n), n.size.x, n.size.y, n.placed.spot.kind === 'floor', n, n.solid?.r ?? n.placed.spot.n)); this.sharpen(n) }
+    if (n) { this.fly((n.solid && this.askew(n)) || this.view(this.center(n), n.size.x, n.size.y, n.placed.spot.kind === 'floor', n, n.solid?.r ?? n.placed.spot.n)); this.sharpen(n); this.eased = null; if (!this.touring && !this.reduced) this.ebb = { n, t: 0 } }
     // Artikel geschlossen: stehen bleiben und wieder geradeaus schauen, nicht zurückspringen.
     else if (this.inside && !this.tween) this.fly(this.stance(this.cam.position.x, this.cam.position.z, this.yaw), 350)
     else if (this.started && !this.inside) this.home()
     this.doors(); this.wake()
+  }
+  /** Nach dem Herangehen geht die Kamera von selbst wieder ein Stück zurück, damit niemand herauszoomen muss. t: seit wann sie steht. */
+  private ebb: { n: Node3; t: number } | null = null; private eased: string | null = null
+  /** Der Artikel wurde neu gezeichnet. Wer schon zurückgegangen ist, bleibt stehen. */
+  private refocus(n: Node3) { if (this.eased === n.id) { this.sharpen(n); this.doors(); this.wake() } else this.focusItem(n.id) }
+  private stepBack(n: Node3) {
+    const c = this.center(n), at = this.cam.position, dx = at.x - c.x, dz = at.z - c.z, l = Math.hypot(dx, dz) || 1, d0 = at.distanceTo(c), half = Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2))
+    const walls = this.solids.filter(w => !(c.x > w.x0 && c.x < w.x1 && c.z > w.z0 && c.z < w.z1))
+    let p = at.clone()
+    for (const [m, a] of [1.5, 1.2, .9, .6, .3].flatMap(m => [0, .3, -.3, .6, -.6].map(a => [m, a] as const))) {
+      // Geradeaus zurück oder etwas zur Seite, je nachdem, wo Platz ist.
+      const g = Math.atan2(dx, dz) + a, x = c.x + Math.sin(g) * (l + m), z = c.z + Math.cos(g) * (l + m)
+      if (!this.standable(x, z) || this.inFurniture(x, z) || walls.some(w => crosses(w, c.x, c.z, x, z)) || this.between(n, x, z).length) continue
+      p = new THREE.Vector3(x, THREE.MathUtils.lerp(at.y, Math.max(at.y, 1.45), Math.min(1, m)), z); break
+    }
+    // Der Artikel ist danach gut halb so groß wie ganz nah. Ist hinten kein Platz, hilft ein weiterer Blickwinkel.
+    const f = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(half * 1.8 * d0 / p.distanceTo(c))), 45, 80)
+    this.fly(look(p, c, f), 1200); this.eased = n.id; this.doors()
   }
   /** Modelle sieht man leicht schräg und etwas von oben an, dann wirken sie räumlich. null: Dort ist kein Platz zum Stehen. */
   private askew(n: Node3): Pose | null {
@@ -483,6 +501,7 @@ export class Scene {
   }
   private arrive(x: number, z: number) { const id = this.roomAt(x, z, .06); if (id && id !== this.room?.id && id !== this.here) { this.here = id; this.calls.onRoom(id) } }
   zoom(f: number) {
+    this.ebb = null
     if (this.inside) { const { x, z } = this.stepped(f < 1 ? .7 : -.7); this.fly(this.stance(x, z, this.yaw), 260); this.arrive(x, z); return }
     const s = this.sph(); s.radius = THREE.MathUtils.clamp(s.radius * f, 4, 70); this.orbit(s)
   }
@@ -540,7 +559,7 @@ export class Scene {
           top = new THREE.Mesh(geo, [new THREE.MeshLambertMaterial({ color: '#d9d5cd' }), new THREE.MeshBasicMaterial({ map, toneMapped: false })]); top.position.y = t / 2; top.castShadow = true; hold.add(top)
         }
         n.mesh = top; n.solid = { w: W, d: D, r }; n.flat = true; n.size.set(Math.max(W, D), Math.max(t, .06)); this.r.shadowMap.needsUpdate = true
-        this.tag(n, n.last); if (this.focus === n.id) this.focusItem(n.id); this.wake(); return
+        this.tag(n, n.last); if (this.focus === n.id) this.refocus(n); this.wake(); return
       }
       if (p.item.model === 'box' && p.item.mode === 'card') { // Freigestellte Fotos bleiben Ausschnitte, ein Quader passt nur zu einem rechteckigen Foto.
         // Echter Quader mit dem Foto auf der Vorderseite: Schachtel, Buch, Puzzle. Steht fest und lehnt sich leicht an.
@@ -554,7 +573,7 @@ export class Scene {
         const m = new THREE.Mesh(geo, [side, front]); m.castShadow = true
         const hold = new THREE.Group(); hold.rotation.y = r; m.rotation.x = -lean; m.position.set(0, want.h / 2 * Math.cos(lean) + deep / 2 * Math.sin(lean), -want.h / 2 * Math.sin(lean)); hold.add(m); group.add(hold)
         n.mesh = m; n.solid = { w: want.w, d: deep, r }; n.size.set(want.w, want.h); this.r.shadowMap.needsUpdate = true
-        this.tag(n, n.last); if (this.focus === n.id) this.focusItem(n.id); this.wake(); return
+        this.tag(n, n.last); if (this.focus === n.id) this.refocus(n); this.wake(); return
       }
       const st = makeSticker(img, p.item.mode, 420), want = displaySize({ h: p.item.mount && p.spot.kind === 'wall' ? p.spot.maxH : p.item.h, ar: st.aspect }, p.spot.maxW, p.spot.maxH), floor = p.spot.kind === 'floor'
       const m = new THREE.Mesh(new THREE.PlaneGeometry(want.w, want.h), new THREE.MeshBasicMaterial({ map: tex(st.canvas), alphaTest: .5, toneMapped: false, side: THREE.DoubleSide }))
@@ -566,7 +585,7 @@ export class Scene {
         if (p.spot.n !== undefined && floor) { const y = Math.max(0, ...st.feet.map(f => f.y)) * want.h, more = Math.min(.75, Math.max(0, 2.4 * y / (EYE - y) - want.w / 2 * Math.sin(TURN))); n.home.x += Math.sin(p.spot.n) * more; n.home.z += Math.cos(p.spot.n) * more; group.position.copy(n.home) }
       }
       if (p.item.mount && p.spot.kind === 'wall') this.mount(n, img, st)
-      this.tag(n, n.last); if (this.focus === n.id) this.focusItem(n.id); else if (this.focus) this.doors()
+      this.tag(n, n.last); if (this.focus === n.id) this.refocus(n); else if (this.focus) this.doors()
       this.wake()
     }).catch(() => { /* Artikel bleibt über die Liste erreichbar */ })
     return n
@@ -668,6 +687,7 @@ export class Scene {
     v.material.opacity = dim * .5; v.position.copy(this.cam.position).addScaledVector(fwd, .5); v.quaternion.copy(this.cam.quaternion); v.scale.set(tan * this.cam.aspect * 1.1, tan * 1.1, 1); this.dirty = true
   }
   private fly(b: Pose, ms = 750, inside = true, through = false) {
+    this.ebb = null
     if (this.touring && !this.reduced && inside && !through && (this.inside || this.glide)) return this.glideTo(b)
     if (this.touring) ms *= 2.6
     this.glide = null
@@ -698,6 +718,7 @@ export class Scene {
       if (k >= 1) { this.tween = null; this.settle() }
       this.dirty = true
     }
+    if (this.ebb && !this.tween) { const b = this.ebb; if (b.n.dead) this.ebb = null; else if (!b.t) b.t = now; else if (now - b.t > 1000) this.stepBack(b.n) }
     if (this.glide) { const g = this.glide.step(dt); this.cam.position.copy(g.p); this.cam.quaternion.setFromEuler(new THREE.Euler(g.pitch, g.yaw, 0, 'YXZ')); this.cam.fov = g.f; this.cam.updateProjectionMatrix(); this.yaw = g.yaw; this.pitch = g.pitch; this.grow = 1; this.dirty = true }
     this.photos(dt)
     let moved = false
@@ -776,7 +797,7 @@ export class Scene {
       things: [...this.nodes.values()].filter(n => n.room === r && n.group.visible && n.placed.spot.kind !== 'closet').map(n => ({ x: n.home.x, y: this.center(n).y, z: n.home.z, w: n.size.x, h: n.size.y, floor: n.placed.spot.kind === 'floor' })), dot: (x, y, z) => this.dot(x, y, z), inside: (x, z) => !!this.roomAt(x, z) }
   }
   screenPos(id: string) { const n = [...this.nodes.values()].find(x => x.id === id); if (!n?.mesh) return null; return { ...this.project(n.solid ? this.center(n) : n.mesh.getWorldPosition(new THREE.Vector3())), visible: n.group.visible } }
-  get info(): Record<string, unknown> { return { nodes: this.nodes.size, loaded: [...this.nodes.values()].filter(n => n.mesh).length, busy: this.flying, room: this.room?.id ?? null, inside: this.inside, at: this.cam.position.toArray(), yaw: this.yaw, walls: this.walls.filter(w => (this.grow > .001 ? w.full : w.low).visible).length, allWalls: this.walls.length, tris: this.r.info.render.triangles, textures: this.r.info.memory.textures, calls: this.r.info.render.calls } }
+  get info(): Record<string, unknown> { return { nodes: this.nodes.size, loaded: [...this.nodes.values()].filter(n => n.mesh).length, busy: this.flying || !!this.ebb, room: this.room?.id ?? null, inside: this.inside, at: this.cam.position.toArray(), yaw: this.yaw, walls: this.walls.filter(w => (this.grow > .001 ? w.full : w.low).visible).length, allWalls: this.walls.length, tris: this.r.info.render.triangles, textures: this.r.info.memory.textures, calls: this.r.info.render.calls } }
   private resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return
     const before = this.cam.aspect; this.tagZ = null
@@ -804,13 +825,14 @@ export class Scene {
     return {}
   }
   private onDown = (e: PointerEvent) => {
+    this.ebb = null
     this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (this.touches.size === 1) { this.down = { x: e.clientX, y: e.clientY }; this.gesture = false } else { this.down = null; this.gesture = true; this.pinch = this.spread() }
     if (this.inside) { try { this.r.domElement.setPointerCapture(e.pointerId) } catch { /* schon losgelassen */ } }
   }
   private onCancel = (e: PointerEvent) => { this.touches.delete(e.pointerId); this.down = null }
   private spread() { const [a, b] = [...this.touches.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0 }
-  private onWheel = (e: WheelEvent) => { if (!this.inside) return; e.preventDefault(); this.walk(THREE.MathUtils.clamp(-e.deltaY * (e.ctrlKey ? .01 : .003), -.4, .4)) }
+  private onWheel = (e: WheelEvent) => { if (!this.inside) return; this.ebb = null; e.preventDefault(); this.walk(THREE.MathUtils.clamp(-e.deltaY * (e.ctrlKey ? .01 : .003), -.4, .4)) }
   private onUp = (e: PointerEvent) => {
     const d = this.down; this.touches.delete(e.pointerId); if (!this.touches.size) this.down = null
     if (!d || this.gesture || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 7) return
