@@ -7,18 +7,18 @@ import { ZONES, type Item, type Plan, type RoomDef, type Side } from './types'
 import { MOUNT_EDGE, TURN, displaySize, modelOf, shown, type Placed } from './placement'
 import { RAIL, WALL_H, WALL_T, fixturesOf, isCosy } from './fixtures'
 import { Kit, SIGN, cosy, decorate, fillers, rack } from './decor'
-import { SHADE_LOW, SHADE_SIDE, SHADE_TOP, badgeCanvas, castCanvas, grips, loadImage, makeSticker, noteCanvas, shadeCanvas, type Sticker } from './sticker'
+import { SHADE_LOW, SHADE_SIDE, SHADE_TOP, badgeCanvas, castCanvas, grips, loadImage, makeSticker, noteCanvas, openCanvas, priceCanvas, shadeCanvas, type Sticker } from './sticker'
 
 export interface SceneItem { item: Item; url: string; note: string | null }
 export interface Callbacks { onItem(id: string): void; onRoom(id: string): void; /** false: Hier gibt es nichts zu öffnen. */ onCloset(room: string, zone?: string): boolean; onLabels(p: Record<string, { x: number; y: number }>): void }
-interface Node3 { id: string; room: string; placed: Placed; group: THREE.Group; face: THREE.Group; mesh?: THREE.Mesh; /** 3D-Modell statt Foto: Breite und Tiefe der Standfläche, Drehung. */ solid?: { w: number; d: number; r: number }; /** Liegt flach. */ flat?: boolean; sticker?: Sticker; sharp?: boolean; /** Standplatz im Raum. */ home: THREE.Vector3; shade?: THREE.Mesh; size: THREE.Vector2; dead?: boolean; last: SceneItem }
+interface Node3 { id: string; room: string; placed: Placed; group: THREE.Group; face: THREE.Group; mesh?: THREE.Mesh; /** 3D-Modell statt Foto: Breite und Tiefe der Standfläche, Drehung. */ solid?: { w: number; d: number; r: number }; /** Liegt flach. */ flat?: boolean; sticker?: Sticker; sharp?: boolean; /** Standplatz im Raum. */ home: THREE.Vector3; shade?: THREE.Mesh; size: THREE.Vector2; dead?: boolean; /** Preisschild. */ price?: THREE.Sprite; last: SceneItem }
 /** Jede Wand gibt es zweimal: raumhoch für innen und auf Modellhöhe geschnitten für die Übersicht. Keine blendet sich je nach Blickwinkel aus. */
 interface Wall { full: THREE.Group; low: THREE.Group }
 interface Furniture { room: string; box: Solid; g: THREE.Group; c: THREE.Vector3; w: number; h: number; closet: boolean; /** Bereich des Regals. */ zone?: string; /** Blickrichtung der Vorderseite. */ n?: number }
 /** Hindernis im Grundriss: Wand oder hohes Möbel. */
 export interface Solid { x0: number; x1: number; z0: number; z1: number }
 interface Pose { p: THREE.Vector3; q: THREE.Quaternion; f: number }
-interface Closet { doors: { pivot: THREE.Object3D; dir: number; /** So weit geht sie auf. */ max?: number }[]; open: number; to: number; bare?: boolean }
+interface Closet { doors: { pivot: THREE.Object3D; dir: number; /** So weit geht sie auf. */ max?: number }[]; /** Türen gehen kurz einen Spalt auf. */ peek?: number; open: number; to: number; bare?: boolean }
 
 export function webgl(): boolean { try { return !!document.createElement('canvas').getContext('webgl2') } catch { return false } }
 
@@ -362,7 +362,7 @@ export class Scene {
     this.cam.updateMatrixWorld(); this.scene.updateMatrixWorld(true)
     const c = this.center(n), eye = this.cam.position, w = n.solid ? Math.max(n.solid.w, n.solid.d) : n.size.x, own = (o: THREE.Object3D | null): boolean => !!o && (o === n.group || own(o.parent)), shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent))
     const pts = [c, ...[-1, 1].flatMap(a => [-1, 1].map(b => c.clone().add(new THREE.Vector3(a * w * .35, b * n.size.y * .35, 0))))], inView = pts.every(p => { const v = p.clone().project(this.cam); return v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 })
-    const to = c.clone().sub(eye), L = to.length(), hits = new THREE.Raycaster(eye, to.normalize(), .05, L + 1).intersectObjects(this.scene.children, true).filter(h => h.object instanceof THREE.Mesh && shown(h.object) && !(h.object.material as THREE.Material).transparent)
+    const to = c.clone().sub(eye), L = to.length(), ray = Object.assign(new THREE.Raycaster(eye, to.normalize(), .05, L + 1), { camera: this.cam }), hits = ray.intersectObjects(this.scene.children, true).filter(h => h.object instanceof THREE.Mesh && shown(h.object) && !(h.object.material as THREE.Material).transparent)
     const first = hits[0], free = !first || own(first.object) || first.distance > L - Math.max(w, n.size.y) * .6
     return { inView, free, by: free ? '' : first!.object.parent?.type ?? '', dist: Math.round(L * 100) / 100, visible: n.group.visible }
   }
@@ -514,7 +514,7 @@ export class Scene {
   private sph() { return new THREE.Spherical().setFromVector3(this.cam.position.clone().sub(this.ctl.target)) }
 
   private doors() {
-    for (const c of Object.values(this.closets)) for (const d of c.doors) d.pivot.rotation.y = -d.dir * (1 - Math.pow(1 - c.open, 3)) * (d.max ?? 1.95)
+    for (const c of Object.values(this.closets)) for (const d of c.doors) d.pivot.rotation.y = -d.dir * Math.max((c.peek ?? 0) * .16, (1 - Math.pow(1 - c.open, 3)) * (d.max ?? 1.95))
     const f = this.focus ? [...this.nodes.values()].find(n => n.id === this.focus) : undefined, at = this.glide?.end ?? this.tween?.path.at(-1)?.p ?? this.cam.position
     // Nur was direkt vor dem ausgewählten Artikel steht, tritt solange zur Seite.
     const gone = new Set(f && this.inside ? this.between(f, at.x, at.z) : [])
@@ -600,8 +600,71 @@ export class Scene {
     const s = new THREE.Mesh(new THREE.PlaneGeometry(iw * 1.25, ih + iw * .25), new THREE.MeshBasicMaterial({ map: tex(castCanvas(img)), transparent: true, depthWrite: false })); s.position.set(.03, -.045, back + .034)
     const m = kit.mesh()!; m.castShadow = false; n.face.add(m, s)
   }
+  /* ---------- Was ist zu haben? ---------- */
+  /** Preisschilder, je Preis einmal gezeichnet. */
+  private prices = new Map<string, THREE.SpriteMaterial>()
+  /** Hinweise an Schränken und Regalen, in denen etwas steckt. */
+  private hints: { f: Furniture; s: THREE.Sprite; ar: number }[] = []
+  /** Reihum macht ein Artikel oder ein Schrank mit einer kleinen Bewegung auf sich aufmerksam. */
+  private nudge: { n?: Node3; h?: Scene['hints'][number]; t: number } | null = null; private nudged: unknown[] = []; private rested = 0
+  private priced(n: Node3, on: boolean) {
+    if (!on) { if (n.price) { n.price.removeFromParent(); n.price = undefined } return }
+    const t = n.last.item.price ? `$${n.last.item.price.toLocaleString('en-US')}` : 'Free'
+    let m = this.prices.get(t); if (!m) { const c = priceCanvas(t); this.prices.set(t, m = new THREE.SpriteMaterial({ map: tex(c), transparent: true, toneMapped: false, depthWrite: false })); m.userData.ar = c.width / c.height }
+    if (n.price?.material === m) return
+    n.price?.removeFromParent(); n.price = new THREE.Sprite(m); n.price.renderOrder = 4; n.price.visible = false; this.scene.add(n.price)
+  }
+  /** Wie viel steckt wo? Schlüssel: Raum und Bereich, getrennt mit |. */
+  setStash(stash: Record<string, number>) {
+    for (const h of this.hints) { h.s.removeFromParent(); h.s.material.map?.dispose(); h.s.material.dispose() }
+    this.hints = []; this.nudge = null
+    for (const [k, n] of Object.entries(stash)) {
+      const [room, zone] = k.split('|'), f = this.furniture.filter(x => x.closet && x.room === room && (x.zone ?? '') === zone).sort((a, b) => b.w - a.w)[0]; if (!f || !n) continue
+      const c = openCanvas(`Open · ${n}`), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(c), transparent: true, toneMapped: false, depthWrite: false, depthTest: false })); s.renderOrder = 5; s.visible = false; this.scene.add(s); this.hints.push({ f, s, ar: c.width / c.height })
+    }
+    this.wake()
+  }
+  /** Schilder stehen immer gerade zum Betrachter, von Weitem nicht zu klein und von Nahem nicht zu groß. */
+  private signs() {
+    const cam = this.cam.position, on = this.inside && this.grow > .9 && !this.touring, per = Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2)) * 2 / Math.max(1, this.host.clientHeight)
+    for (const n of this.nodes.values()) {
+      const p = n.price; if (!p) continue
+      p.visible = on && n.room === this.room?.id && n.group.visible && !!n.mesh && n.id !== this.focus; if (!p.visible) continue
+      const c = this.center(n), d = cam.distanceTo(c), ar = p.material.userData.ar as number, h = Math.min(24 * per * d, Math.max(.05, n.size.y * .45), Math.max(.045, n.size.x * 1.05 / ar))
+      // An der unteren Kante, knapp vor dem Artikel, wie ein Preisschild am Regal.
+      // Auf der Sichtlinie nach vorn gerückt und passend verkleinert, damit es nie im Modell steckt.
+      const at = new THREE.Vector3(c.x, c.y - n.size.y / 2 + h * .6, c.z), k = Math.min(.6, ((n.solid ? Math.hypot(n.solid.w, n.solid.d) / 2 : 0) + .04) / d)
+      p.scale.set(h * ar * (1 - k), h * (1 - k), 1); p.position.copy(at.lerp(cam, k))
+    }
+    for (const { f, s, ar } of this.hints) {
+      s.visible = on && !this.focus && f.room === this.room?.id && (this.closets[f.room]?.bare || !(this.closets[f.room]?.to)); if (!s.visible) continue
+      const a = f.n ?? 0, deep = (Math.abs(Math.sin(a)) > .5 ? f.box.x1 - f.box.x0 : f.box.z1 - f.box.z0) / 2, x = f.c.x + Math.sin(a) * deep, z = f.c.z + Math.cos(a) * deep, h = 42 * per * Math.hypot(cam.x - x, cam.z - z), k = this.nudge?.h?.s === s ? this.nudge.t : 0
+      s.scale.set(h * ar, h, 1); s.position.set(x, (this.closets[f.room]?.doors.length && !f.zone ? f.c.y : Math.min(1.9, f.c.y + f.h / 2 + h * .5)) + Math.abs(Math.sin(k * Math.PI * 2)) * h * .35, z)
+    }
+  }
+  /** Das Rondell liegt davor: nichts wackelt. */
+  quiet = false
+  /** Lässt der Reihe nach wackeln, was gerade im Bild ist. Bei reduzierter Bewegung bleibt alles still. */
+  private beckon(dt: number) {
+    const g = this.nudge, idle = !this.reduced && !this.quiet && this.inside && !this.focus && !this.touring && !this.tween && !this.glide && !!this.room
+    if (g) {
+      g.t = idle ? Math.min(1, g.t + dt / .9) : 1; const w = Math.sin(g.t * Math.PI * 6) * (1 - g.t), n = g.n
+      if (n) { const s = Math.max(n.size.x, n.size.y), to = this.cam.position.clone().sub(n.home).setY(0).normalize(); n.group.quaternion.setFromAxisAngle(to, w * Math.min(.13, .06 / s)); n.group.scale.setScalar(1 + Math.sin(g.t * Math.PI) * Math.min(.09, .05 / s)) }
+      const c = g.h && this.closets[g.h.f.room]; if (c && !g.h!.f.zone) { c.peek = Math.sin(g.t * Math.PI); this.doors() }
+      this.dirty = true; if (g.t >= 1) { n?.group.quaternion.identity(); n?.group.scale.setScalar(1); if (c) { c.peek = 0; this.doors() } this.nudge = null; this.rested = 0 }
+      return
+    }
+    if (!idle) { this.rested = 0; return }
+    if ((this.rested += dt) < 1.1) return
+    this.rested = 0; this.cam.updateMatrixWorld()
+    const seen = (v: THREE.Vector3) => { const q = v.clone().project(this.cam); return q.z < 1 && Math.abs(q.x) < .92 && Math.abs(q.y) < .92 }
+    const all = [...[...this.nodes.values()].filter(n => n.price?.visible && seen(this.center(n))).map(n => ({ key: n as unknown, go: { n, t: 0 } as Scene['nudge'] })), ...this.hints.filter(h => h.s.visible && seen(h.s.position)).map(h => ({ key: h as unknown, go: { h, t: 0 } as Scene['nudge'] }))]; if (!all.length) return
+    let left = all.filter(x => !this.nudged.includes(x.key)); if (!left.length) { this.nudged = []; left = all }
+    const x = left[Math.floor(Math.random() * left.length)]!; this.nudged.push(x.key); this.nudge = x.go
+  }
   private tag(n: Node3, d: SceneItem) {
-    n.last = d; if (!n.mesh) return
+    n.last = d; this.priced(n, d.item.status === 'available' && !d.note)
+    if (!n.mesh) return
     const st = d.item.status, t = st === 'sold' ? 'sold' : d.note ? `n:${d.note}` : st === 'pending' ? 'pending' : ''
     for (const m of (Array.isArray(n.mesh.material) ? n.mesh.material : [n.mesh.material]) as THREE.MeshBasicMaterial[]) { m.userData.c ??= `#${m.color.getHexString()}`; m.color.set(m.userData.c as string); if (st === 'sold') m.color.multiply(new THREE.Color('#aeb7be')) }
     const old = n.face.getObjectByName('tag') as THREE.Mesh | undefined
@@ -629,7 +692,7 @@ export class Scene {
     }
     g.needsUpdate = true
   }
-  private drop(n: Node3) { n.dead = true; if (n.solid) this.r.shadowMap.needsUpdate = true; this.scene.remove(n.group); n.group.traverse(o => { if (o instanceof THREE.Mesh) free(o, this.sold, this.pending) }) }
+  private drop(n: Node3) { n.dead = true; this.priced(n, false); if (this.nudge?.n === n) this.nudge = null; if (n.solid) this.r.shadowMap.needsUpdate = true; this.scene.remove(n.group); n.group.traverse(o => { if (o instanceof THREE.Mesh) free(o, this.sold, this.pending) }) }
 
   /* ---------- Bild ---------- */
   /* ---------- Geführte Tour ---------- */
@@ -720,7 +783,7 @@ export class Scene {
     }
     if (this.ebb && !this.tween) { const b = this.ebb; if (b.n.dead) this.ebb = null; else if (!b.t) b.t = now; else if (now - b.t > 1000) this.stepBack(b.n) }
     if (this.glide) { const g = this.glide.step(dt); this.cam.position.copy(g.p); this.cam.quaternion.setFromEuler(new THREE.Euler(g.pitch, g.yaw, 0, 'YXZ')); this.cam.fov = g.f; this.cam.updateProjectionMatrix(); this.yaw = g.yaw; this.pitch = g.pitch; this.grow = 1; this.dirty = true }
-    this.photos(dt)
+    this.photos(dt); this.beckon(dt)
     let moved = false
     for (const c of Object.values(this.closets)) if (c.open !== c.to) { const d = c.to - c.open; c.open = Math.abs(d) < .02 ? c.to : c.open + Math.sign(d) * Math.min(Math.abs(d), dt * 2); moved = true }
     if (moved) { this.doors(); this.r.shadowMap.needsUpdate = true; this.dirty = true }
@@ -744,7 +807,7 @@ export class Scene {
       const a = Math.atan2(cam.x - n.group.position.x, cam.z - n.group.position.z) - base
       n.face.rotation.y = base + THREE.MathUtils.clamp(Math.atan2(Math.sin(a), Math.cos(a)), -lim, lim); n.face.updateWorldMatrix(true, false); this.ground(n)
     }
-    this.r.render(this.scene, this.cam)
+    this.signs(); this.r.render(this.scene, this.cam)
     if (!this.room) { this.tagZ ??= this.labelSpots(); this.calls.onLabels(Object.fromEntries(this.plan.rooms.map(x => [x.id, this.project(new THREE.Vector3(x.x + x.w / 2, 0, x.z + x.d - (this.tagZ!.get(x.id) ?? .28)))]))) }
   }
   /** Abstand der Raumnamen vom vorderen Rand, einmal je Belegung: möglichst weit vorn, aber nicht auf Artikeln oder anderen Namen. */
@@ -767,7 +830,7 @@ export class Scene {
   frames(room: string) {
     const f = this.furniture.find(x => x.closet && x.room === room); if (!f) return null
     this.cam.updateMatrixWorld(); const eye = this.cam.position, dir = f.c.clone().sub(eye), dist = dir.length(), seen = (o: THREE.Object3D | null): boolean => !o || (o.visible && seen(o.parent)), own = (o: THREE.Object3D | null): boolean => !!o && (o === f.g || own(o.parent))
-    const hit = [[0, 0], [-.4, .4], [.4, .4], [-.4, -.4], [.4, -.4]].some(([x, y]) => { const to = f.c.clone().add(new THREE.Vector3(x! * f.w, y! * f.h, 0)).sub(eye), l = to.length(); return new THREE.Raycaster(eye, to.normalize(), .02, l).intersectObjects(this.scene.children, true).some(h => h.object instanceof THREE.Mesh && seen(h.object) && !own(h.object) && h.distance < l - .4) })
+    const hit = [[0, 0], [-.4, .4], [.4, .4], [-.4, -.4], [.4, -.4]].some(([x, y]) => { const to = f.c.clone().add(new THREE.Vector3(x! * f.w, y! * f.h, 0)).sub(eye), l = to.length(); const ray = new THREE.Raycaster(eye, to.normalize(), .02, l); ray.camera = this.cam; return ray.intersectObjects(this.scene.children, true).some(h => h.object instanceof THREE.Mesh && seen(h.object) && !own(h.object) && h.distance < l - .4) })
     const inView = [-1, 1].every(x => [-1, 1].every(y => { const v = f.c.clone().add(new THREE.Vector3(x * f.w / 2, y * f.h / 2, 0)).project(this.cam); return v.z < 1 && Math.abs(v.x) <= 1.02 && Math.abs(v.y) <= 1.02 }))
     return { inView, blocked: hit, facing: Math.round(dir.z / dist * -100) / 100, dist: Math.round(dist * 100) / 100 }
   }
@@ -812,6 +875,9 @@ export class Scene {
     ray.setFromCamera(new THREE.Vector2((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2), this.cam)
     const what = new Map<THREE.Object3D, Node3 | Furniture | string>()
     for (const n of this.nodes.values()) if (n.group.visible && n.mesh) what.set(n.mesh, n)
+    // Ein Hinweis liegt vor allem anderen und öffnet seinen Schrank.
+    if (this.inside) for (const h of ray.intersectObjects(this.hints.filter(h => h.s.visible).map(h => h.s), false)) return { furniture: this.hints.find(x => x.s === h.object)!.f }
+    for (const n of this.nodes.values()) if (n.price?.visible) what.set(n.price, n)
     for (const f of this.furniture) f.g.traverse(o => { if (o instanceof THREE.Mesh) what.set(o, f) })
     // Innen verdecken Wände, was dahinter liegt. Im Modell klickt man über sie hinweg.
     if (this.inside) for (const w of this.walls) for (const o of w.full.children) what.set(o, '')
@@ -819,7 +885,7 @@ export class Scene {
     for (const h of ray.intersectObjects([...what.keys()], false)) {
       const x = what.get(h.object)!
       if (typeof x === 'string') return x ? { room: this.main(x), floor: h.point } : {}
-      if ('placed' in x) { if (x.solid || (h.uv && x.sticker!.hit(h.uv.x, h.uv.y))) return { item: x.id }; continue }
+      if ('placed' in x) { if (h.object === x.price || x.solid || (h.uv && x.sticker!.hit(h.uv.x, h.uv.y))) return { item: x.id }; continue }
       return { furniture: x }
     }
     return {}
@@ -871,6 +937,7 @@ export class Scene {
     this.gone = true; for (const r of this.reveals) this.unveil(r); this.reveals = []; this.veil.geometry.dispose(); this.veil.material.dispose(); cancelAnimationFrame(this.raf); this.ro.disconnect(); this.ctl.dispose()
     for (const n of this.nodes.values()) this.drop(n)
     this.scene.traverse(o => { if (o instanceof THREE.Mesh) free(o) })
+    this.setStash({}); for (const m of this.prices.values()) { m.map?.dispose(); m.dispose() }
     for (const t of [this.sold, this.pending]) t.dispose()
     this.r.dispose(); this.r.forceContextLoss(); this.r.domElement.remove()
   }

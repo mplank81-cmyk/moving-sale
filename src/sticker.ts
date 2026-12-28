@@ -115,6 +115,25 @@ export function noteCanvas(text: string): HTMLCanvasElement {
   if (c3) { write(a, 54, 44); write(b!, 88, 24); write(c3, 122, 42) } else if (!b) write(a, 90, 60); else { const timer = /^\d+:\d\d$/.test(b); write(a, timer ? 58 : 78, timer ? (a.startsWith('$') ? 46 : 34) : 54); write(b, timer ? 106 : 124, timer ? (a.startsWith('$') ? 44 : 54) : 30) }
   return c
 }
+/** Gelbes Preisschild wie beim Garagenverkauf: Was eins trägt, ist zu haben. */
+export function priceCanvas(text: string): HTMLCanvasElement {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!, font = '700 46px "Figtree Variable", sans-serif'
+  g.font = font; c.width = Math.ceil(g.measureText(text).width) + 74; c.height = 76
+  g.beginPath(); g.moveTo(26, 4); g.lineTo(c.width - 12, 4); g.quadraticCurveTo(c.width - 4, 4, c.width - 4, 12); g.lineTo(c.width - 4, 64); g.quadraticCurveTo(c.width - 4, 72, c.width - 12, 72); g.lineTo(26, 72); g.lineTo(4, 38); g.closePath()
+  g.fillStyle = '#ffe35c'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#16283a'; g.stroke()
+  g.beginPath(); g.arc(28, 38, 6, 0, 7); g.fillStyle = '#16283a'; g.fill()
+  g.font = font; g.textBaseline = 'middle'; g.fillText(text, 46, 40)
+  return c
+}
+/** Hinweis über einem Schrank, der sich öffnen lässt: Text und Pfeil nach unten. */
+export function openCanvas(text: string): HTMLCanvasElement {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!, font = '700 40px "Figtree Variable", sans-serif'
+  g.font = font; c.width = Math.ceil(g.measureText(text).width) + 56; c.height = 104; const m = c.width / 2
+  g.fillStyle = '#1f5fd6'; g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.roundRect(4, 4, c.width - 8, 68, 34); g.stroke(); g.fill()
+  g.beginPath(); g.moveTo(m - 24, 68); g.lineTo(m + 24, 68); g.lineTo(m, 98); g.closePath(); g.fill()
+  g.fillStyle = '#fff'; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, m, 40)
+  return c
+}
 export function badgeCanvas(item: string, color: string): HTMLCanvasElement {
   const c = document.createElement('canvas'); c.width = c.height = 160
   const g = c.getContext('2d')!

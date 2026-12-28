@@ -331,6 +331,11 @@ function Stage({ lastDay, plan: given, items, room, item, notes, go, names, offe
   useEffect(() => {
     scene.current?.setItems(plan.rooms.map(r => ({ room: r.id, placed: layouts[r.id]![pageOf(r.id)] ?? [] })), i => ({ item: i, url: i.mode === 'card' ? photo(i.id) : cut(i.id), note: notes[i.id] ?? null }))
   }, [layouts, JSON.stringify(notes), page, room, item?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const n: Record<string, number> = {}
+    for (const r of plan.rooms) { const zones = new Set(fixturesOf(r).flatMap(f => (f.kind === 'rack' && f.zone ? [f.zone] : []))); for (const i of items) if (i.room === r.id && i.place === 'closet' && i.status === 'available') { const k = `${r.id}|${i.zone && zones.has(i.zone) ? i.zone : ''}`; n[k] = (n[k] ?? 0) + 1 } }
+    scene.current?.setStash(n)
+  }, [plan, items, gl])
   useEffect(() => { for (const r of plan.rooms) scene.current?.setCloset(r.id, isOpen(r.id)) }, [closets, item?.id, plan]) // eslint-disable-line react-hooks/exhaustive-deps
   const had = useRef(false), shut = useRef<string | null>(null)
   useEffect(() => {
@@ -389,6 +394,7 @@ function Stage({ lastDay, plan: given, items, room, item, notes, go, names, offe
   const count = (id: string) => items.filter(i => i.room === id && i.status !== 'sold').length
   const reeled = tour && stop && 'room' in stop && stop.room === room && (stop.kind === 'open' || stop.kind === 'reel' || stop.kind === 'close') ? new Set(tour.stops.flatMap(s => (s.kind === 'reel' && s.room === room ? [s.id] : []))) : null
   const whole = inside(room), stash = reeled && (!item || reeled.has(item.id)) ? [...reeled].flatMap(id => whole.find(i => i.id === id) ?? []) : whole, closet = stash.length, reel = !!closet && !!room && isOpen(room) && (!item || inCloset) && !(tour?.on && stop?.kind === 'open' && !calm)
+  useEffect(() => { if (scene.current) scene.current.quiet = reel }, [reel])
   const shown = plan.rooms.filter(r => r.id === room || items.some(i => i.room === r.id))
   // Hinweis zur Bedienung, bis man sich einmal bewegt hat.
   const [moved, setMoved] = useState(false)
