@@ -71,7 +71,7 @@ try {
   await c2.locator('.grid button', { hasText: 'Floor lamp' }).click(); is('Andere können Reserviertes nicht nehmen', db ? !(await c2.locator('.detail .btn.main').count()) && (await c2.locator('.detail').textContent()).includes('Someone has reserved') : (await c2.locator('.detail').textContent()).includes('Reserved for you'))
   await card.locator('.btn', { hasText: 'Abgeholt' }).click(); await card.locator('.btn', { hasText: 'Als verkauft' }).click(); await s.waitForTimeout(400); await peek(c2)
   is('Abgeholt wird verkauft', await c2.locator('.grid li.sold', { hasText: 'Floor lamp' }).count() === 1)
-  await s.click('text=Artikel >> nth=0'); await s.locator('.tabs button', { hasText: 'Artikel' }).click(); await s.selectOption('[aria-label="Status von Bike"]', 'sold'); await s.waitForTimeout(400); await peek(c2); is('Verkauf über Marketplace', await c2.locator('.grid li.sold', { hasText: 'Bike' }).count() === 1)
+  await s.click('text=Artikel >> nth=0'); await s.locator('.tabs button', { hasText: 'Artikel' }).click(); { const li = s.locator('.stock li', { hasText: 'Bike' }); await li.locator('.sell').click(); await li.locator('text=Ja, verkauft').click() } await s.waitForTimeout(600); await peek(c2); is('Verkauf über Marketplace', await c2.locator('.grid li.sold', { hasText: 'Bike' }).count() === 1)
   await s.screenshot({ path: `tests/output/seller-items-${mode}.png` })
 
   if (db) { expire(); await peek(a) }

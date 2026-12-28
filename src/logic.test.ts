@@ -58,6 +58,11 @@ test('update.sql enthält genau die Funktionen aus setup.sql', () => {
   const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), all = read('setup.sql'), parts = read('update.sql').match(/create or replace function[\s\S]*?\n(end )?\$\$;/g)!
   expect(parts).toHaveLength(16); for (const p of parts) expect(all).toContain(p); expect(read('update.sql')).not.toMatch(/drop |truncate|(into|update|from|table) public\.sellers\s*(\(|set|;)|alter table (?!public\.\w+ (add column if not exists|enable row level security))/i)
 })
+test('update-2.sql steht genauso in setup.sql und ändert nichts Bestehendes', () => {
+  const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), two = read('update-2.sql'), block = two.slice(two.indexOf('-- Hinweise der Verkäufer'), two.indexOf('notify pgrst'))
+  expect(block.length).toBeGreaterThan(4000); expect(read('setup.sql')).toContain(block)
+  expect(two.replace('drop policy if exists seller_notes_read on public.seller_notes;', '')).not.toMatch(/\bdrop (?!.*zurücknehmen)|truncate|public\.(sellers|orders|order_lines|holds|slots|carts|bids|calendar_keys)\b/i)
+})
 test('Suche', () => { const i = it('07', { title: 'Oak desk', tags: ['table', 'office'] }); expect(matches(i, 'desk office')).toBe(true); expect(matches(i, 'desks')).toBe(true); expect(matches(i, 'sofa')).toBe(false); expect(matches(i, '')).toBe(true) })
 describe('Anordnung', () => {
   test('kein Artikel geht verloren, auch bei Überfüllung', () => {

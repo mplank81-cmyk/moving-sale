@@ -1,33 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Item, RoomDef, Sale } from './types'
-import { ApiError, type Api, type Notes, type Order } from './api'
+import { ApiError, type Api, type Hint, type Notes, type Order } from './api'
+import { Stock, Sure, type Data } from './Stock'
 import { dealLine, money, pickupDays, slotLabel } from './message'
 import { dealName, explain } from './deals'
 
-const SAY: Record<string, string> = { network: 'Keine Verbindung. Bitte noch einmal versuchen.', login: 'E-Mail oder Passwort stimmt nicht.', denied: 'Dieses Konto darf hier nichts ändern.', taken: 'Der Artikel ist schon an jemand anderen vergeben.', slot: 'Dieser Termin ist schon vergeben.', in_order: 'Der Artikel gehört zu einer offenen Reservierung. Bitte dort freigeben.', date: 'Diese Uhrzeit geht nicht. Bitte eine kommende Zeit in den nächsten 45 Tagen wählen.', state: 'Das hat sich inzwischen geändert. Die Ansicht ist jetzt aktuell.' }
+const SAY: Record<string, string> = { network: 'Keine Verbindung. Bitte noch einmal versuchen.', login: 'E-Mail oder Passwort stimmt nicht.', denied: 'Dieses Konto darf hier nichts ändern.', taken: 'Der Artikel ist schon an jemand anderen vergeben.', slot: 'Dieser Termin ist schon vergeben.', in_order: 'Der Artikel gehört zu einer offenen Reservierung. Bitte dort freigeben.', date: 'Diese Uhrzeit geht nicht. Bitte eine kommende Zeit in den nächsten 45 Tagen wählen.', note: 'Der Hinweis ist leer oder zu lang (höchstens 1000 Zeichen).', state: 'Das hat sich inzwischen geändert. Die Ansicht ist jetzt aktuell.' }
 const ADDR = 'moving-sale-address-v1'
 const HOLD_MIN = 120
 
-/** Zweiter Klick bestätigt, damit nichts aus Versehen passiert. */
-function Sure({ label, sure, run, disabled }: { label: string; sure: string; run: () => void; disabled?: boolean }) {
-  const [on, set] = useState(false)
-  useEffect(() => { if (!on) return; const t = setTimeout(() => set(false), 5000); return () => clearTimeout(t) }, [on])
-  return <button className="btn" disabled={disabled} onClick={() => { if (on) { set(false); run() } else set(true) }}>{on ? sure : label}</button>
-}
-
 export default function Seller({ api, sale, items, rooms, back }: { api: Api; sale: Sale; items: Item[]; rooms: RoomDef[]; back: () => void }) {
-  const [auth, setAuth] = useState(() => api.signedIn()), [orders, setOrders] = useState<Order[] | null>(null), [live, setLive] = useState<Record<string, 'held' | 'sold'>>({}), [notes, setNotes] = useState<Notes | null>(null)
+  const [auth, setAuth] = useState(() => api.signedIn()), [orders, setOrders] = useState<Order[] | null>(null), [live, setLive] = useState<Record<string, 'held' | 'sold'>>({}), [notes, setNotes] = useState<Notes | null>(null), [hints, setHints] = useState<Hint[] | null>(null), [jump, setJump] = useState('')
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [move, setMove] = useState<string | null>(null), [tab, setTab] = useState<'orders' | 'items'>('orders'), [now, setNow] = useState(() => Date.now())
   const [addr, setAddr] = useState(() => { try { return localStorage.getItem(ADDR) ?? '' } catch { return '' } })
   const fail = useCallback((e: unknown) => { const c = e instanceof ApiError ? e.code : 'network'; setErr(SAY[c] ?? `Fehler: ${c}`); if (c === 'login') setAuth(false) }, [])
-  const load = useCallback(async () => { try { const [o, l, n] = await Promise.all([api.orders(), api.live(), api.notes()]); setNotes(n); setOrders(o); setLive(l); setNow(Date.now()); return true } catch (e) { fail(e); return false } }, [api, fail])
+  const load = useCallback(async (): Promise<Data | null> => { try { const [o, l, n, h] = await Promise.all([api.orders(), api.live(), api.notes(), api.hints()]); setNotes(n); setOrders(o); setLive(l); setHints(h); setNow(Date.now()); return { orders: o, live: l, notes: n, hints: h } } catch (e) { fail(e); return null } }, [api, fail])
+  useEffect(() => { if (jump && tab === 'orders') { document.getElementById(`o-${jump}`)?.scrollIntoView({ block: 'center' }); setJump('') } }, [jump, tab])
   useEffect(() => {
     if (!auth) return
     const f = () => { if (!document.hidden) void load() }; f()
     const t = setInterval(f, 15000); document.addEventListener('visibilitychange', f); return () => { clearInterval(t); document.removeEventListener('visibilitychange', f) }
   }, [auth, load])
   const run = async (f: () => Promise<unknown>) => { setBusy(true); setErr(''); try { await f() } catch (e) { fail(e) } await load(); setBusy(false) }
-  const byId = useMemo(() => new Map(items.map(i => [i.id, i])), [items]), roomName = useMemo(() => new Map(rooms.map(r => [r.id, r.name])), [rooms])
+  const byId = useMemo(() => new Map(items.map(i => [i.id, i])), [items])
 
   if (!auth) return <Login api={api} done={() => { setErr(''); setAuth(true) }} back={back} />
   const list = orders ?? [], age = (o: Order) => Math.floor((now - Date.parse(o.created_at)) / 6e4), lineSum = (o: Order, s: string) => o.order_lines.filter(l => l.state === s).reduce((n, l) => n + (l.offer ?? l.price), 0)
@@ -51,14 +46,14 @@ export default function Seller({ api, sale, items, rooms, back }: { api: Api; sa
   return <div className="seller">
     <div className="top"><h1>Unser Verkauf</h1><span><button className="link" onClick={back}>Zur Verkaufsseite</button>{!api.demo && <> · <button className="link" onClick={() => { api.logout(); setOrders(null); setAuth(false) }}>Abmelden</button></>}</span></div>
     {api.demo && <p className="info">Testmodus: Reservierungen liegen nur auf diesem Gerät. Andere sehen sie nicht.</p>}
-    <p className="err" role="alert">{err}</p>
-    <p className="stats"><span>Neu: <b>{groups[0]!.o.length}</b></span><span>Reserviert: <b>{money(list.reduce((s, o) => s + lineSum(o, 'held'), 0)).replace('Free', '$0')}</b></span><span>Verkauft: <b>{money(list.reduce((s, o) => s + lineSum(o, 'sold'), 0)).replace('Free', '$0')}</b></span></p>
+    {(tab === 'orders' || !orders) && <p className="err" role="alert">{err}</p>}
+    <p className="stats"><span>Neu: <b>{groups[0]!.o.length}</b></span><span>Reserviert: <b>{money(list.reduce((s, o) => s + lineSum(o, 'held'), 0)).replace('Free', '$0')}</b></span><span>Verkauft über die Seite: <b>{money(list.reduce((s, o) => s + lineSum(o, 'sold'), 0)).replace('Free', '$0')}</b></span></p>
     <div className="tabs"><button aria-pressed={tab === 'orders'} onClick={() => setTab('orders')}>Reservierungen</button><button aria-pressed={tab === 'items'} onClick={() => setTab('items')}>Artikel</button></div>
     {tab === 'orders' ? <>
       <div><label htmlFor="addr">Adresse für die Antwort-SMS</label><input id="addr" value={addr} autoComplete="off" onChange={e => { setAddr(e.target.value); try { localStorage.setItem(ADDR, e.target.value) } catch { /* nur Komfort */ } }} /><small>Bleibt nur auf diesem Gerät und steht nie auf der Verkaufsseite.</small></div>
       {orders === null ? <p>Lädt…</p> : !list.length && <p className="empty">Noch keine Reservierungen.</p>}
       {groups.filter(g => g.o.length).map(g => <section key={g.t} className="group" aria-label={g.t}><h2>{g.t} ({g.o.length})</h2>
-        {g.o.map(o => { const active = o.state === 'new' || o.state === 'confirmed', late = o.state === 'new' && age(o) >= HOLD_MIN, packs = explain(rowsOf(o), items, sale.deals).filter(e => e.deal), pack = (id: string) => packs.find(e => e.ids.includes(id)); return <article key={o.id} className={`card ${late ? 'late' : ''}`}>
+        {g.o.map(o => { const active = o.state === 'new' || o.state === 'confirmed', late = o.state === 'new' && age(o) >= HOLD_MIN, packs = explain(rowsOf(o), items, sale.deals).filter(e => e.deal), pack = (id: string) => packs.find(e => e.ids.includes(id)); return <article key={o.id} id={`o-${o.id}`} className={`card ${late ? 'late' : ''}`}>
           <div className="row"><h3>{o.name}</h3><small>{o.code}</small></div>
           <p>{o.slot ? <>Abholung <b>{slotLabel(o.slot, 'de-DE')}</b></> : 'Abholung noch offen'} · <a href={`tel:+${o.phone}`}>+{o.phone}</a> · {age(o) < 60 ? `vor ${Math.max(0, age(o))} Min.` : age(o) < 2880 ? `vor ${Math.floor(age(o) / 60)} Std.` : `vor ${Math.floor(age(o) / 1440)} Tagen`}</p>
           {active && (move === o.id ? <div className="acts"><select aria-label="Neuer Termin" disabled={busy} value="" onChange={e => { const s = e.target.value; setMove(null); void run(() => api.move(o.id, s === '-' ? '' : s)) }}><option value="">Neuen Termin wählen</option><option value="-">Noch offen lassen</option>{free.map(d => <optgroup key={d.date} label={slotLabel(d.times[0]!.id, 'de-DE').split(', ').slice(0, 2).join(', ')}>{d.times.map(t => <option key={t.id} value={t.id}>{slotLabel(t.id, 'de-DE')}</option>)}</optgroup>)}</select><button className="link" onClick={() => setMove(null)}>Abbrechen</button></div> : <button className="link" onClick={() => setMove(o.id)}>Termin ändern</button>)}
@@ -81,11 +76,9 @@ export default function Seller({ api, sale, items, rooms, back }: { api: Api; sa
           </div>
         </article> })}</section>)}
       {!!groups[2]!.o.length && <div><Sure label="Käuferdaten der erledigten löschen" sure="Namen und Nummern endgültig löschen?" disabled={busy} run={() => void run(() => api.purge())} /></div>}
-    </> : <>
-      <p>Hier seht ihr alle Angebote an den Artikeln. Von wem ein Angebot ist, erfahrt ihr, sobald die Person es mit Name und Nummer abschickt.{notes?.timed && ' Nur angeklebte Angebote verschwinden nach 15 Minuten, abgeschickte bleiben, bis ihr entscheidet.'}</p>
-      <p>Hier tragt ihr ein, was ihr außerhalb der Seite verkauft, zum Beispiel über Marketplace.</p>
-      <ul className="stock">{items.map(i => { const s = live[i.id] ?? 'available', o = list.find(x => (x.state === 'new' || x.state === 'confirmed') && x.order_lines.some(l => l.item_id === i.id && l.state === 'held')); return <li key={i.id}><img src={`./photos/${i.id}.webp`} alt="" loading="lazy" /><span><strong>{i.title}</strong><br /><small>#{i.id} · {roomName.get(i.room)} · {money(i.price)}</small>{!!notes?.offers[i.id]?.length && <><br /><small>Angebote: <b>{notes.offers[i.id]!.map(x => money(x.amount) + (!notes.timed ? '' : x.left === null ? ' (abgeschickt)' : ` (noch ${Math.ceil(x.left / 60)} Min.)`)).join(', ')}</b></small></>}{notes?.carts[i.id] && <><br /><small>Wird gerade reserviert, noch {Math.ceil(notes.carts[i.id]!.left / 60)} Min.</small></>}{(notes?.offers[i.id]?.some(x => !notes.timed || x.left !== null) || notes?.carts[i.id]) && <><br /><Sure label="Zettel abnehmen" sure="Alle Zettel abnehmen?" disabled={busy} run={() => void run(() => api.clear(i.id))} /></>}</span>
-        {o ? <small>Reserviert für {o.name}</small> : !live[i.id] && i.status !== 'available' ? <small>{i.status === 'sold' ? 'Verkauft' : 'Reserviert'}, fest eingetragen</small> : <select aria-label={`Status von ${i.title}`} disabled={busy} value={s} onChange={e => void run(() => api.item(i.id, e.target.value as 'available' | 'held' | 'sold'))}><option value="available">Frei</option><option value="held">Reserviert</option><option value="sold">Verkauft</option></select>}</li> })}</ul>
+    </> : !orders ? <p>Lädt…</p> : <>
+      {!!Object.keys(notes?.offers ?? {}).length && <p><small>Von wem ein Angebot ist, erfahrt ihr, sobald die Person es mit Name und Nummer abschickt.{notes?.timed && ' Nur angeklebte Angebote verschwinden nach 15 Minuten, abgeschickte bleiben, bis ihr entscheidet.'}</small></p>}
+      <Stock api={api} items={items} rooms={rooms} data={{ orders, live, notes, hints }} busy={busy} err={err} clearErr={() => setErr('')} run={run} load={load} open={id => { setTab('orders'); setJump(id) }} />
     </>}
   </div>
 }

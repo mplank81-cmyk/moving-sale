@@ -27,10 +27,11 @@ clean(); const server = await preview({ preview: { port: 4401 }, logLevel: 'sile
 const items = ['Desk', 'Lamp', 'Sofa', 'Bike'].map((title, k) => ({ id: `x${k}`, title, room: 'living', place: 'floor', price: 50, status: 'available', h: .8, ar: 1, mode: 'cutout' })), base = { title: 'Test', intro: '', area: 'Test', lastDay: '2099-01-10', contact: { sms: '+1 555 010 0123' }, payment: ['cash'] }, real = { ...base, pickup: [{ date: DAY, from: '10:00', to: '13:00' }], backend: { url: 'https://test.supabase.co', key: 'k' } }
 const browser = noGuide(await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }))
 async function person(sale = real, o = {}) {
-  const c = await browser.newContext({ viewport: { width: 1200, height: 820 }, reducedMotion: 'reduce', ...o }), net = { down: false, lose: false, failOnce: 0, slow: null }
+  const c = await browser.newContext({ viewport: { width: 1200, height: 820 }, reducedMotion: 'reduce', ...o }), net = { down: false, lose: false, failOnce: 0, slow: null, late: 0, hush: false }
   await c.route('**/data/items.json', r => r.fulfill({ json: items })); await c.route('**/data/sale.json', r => r.fulfill({ json: sale })); await c.route(/\/(photos|cut)\//, r => r.fulfill({ path: `public/cut/${pic}` }))
   await c.route('https://test.supabase.co/**', async r => {
     const q = r.request(), u = new URL(q.url()); if (net.down) return r.abort(); if (net.failOnce && u.pathname.endsWith('/holds')) { net.failOnce--; return r.abort() }
+    if (net.hush && u.pathname.endsWith('/my_order')) return r.abort(); if (net.late && u.pathname.endsWith('/reserve')) { await new Promise(f => setTimeout(f, net.late)); net.hush = true } // erst jetzt kommt sie an, danach keine Auskunft mehr
     const x = await fetch(`http://127.0.0.1:54330${u.pathname.replace('/rest/v1', '')}${u.search}`, { method: q.method(), headers: { 'content-type': 'application/json' }, body: q.postData() ?? undefined }), body = await x.text()
     if (net.slow && u.pathname.endsWith('/hold_item') && q.postDataJSON().p_on) await net.slow; if (net.lose && u.pathname.endsWith('/reserve')) return new Promise(() => {}) // Antwort kommt nie an
     return r.fulfill({ status: x.status, contentType: 'application/json', body }).catch(() => {})
@@ -86,6 +87,10 @@ try {
   })
   await step('R', async () => {
     clean(); const { page } = await person({ ...real, lastDay: '2020-01-01' }), p = await page(); await p.locator('.grid button', { hasText: 'Desk' }).click(); await p.waitForSelector('.detail'); is('R: Nach dem letzten Tag kein Nehmen und kein Angebot', !(await p.locator('.detail > .btn.main, #offer').count()) && (await p.locator('.detail').innerText()).includes('This sale has ended')); await p.evaluate(() => { localStorage.setItem('moving-sale-list-v1', JSON.stringify({ picks: [{ id: 'x0' }] })) }); await p.reload(); await p.waitForSelector('h1'); await p.waitForTimeout(500); await list(p); is('R: Keine Reservierung mehr', !(await p.locator('form.form').count()) && (await p.locator('dialog').innerText()).includes('has ended'), await p.locator('dialog').innerText())
+  })
+  await step('S', async () => {
+    clean(); const { page, net } = await person(), p = await page(); await add(p, 'Lamp'); await list(p); await fill(p, 'Sue', '4085550119'); net.late = 1500; await send(p); await until(() => orders(p).count()); await p.waitForTimeout(400); is('S: Langsames Netz: Reservierung gilt nicht als gelöscht', /Reserved for you/.test(await orders(p).innerText()) && !/Closed|deleted/.test(await orders(p).innerText()), await orders(p).innerText())
+    net.hush = false; sql("delete from public.holds"); sql("delete from public.orders where name = 'Sue'"); await peek(p); await shut(p); await list(p); is('S: Wirklich gelöscht steht weiter da', await until(async () => /We have deleted its details/.test(await orders(p).innerText())))
   })
   is('Abholtag kommt an', LABEL.length > 3)
 } catch (e) { is('Testlauf', false, e.message) }

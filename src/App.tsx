@@ -66,7 +66,7 @@ export function App({ sale, items: listed, plan, api }: { sale: Sale; items: Ite
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', f); removeEventListener('focus', f) }
   }, [refresh])
   const items = useMemo(() => listed.map(i => { const s = live[i.id]; return !s || i.status === 'sold' ? i : { ...i, status: s === 'sold' ? 'sold' as const : 'pending' as const } }), [listed, live])
-  if (hash === 'seller' && api) return <Suspense fallback={<p className="boot">…</p>}><Seller api={api} sale={sale} items={items} rooms={plan.rooms} back={() => { void refresh(); go('') }} /></Suspense>
+  if (hash === 'seller' && api) return <Suspense fallback={<p className="boot">…</p>}><Seller api={api} sale={sale} items={listed} rooms={plan.rooms} back={() => { void refresh(); go('') }} /></Suspense>
   return <Shop {...{ sale, items, plan, hash, go, refresh, booked, shared }} api={online ? api : null} down={!!api && !online} />
 }
 
@@ -110,19 +110,20 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
   const dialog = useRef<HTMLDialogElement>(null), [listOpen, setListOpen] = useState(false), top = useRef<HTMLDivElement>(null)
   const left = daysLeft(sale.lastDay), can = (i?: Item) => !!i && i.status !== 'sold' && !(api && i.status === 'pending') && !(cart(i.id)?.mine === false && !picks.find(p => p.id === i.id)?.offer), open = picks.filter(p => can(items.find(i => i.id === p.id)))
   // Stand der eigenen Reservierungen: Die Verkäufer können sie bestätigen oder freigeben.
-  const [states, setStates] = useState<Record<string, Mine | null>>({})
-  const sync = useCallback(async () => { if (api && mine.orders.length) try { setStates(Object.fromEntries(await Promise.all(mine.orders.map(async o => [o.id, await api.mine(o.id)] as const)))) } catch { /* letzter Stand bleibt */ } }, [api, mine.orders])
+  // null: Die Datenbank kennt sie nicht mehr. false: noch nicht, gefragt wurde, während sie unterwegs war. Das heißt nicht „gelöscht“.
+  const [states, setStates] = useState<Record<string, Mine | null | false>>({})
+  const sync = useCallback(async () => { if (api && mine.orders.length) try { setStates(Object.fromEntries(await Promise.all(mine.orders.map(async o => [o.id, (await api.mine(o.id)) ?? (o.unsure ? false as const : null)] as const)))) } catch { /* letzter Stand bleibt */ } }, [api, mine.orders])
   useEffect(() => { void sync() }, [sync, items])
   const waiting = mine.orders.some(o => o.unsure)
   useEffect(() => { if (!waiting) return; const t = setInterval(() => void sync(), 4000); return () => clearInterval(t) }, [waiting, sync])
   /** Unbekannt heißt erst nach einer Minute: nie angekommen. Vorher kann sie noch unterwegs sein. */
-  const lostOrder = (o: Own) => states[o.id] === null && Date.now() - (o.at ?? 0) > 60000
+  const lostOrder = (o: Own) => states[o.id] === false && Date.now() - (o.at ?? 0) > 60000
   // Nach einem Funkloch klären, ob die Reservierung doch angekommen ist.
   useEffect(() => {
     if (!mine.orders.some(o => o.unsure && (states[o.id] || lostOrder(o)))) return
     setMine(m => { const hit = m.orders.filter(o => o.unsure && states[o.id]), ids = new Set(hit.flatMap(o => o.lines.map(l => l.id))); return { ...m, slot: hit.some(o => o.slot && o.slot === m.slot) ? '' : m.slot, picks: m.picks.filter(p => !ids.has(p.id)), orders: m.orders.flatMap(o => (!o.unsure ? [o] : states[o.id] ? [{ ...o, unsure: undefined }] : lostOrder(o) ? [] : [o])) } })
   }, [states, mine.orders]) // eslint-disable-line react-hooks/exhaustive-deps
-  const own = useMemo(() => new Set(mine.orders.flatMap(o => { const s = states[o.id]; if (o.unsure && !s) return []; return o.lines.filter(l => (s === undefined ? !l.offer : s?.lines[l.id] === 'held')).map(l => l.id) })), [mine.orders, states])
+  const own = useMemo(() => new Set(mine.orders.flatMap(o => { const s = states[o.id]; if (o.unsure && !s) return []; return o.lines.filter(l => (s === undefined || s === false ? !l.offer : s?.lines[l.id] === 'held')).map(l => l.id) })), [mine.orders, states])
   const openList = () => { void sync(); dialog.current?.showModal(); setListOpen(true) }
   const [toast, say] = useState<Toast | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => say(null), toast.ms); return () => clearTimeout(t) }, [toast])
@@ -413,7 +414,7 @@ function DealBox({ o, take, openList }: { o: Offered; take: (o: Offered) => Prom
     <p className="err" role="alert">{err}</p></div>
 }
 
-interface ListProps { /** Uhrzeit am Ort des Verkaufs. */ minute: string; over: boolean; remember: (o: Own) => void; /** Meldungen müssen im Fenster selbst stehen, sonst liegen sie dahinter. */ pop: React.ReactNode; closed: () => void; /** Restzeit eines eigenen Angebots. */ offerTime: (p: Pick) => string | null; gone: string; timed: boolean; dropAll: (ids: string[]) => void; refer: React.RefObject<HTMLDialogElement | null>; sale: Sale; items: Item[]; picks: Pick[]; mine: Stored; setMine: React.Dispatch<React.SetStateAction<Stored>>; setPick: (id: string, p: Pick | null) => void; show: (id: string) => void; api: Api | null; refresh: () => Promise<void>; can: (i?: Item) => boolean; states: Record<string, Mine | null>; booked: string[]; cart: (id: string) => { mine: boolean; text: string } | null }
+interface ListProps { /** Uhrzeit am Ort des Verkaufs. */ minute: string; over: boolean; remember: (o: Own) => void; /** Meldungen müssen im Fenster selbst stehen, sonst liegen sie dahinter. */ pop: React.ReactNode; closed: () => void; /** Restzeit eines eigenen Angebots. */ offerTime: (p: Pick) => string | null; gone: string; timed: boolean; dropAll: (ids: string[]) => void; refer: React.RefObject<HTMLDialogElement | null>; sale: Sale; items: Item[]; picks: Pick[]; mine: Stored; setMine: React.Dispatch<React.SetStateAction<Stored>>; setPick: (id: string, p: Pick | null) => void; show: (id: string) => void; api: Api | null; refresh: () => Promise<void>; can: (i?: Item) => boolean; states: Record<string, Mine | null | false>; booked: string[]; cart: (id: string) => { mine: boolean; text: string } | null }
 const WHY = { slot: 'That pickup time was just taken. Nothing has been reserved yet. Please pick another time.', name: 'Please enter your name.', phone: 'Please enter a US phone number with area code, 10 digits.', items: 'Something is wrong with your list. Please reload the page and try again.', limit: 'You already have three open reservations. Text us if you want to add something.', busy: 'We cannot take more reservations through this page right now. Please send us your list as a message instead, or try again in an hour. Nothing has been reserved yet.' }
 
 function ListDialog({ refer, sale, items, picks, mine, setMine, setPick, show, api, refresh, can, states, booked, cart, dropAll, offerTime, gone: expired, timed, pop, closed, minute, remember, over }: ListProps) {
@@ -461,7 +462,7 @@ function ListDialog({ refer, sale, items, picks, mine, setMine, setPick, show, a
       {pop}
       <p className="sr" role="status">{said}</p>
       <div className="row"><h2 id="mylist">My list</h2><button className="x" onClick={() => refer.current?.close()} aria-label="Close">×</button></div>
-      {settled.map(o => <Reserved key={o.id} o={o} now={states[o.id]} api={api} sale={sale} items={items} refresh={refresh} drop={() => setMine(m => ({ ...m, orders: m.orders.filter(x => x.id !== o.id) }))} />)}
+      {settled.map(o => <Reserved key={o.id} o={o} now={states[o.id] === false ? undefined : states[o.id] as Mine | null | undefined} api={api} sale={sale} items={items} refresh={refresh} drop={() => setMine(m => ({ ...m, orders: m.orders.filter(x => x.id !== o.id) }))} />)}
       {expired && <p className="info">{expired}</p>}
       {!rows.length ? (!settled.length && <p>Your list is empty. Tap an item and choose “I’ll take it” or make an offer.</p>) : <>
         {!!settled.length && <h3>Not reserved yet</h3>}
