@@ -51,21 +51,27 @@ function mails_(artikel) {
   const an = [Session.getEffectiveUser().getEmail(), AUCH_AN].filter(String).join(',');
   if (!alt.mail_ab) {
     // Erster Lauf: Alles Bisherige gilt als bekannt, es kommt nur eine Testmail.
-    const neu = { mail_ab: jetzt }; orders.forEach(function (o) { neu['mail:' + o.id] = jetzt; });
+    const neu = { mail_ab: jetzt }; orders.forEach(function (o) { neu['mail:' + o.id] = jetzt; if (o.state === 'cancelled') neu['weg:' + o.id] = jetzt; });
     p.setProperties(neu, false);
     MailApp.sendEmail(an, 'Moving Sale: E-Mails sind eingerichtet', 'Ab jetzt bekommt ihr bei jeder neuen Reservierung und jedem abgeschickten Angebot eine E-Mail, spätestens nach etwa 5 Minuten.\n\n' + SEITE + '#seller');
     return;
   }
   orders.forEach(function (o) {
-    const k = 'mail:' + o.id; if (alt[k]) return;
-    if (o.state === 'cancelled') { p.setProperty(k, jetzt); return; } // schon wieder storniert
+    const weg = o.state === 'cancelled', k = (weg ? 'weg:' : 'mail:') + o.id; if (alt[k]) return;
+    if (weg && !alt['mail:' + o.id]) { p.setProperty('mail:' + o.id, jetzt); p.setProperty(k, jetzt); return; } // storniert, bevor wir sie gemeldet haben
     if (MailApp.getRemainingDailyQuota() < an.split(',').length) return; // Tagesgrenze von Google, morgen weiter
-    const m = mail_(o, artikel);
+    const m = weg ? wegmail_(o, artikel) : mail_(o, artikel);
     p.setProperty(k, jetzt);
     try { MailApp.sendEmail(an, m.betreff, m.text); } catch (e) { p.deleteProperty(k); throw e; }
   });
   // Die Datenbank meldet nur 30 Tage. Ältere Merker werden nicht mehr gebraucht.
-  Object.keys(alt).forEach(function (k) { if (k.indexOf('mail:') === 0 && Number(alt[k]) < Date.now() - 60 * 864e5) p.deleteProperty(k); });
+  Object.keys(alt).forEach(function (k) { if ((k.indexOf('mail:') === 0 || k.indexOf('weg:') === 0) && Number(alt[k]) < Date.now() - 60 * 864e5) p.deleteProperty(k); });
+}
+
+function wegmail_(o, artikel) {
+  const name = sauber_(o.name), start = zeit_(o.slot);
+  return { betreff: 'Storniert: ' + name + ' (' + o.code + ')', text: ['Diese Reservierung gilt nicht mehr. Die Person hat sie storniert, oder ihr habt sie selbst freigegeben. Die Artikel sind wieder frei:\n' + o.lines.map(function (l) { return '• ' + (artikel[l.id] ? artikel[l.id].title : 'Artikel') + ' (#' + l.id + ')'; }).join('\n'),
+    start ? 'Der Termin war am ' + Utilities.formatDate(start, ZONE, 'dd.MM.yyyy, HH:mm') + ' Uhr und ist wieder frei.' : '', 'Name: ' + name + '\nTelefon: +' + o.phone, SEITE + '#seller'].filter(String).join('\n\n') };
 }
 
 function mail_(o, artikel) {
@@ -137,13 +143,12 @@ function termine_(artikel) {
     if (soll.start < new Date(jetzt.getTime() - 2 * 864e5)) return; // Vergangenes nicht mehr anfassen
     if (!e) {
       e = cal.createEvent(soll.titel, soll.start, soll.ende, { description: soll.text });
-      e.setTag('order', o.id); e.addPopupReminder(30);
+      e.setTag('order', o.id); e.setTag('stand', soll.stand); e.addPopupReminder(30);
       return;
     }
     if (e.getStartTime().getTime() !== soll.start.getTime() || e.getEndTime().getTime() !== soll.ende.getTime()) e.setTime(soll.start, soll.ende);
     if (e.getTitle() !== soll.titel) e.setTitle(soll.titel);
-    if (e.getTag('stand') !== soll.stand) { e.setDescription(soll.text); }
-    e.setTag('stand', soll.stand);
+    if (e.getTag('stand') !== soll.stand) { e.setDescription(soll.text); e.setTag('stand', soll.stand); }
   });
   // Übrig ist, was storniert, freigegeben oder ohne Termin ist. Vergangenes bleibt als Erinnerung stehen.
   Object.keys(da).forEach(function (id) { if (da[id].getStartTime() > jetzt) da[id].deleteEvent(); });

@@ -71,6 +71,8 @@ export class Scene {
     this.r.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap; this.r.shadowMap.autoUpdate = false; this.r.shadowMap.needsUpdate = true
     const el = this.r.domElement
+    // Handys nehmen der Seite im Hintergrund manchmal die Grafik weg. Danach alles neu zeichnen, auch die Schatten.
+    el.addEventListener('webglcontextrestored', () => { this.r.shadowMap.needsUpdate = true; this.wake() })
     el.tabIndex = 0; el.setAttribute('role', 'application')
     el.setAttribute('aria-label', '3D view of the apartment. Arrow keys turn and walk, plus and minus move closer or away. Every item is also in the list below.')
     host.appendChild(el)

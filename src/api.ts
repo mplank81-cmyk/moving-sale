@@ -62,9 +62,10 @@ function rest(url: string, key: string): Api {
   let s: Session | null = null; try { s = JSON.parse(store.get(K) ?? 'null') as Session | null } catch { /* neu anmelden */ }
   const keep = (x: Session | null) => { s = x; store.set(K, x && JSON.stringify(x)) }
   const http = async (path: string, body?: unknown, token?: string) => {
-    let r: Response
-    try { r = await fetch(url + path, { method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(15000), headers: { apikey: key, ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }) } catch { throw new ApiError('network') }
-    const t = await r.text(); let j: unknown = null; try { j = t ? JSON.parse(t) : null } catch { /* kein JSON */ }
+    // AbortSignal.timeout fehlt in älteren Browsern.
+    let r: Response, t: string; const stop = new AbortController(), clock = setTimeout(() => stop.abort(), 15000)
+    try { r = await fetch(url + path, { method: body ? 'POST' : 'GET', cache: 'no-store', signal: stop.signal, headers: { apikey: key, ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); t = await r.text() } catch { throw new ApiError('network') } finally { clearTimeout(clock) }
+    let j: unknown = null; try { j = t ? JSON.parse(t) : null } catch { /* kein JSON */ }
     return { status: r.status, ok: r.ok, j }
   }
   const call = async <T,>(path: string, body?: unknown, token?: string): Promise<T> => {
@@ -99,7 +100,7 @@ function rest(url: string, key: string): Api {
     bid: (item, amount) => call<boolean>(rpc('place_bid'), { p_bidder: who(), p_item: item, p_amount: amount }),
     hold: (item, on) => call<boolean | null>(rpc('hold_item'), { p_bidder: who(), p_item: item, p_on: on }),
     extend: ids => call<string[]>(rpc('extend_items'), { p_bidder: who(), p_items: ids }),
-    reserve: r => call<Result>(rpc('reserve'), { p_id: r.id, p_name: r.name, p_phone: r.phone, p_slot: r.slot, p_note: r.note, p_lines: r.lines, ...(shared ? { p_bidder: who() } : {}) }),
+    reserve: r => call<Result>(rpc('reserve'), { p_id: r.id, p_name: r.name, p_phone: r.phone, p_slot: r.slot, p_note: r.note, p_lines: r.lines, ...(shared === false ? {} : { p_bidder: who() }) }),
     cancel: id => call<boolean>(rpc('cancel_order'), { p_id: id }),
     mine: id => call<Mine | null>(rpc('my_order'), { p_id: id }),
     signedIn: () => !!s, login: (email, password) => auth('password', { email, password }), logout: () => {

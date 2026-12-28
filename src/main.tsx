@@ -4,6 +4,7 @@ import '@fontsource-variable/figtree/wght.css'
 import '@fontsource/kalam/latin-700.css'
 import './styles.css'
 import { App } from './App'
+import { Safe } from './Safe'
 import { connect } from './api'
 import type { Item, Plan, Sale } from './types'
 
@@ -15,7 +16,7 @@ function start() {
   // Die Handschrift der Post-its muss vor dem ersten Zeichnen geladen sein.
   const font = Promise.race([document.fonts.load('700 40px Kalam'), new Promise(r => setTimeout(r, 1500))]).catch(() => null)
   Promise.all([get<Sale>('sale'), get<Item[]>('items'), get<Plan>('plan'), font])
-    .then(([sale, items, plan]) => root.render(<App sale={sale} items={items} plan={plan} api={connect(sale.backend)} />))
+    .then(([sale, items, plan]) => root.render(<Safe sale={sale} items={items}><App sale={sale} items={items} plan={plan} api={connect(sale.backend)} /></Safe>))
     .catch(() => root.render(<div className="boot"><p>The item list could not be loaded.</p><button className="btn" onClick={start}>Try again</button></div>))
 }
 start()
