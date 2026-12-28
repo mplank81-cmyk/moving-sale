@@ -233,6 +233,22 @@ export const MODELS: Record<string, Model> = {
     k.box(.022, .1, .004, 0, .07, .07, '#dfe8ea', .002, 0, 0, -.105)
   } },
 
+  /** 232: Messerblock aus dunklem Holz in Stufen, schwarze Griffe mit Stahlkappen, vorn zwei Reihen Steakmesser. */
+  knives: { w: .15, d: .27, h: .36, build(k) {
+    const wood = '#6b2f24', blk = '#1f2124', dir = [0, .78, .626] as const
+    const handle = (x: number, y: number, z: number, l: number, r: number, cap = true) => {
+      const to = (t: number): P3 => [x, y + dir[1] * t, z + dir[2] * t]
+      k.rod(to(-.01), to(l), r, blk, 10); if (cap) k.rod(to(l), to(l + .008), r * 1.04, '#c4c8cb', 10)
+    }
+    k.box(.12, .1, .19, 0, 0, -.02, wood, .008); k.box(.12, .07, .125, 0, .095, -.0525, wood, .006); k.box(.12, .07, .065, 0, .16, -.0825, wood, .006)
+    k.box(.02, .02, .003, 0, .035, .0755, '#c4c8cb', 0)
+    for (const x of [-.048, -.017, .017, .048]) { handle(x, .1, .055, .07, .0085); handle(x, .1, .025, .07, .0085) }
+    for (const [x, l] of [[-.042, .085], [.042, .085]] as const) handle(x, .165, -.005, l, .0105)
+    k.torus(.02, .006, -.021, .2, .015, blk, -.9); k.torus(.02, .006, .021, .2, .015, blk, -.9)
+    for (const z of [-.035]) for (const x of [-.042, .042]) handle(x, .165, z, .09, .0105)
+    for (const [x, z] of [[-.042, -.065], [.042, -.065], [.042, -.09], [-.042, -.09], [.014, -.075], [-.014, -.1]] as const) handle(x, .23, z, x === -.014 ? .11 : .1, .0115, x !== -.014)
+  } },
+
   /** 117: Thermobecher mit Griff in Salbeigrün, Stahlring und heller Deckel. */
   tumbler: { w: .16, d: .1, h: .25, free: true, build(k) {
     const sage = '#8fb9ae'
