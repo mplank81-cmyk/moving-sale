@@ -196,3 +196,8 @@ header .btn { flex: none } header > div { min-width: 0 } .grid .row strong { min
 @media (max-width: 760px) { .said { height: 4.5em; min-height: 0; align-self: start } .keys { flex-wrap: nowrap; gap: .3rem; min-height: 46px } .keys .btn[aria-label="Stop the tour"] span { display: none } }
 @media (max-width: 360px) { .keys .pp span { display: none } }
 .stage:has(.tour) .reel .caption, .stage:has(.tour) .turnhint { display: none }
+/* Fließende Übergänge in der Tour. */
+.stage:has(.tour) .reel { animation: glidein .7s ease-out } .stage:has(.tour) .card3 .pop { animation: none } .leaving .reel { opacity: 0; transition: opacity .45s ease-in } @keyframes glidein { from { opacity: 0 } }
+.reel.flow .kinds, .reel.flow .sift, .reel.flow .dealbar { display: none } .far { transition: transform .9s linear }
+@media (prefers-reduced-motion: no-preference) { .said p { animation: glidein .45s ease-out } }
+.card3 .pop { width: auto; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none }

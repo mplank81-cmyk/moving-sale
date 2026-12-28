@@ -4,7 +4,7 @@ import { preview } from 'vite'
 import { readFileSync, readdirSync } from 'node:fs'
 const server = await preview({ preview: { port: 4399 }, logLevel: 'silent' }), U = server.resolvedUrls.local[0], pic = readdirSync('public/cut')[0], plan = JSON.parse(readFileSync('public/data/plan.json'))
 const R = t => plan.rooms.find(r => r.type === t && r.name).id, base = { price: 5, status: 'available', h: .4, ar: 1, mode: 'cutout' }
-const items = [{ ...base, id: 'k1', title: 'Kettle', room: R('kitchen'), place: 'surface', tags: ['kitchen'] }, ...[2, 3].map(k => ({ ...base, id: `k${k}`, title: `Pan ${k}`, room: R('kitchen'), place: 'closet', tags: ['kitchen'] })),
+const items = [{ ...base, id: 'k1', title: 'Kettle', room: R('kitchen'), place: 'surface', model: 'kettle', tags: ['kitchen'] }, ...[2, 3].map(k => ({ ...base, id: `k${k}`, title: `Pan ${k}`, room: R('kitchen'), place: 'closet', tags: ['kitchen'] })),
   { ...base, id: 'b1', title: 'Rattle', room: R('kitchen'), place: 'closet', tags: ['baby'] }, { ...base, id: 'l1', title: 'Lamp', room: R('living'), place: 'floor', tags: ['decor'] }, { ...base, id: 's1', title: 'Gone pot', room: R('garage'), place: 'floor', tags: ['kitchen'], status: 'sold' }]
 const sale = { title: 'Test', intro: '', area: 'Test', lastDay: '2099-01-10', contact: {}, payment: ['cash'], daily: [{ from: '09:00', to: '12:00' }], backend: { demo: true } }
 let ok = 0, bad = 0; const is = (n, v, i = '') => { v ? ok++ : bad++; if (!v) console.log('FEHL', n, i) }
@@ -18,7 +18,7 @@ async function run(name, o) {
   t('Play ohne Scrollen erreichbar', await p.evaluate(() => { const a = document.querySelector('.play').getBoundingClientRect(), b = document.querySelector('.guides').getBoundingClientRect(); return a.bottom <= b.bottom && a.bottom <= innerHeight }))
   await p.locator('.cats button', { hasText: 'Kitchen' }).click(); await p.locator('.play').click()
   await until(/Kitchen! 3 things/); t('Raum 1 von 1', /Room 1 of 1/.test(await said())); t('Leiste passt in die Breite', await p.evaluate(() => [...document.querySelectorAll('.tour .btn')].every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight }) && document.documentElement.scrollWidth <= innerWidth))
-  await until(/Kettle/); await until(/inside/); await p.waitForFunction(r => window.__scene.closets[r].to === 1, R('kitchen')); t('Schrank geht auf', true)
+  await until(/Kettle/); if (!o.reducedMotion) { await until(/actual photo/); await p.waitForFunction(() => window.__scene.revealed); t('Modell geht ins echte Foto über', true) } await until(/inside/); if (!o.reducedMotion) { await p.waitForFunction(() => !window.__scene.reveals.length); t('und wieder zurück', true) } await p.waitForFunction(r => window.__scene.closets[r].to === 1, R('kitchen')); t('Schrank geht auf', true)
   await until(/Pan 2/); t('nur Gewünschtes im Rondell', /^2 items/.test(await p.locator('.reelbar strong').innerText()))
   await p.locator('.pp').click(); t('Pause', /Paused/.test(await said())); const a = await said(); await p.waitForTimeout(2600); t('Pause hält', await said() === a)
   await p.locator('.see').click(); await p.waitForSelector('.detail'); t('Details offen, Leiste macht Platz', !(await p.locator('.tour').count()))

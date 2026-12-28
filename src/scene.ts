@@ -1,3 +1,4 @@
+import { Glide, gridOf, wayTo, type Grid } from './glide'
 import type { Dot, World } from './leader'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -26,6 +27,9 @@ const WOOD = '#d8c3a5', PLAIN = '#f3f5f6', EDGE = '#c9d3da'
 const MAX_AZ = 1.15, UP = new THREE.Vector3(0, 1, 0)
 /** Augenhöhe, Abstand zu Wänden, Schnitthöhe der Übersicht, Blickwinkel innen und in der Übersicht. */
 const EYE = 1.42, BODY = .22, CUT = 1.5, FOV = 74, /** Halber Blickwinkel in der Breite: weit genug, dass kleine Räume groß wirken. */ SPAN = 52, FOV_OVER = 32, TILT = .62, SHADE_ROWS = 8
+
+/** Echtes Foto, das sich weich über ein nachgebautes Modell legt. */
+interface Reveal { n: Node3; mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; ar: number; k: number; to: number; faded: { m: THREE.Mesh; old: THREE.Material | THREE.Material[]; now: THREE.Material[] }[] }
 
 export class Scene {
   private r: THREE.WebGLRenderer
@@ -256,6 +260,7 @@ export class Scene {
     const far = this.stance(p.x - 3.1, p.z - .3, -Math.PI / 2 + .02, -.1)
     this.fly(far, 2300); await done(); await wait(350); if (!on()) return false
     this.setCloset('@front', true); await wait(650); if (!on()) return false
+    if (this.touring) { this.glideTo(this.stance(p.x + 1.9, p.z - .25, -Math.PI / 2 + .2, -.08)); while (on() && this.rest > 1) await wait(30); return on() }
     this.fly(this.stance(p.x + 1.9, p.z - .25, -Math.PI / 2 + .2, -.08), 1500, true, true); await done()
     return on()
   }
@@ -310,7 +315,7 @@ export class Scene {
   private fill = new Map<string, { key: string; mesh: THREE.Mesh | null }>()
   setCloset(room: string, open: boolean) { const c = this.closets[room]; if (!c || c.bare) return; c.to = open ? 1 : 0; if (this.reduced) c.open = c.to; this.doors(); this.wake() }
   hasCloset(room: string) { return !!this.closets[room] }
-  focusCloset(room: string, zone?: string) { const all = this.furniture.filter(x => x.closet && x.room === room), f = (zone ? all.find(x => x.zone === zone) : undefined) ?? all[0]; if (!f) return; if (this.room?.id === room) this.approach(f); else this.next = f }
+  focusCloset(room: string, zone?: string) { if (this.touring) this.focus = null; const all = this.furniture.filter(x => x.closet && x.room === room), f = (zone ? all.find(x => x.zone === zone) : undefined) ?? all[0]; if (!f) return; if (this.room?.id === room) this.approach(f); else this.next = f }
   private approach(f: Furniture) { this.fly(this.view(f.c, f.w, Math.max(f.h, f.zone ? 1.3 : 0), false, undefined, f.n, 2, 1.2)) }
   focusItem(id: string | null) {
     this.focus = id
@@ -491,7 +496,7 @@ export class Scene {
 
   private doors() {
     for (const c of Object.values(this.closets)) for (const d of c.doors) d.pivot.rotation.y = -d.dir * (1 - Math.pow(1 - c.open, 3)) * (d.max ?? 1.95)
-    const f = this.focus ? [...this.nodes.values()].find(n => n.id === this.focus) : undefined, at = this.tween?.path.at(-1)?.p ?? this.cam.position
+    const f = this.focus ? [...this.nodes.values()].find(n => n.id === this.focus) : undefined, at = this.glide?.end ?? this.tween?.path.at(-1)?.p ?? this.cam.position
     // Nur was direkt vor dem ausgewählten Artikel steht, tritt solange zur Seite.
     const gone = new Set(f && this.inside ? this.between(f, at.x, at.z) : [])
     for (const n of this.nodes.values()) n.group.visible = !gone.has(n) && (n.placed.spot.kind !== 'closet' || (this.closets[n.room]?.open ?? 1) > .12)
@@ -608,7 +613,64 @@ export class Scene {
   private drop(n: Node3) { n.dead = true; if (n.solid) this.r.shadowMap.needsUpdate = true; this.scene.remove(n.group); n.group.traverse(o => { if (o instanceof THREE.Mesh) free(o, this.sold, this.pending) }) }
 
   /* ---------- Bild ---------- */
+  /* ---------- Geführte Tour ---------- */
+  private glide: Glide | null = null; private touring = false; private grid: Grid | null = null
+  /** Während der Tour werden alle Kamerawege zu einer einzigen, durchgehenden Fahrt. */
+  tour(on: boolean) {
+    if (on === this.touring) return
+    this.touring = on
+    if (on) this.grid ??= gridOf(this.X0, this.W, this.D, (x, z) => this.standable(x, z))
+    else if (this.glide) { this.glide = null; this.settle(); this.wake() }
+  }
+  /** Meter bis zum Ziel der Fahrt, 0 wenn sie steht. */
+  get rest() { return this.tween ? 9 : this.glide ? this.glide.rest : 0 }
+  private glideTo(b: Pose) {
+    const at = this.cam.position, e = new THREE.Euler().setFromQuaternion(this.cam.quaternion, 'YXZ'), n = this.focus ? [...this.nodes.values()].find(x => x.id === this.focus) : undefined
+    this.tween = null; this.glide ??= new Glide(at, e.y, e.x, this.cam.fov)
+    // Vor der Haustür geht es erst durch die Tür.
+    const o = this.porch, out = o && at.x < o.x + .5 && Math.abs(at.z - o.z) < 1.2 && b.p.x > o.x, inner = wayTo(this.grid!, out ? { x: o.x + .8, z: o.z } : at, b.p), way = out && inner ? [{ x: at.x, z: at.z }, { x: o.x, z: o.z }, ...inner] : inner; this.glide.go(way ?? [at, b.p], b, n ? b.p.distanceTo(this.center(n)) : 1.4, way ? 0 : 5.2)
+    this.inside = true; this.ctl.enabled = false; this.wake()
+  }
+  private reveals: Reveal[] = []; private want: string | null = null
+  private veil = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#f4efe6', transparent: true, opacity: 0, depthTest: false, depthWrite: false }))
+  /** Ist der Artikel nachgebaut, sieht man im Raum also nicht das Foto selbst? */
+  built(id: string) { const n = [...this.nodes.values()].find(x => x.id === id); return !!n?.placed.item.model && n.placed.item.model !== 'box' }
+  /** Das nachgebaute Modell geht in das echte Foto über, null: wieder zurück. */
+  reveal(id: string | null) {
+    this.want = id; for (const r of this.reveals) r.to = r.n.id === id ? 1 : 0; this.wake()
+    const n = id ? [...this.nodes.values()].find(x => x.id === id) : undefined; if (!n?.mesh || this.reveals.some(r => r.n === n)) return
+    void loadImage(n.last.url).then(img => {
+      if (this.gone || n.dead || this.want !== id || this.reveals.some(r => r.n === n)) return
+      // Fotos mit Hintergrund bekommen einen weißen Rand, freigestellte bleiben wie sie sind.
+      const s = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * s), h = Math.round(img.naturalHeight * s), e = n.placed.item.mode === 'card' ? Math.round(Math.max(w, h) * .022) : 0
+      const c = document.createElement('canvas'); c.width = w + e * 2; c.height = h + e * 2; const g = c.getContext('2d')!; if (e) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height) } g.drawImage(img, e, e, w, h)
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex(c), transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false })); mesh.renderOrder = 22; mesh.frustumCulled = false; this.scene.add(mesh)
+      const faded: Reveal['faded'] = []; n.group.traverse(o => { if (!(o instanceof THREE.Mesh)) return; const now = (Array.isArray(o.material) ? o.material : [o.material]).map((m: THREE.Material) => { const k = m.clone(); k.userData.full = m.opacity; k.transparent = true; return k }); faded.push({ m: o, old: o.material, now }); o.material = Array.isArray(o.material) ? now : now[0]! })
+      this.reveals.push({ n, mesh, ar: c.width / c.height, k: 0, to: 1, faded }); this.wake()
+    }).catch(() => undefined)
+  }
+  /** Das echte Foto ist ganz da. */
+  get revealed() { return this.reveals.some(r => r.to === 1 && r.k >= 1) }
+  private unveil(r: Reveal) { for (const f of r.faded) { f.m.material = f.old; f.now.forEach(m => m.dispose()) } this.scene.remove(r.mesh); r.mesh.material.map?.dispose(); r.mesh.material.dispose(); r.mesh.geometry.dispose() }
+  private photos(dt: number) {
+    if (!this.reveals.length) return
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.cam.quaternion), tan = Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2)); let dim = 0
+    for (const r of [...this.reveals]) {
+      r.k = this.reduced ? r.to : THREE.MathUtils.clamp(r.k + Math.sign(r.to - r.k) * dt / .9, 0, 1)
+      if ((!r.k && !r.to) || r.n.dead) { this.unveil(r); this.reveals.splice(this.reveals.indexOf(r), 1); continue }
+      const e = r.k * r.k * (3 - 2 * r.k), c = this.center(r.n), d = Math.max(.3, c.clone().sub(this.cam.position).dot(fwd)), H = 2 * d * tan, W = H * this.cam.aspect
+      const own = Math.min(Math.max(r.n.size.y, r.n.size.x / r.ar), H * .8), full = Math.min(H * .8, W * .8 / r.ar), h = THREE.MathUtils.lerp(own, full, e)
+      r.mesh.position.copy(c).lerp(this.cam.position.clone().addScaledVector(fwd, d), e); r.mesh.quaternion.copy(this.cam.quaternion); r.mesh.scale.set(h * r.ar, h, 1)
+      r.mesh.material.opacity = Math.min(1, e * 1.6); for (const f of r.faded) for (const m of f.now) m.opacity = (m.userData.full as number) * Math.max(0, 1 - e * 1.25); dim = Math.max(dim, e)
+      this.dirty = true
+    }
+    const v = this.veil; if (dim && !v.parent) { v.renderOrder = 20; v.frustumCulled = false; this.scene.add(v) } else if (!dim) v.removeFromParent()
+    v.material.opacity = dim * .5; v.position.copy(this.cam.position).addScaledVector(fwd, .5); v.quaternion.copy(this.cam.quaternion); v.scale.set(tan * this.cam.aspect * 1.1, tan * 1.1, 1); this.dirty = true
+  }
   private fly(b: Pose, ms = 750, inside = true, through = false) {
+    if (this.touring && !this.reduced && inside && !through && (this.inside || this.glide)) return this.glideTo(b)
+    if (this.touring) ms *= 2.6
+    this.glide = null
     const a: Pose = { p: this.cam.position.clone(), q: this.cam.quaternion.clone(), f: this.cam.fov }, g1 = inside ? 1 : 0
     const path = [a, b]
     // In einen anderen Raum geht es oben herum, nicht durch die Wand.
@@ -636,6 +698,8 @@ export class Scene {
       if (k >= 1) { this.tween = null; this.settle() }
       this.dirty = true
     }
+    if (this.glide) { const g = this.glide.step(dt); this.cam.position.copy(g.p); this.cam.quaternion.setFromEuler(new THREE.Euler(g.pitch, g.yaw, 0, 'YXZ')); this.cam.fov = g.f; this.cam.updateProjectionMatrix(); this.yaw = g.yaw; this.pitch = g.pitch; this.grow = 1; this.dirty = true }
+    this.photos(dt)
     let moved = false
     for (const c of Object.values(this.closets)) if (c.open !== c.to) { const d = c.to - c.open; c.open = Math.abs(d) < .02 ? c.to : c.open + Math.sign(d) * Math.min(Math.abs(d), dt * 2); moved = true }
     if (moved) { this.doors(); this.r.shadowMap.needsUpdate = true; this.dirty = true }
@@ -700,7 +764,7 @@ export class Scene {
   peek(x: number, z: number, yaw: number, pitch = -.15) { this.fly(this.stance(x, z, yaw, pitch), 0) }
   /** Für Bilder: schräg von der Seite auf einen Artikel schauen, a im Bogenmaß um ihn herum. */
   around(id: string, a: number) { const n = [...this.nodes.values()].find(x => x.id === id); if (!n) return; const c = this.center(n), d = Math.max(1.1, Math.max(n.size.x, n.size.y) * 1.5), b = (n.solid?.r ?? n.placed.spot.n ?? 0) + a; this.fly(look(new THREE.Vector3(c.x + Math.sin(b) * d, c.y + d * .45, c.z + Math.cos(b) * d), c, 50), 0) }
-  get flying() { return !!this.tween }
+  get flying() { return !!this.tween || (!!this.glide && this.glide.rest > .1) }
   get heading() { return new THREE.Euler().setFromQuaternion(this.cam.quaternion, 'YXZ').y }
   /** Eingangstür: Schwelle, und ob sie aufgeht. */
   get frontAt() { return this.porch ? { x: this.porch.x, z: this.porch.z, open: this.closets['@front']!.to === 1, /** Die Kamera ist unten angekommen. */ here: this.inside && this.cam.position.y < 2.2 } : null }
@@ -712,7 +776,7 @@ export class Scene {
       things: [...this.nodes.values()].filter(n => n.room === r && n.group.visible && n.placed.spot.kind !== 'closet').map(n => ({ x: n.home.x, y: this.center(n).y, z: n.home.z, w: n.size.x, h: n.size.y, floor: n.placed.spot.kind === 'floor' })), dot: (x, y, z) => this.dot(x, y, z), inside: (x, z) => !!this.roomAt(x, z) }
   }
   screenPos(id: string) { const n = [...this.nodes.values()].find(x => x.id === id); if (!n?.mesh) return null; return { ...this.project(n.solid ? this.center(n) : n.mesh.getWorldPosition(new THREE.Vector3())), visible: n.group.visible } }
-  get info(): Record<string, unknown> { return { nodes: this.nodes.size, loaded: [...this.nodes.values()].filter(n => n.mesh).length, busy: !!this.tween, room: this.room?.id ?? null, inside: this.inside, at: this.cam.position.toArray(), yaw: this.yaw, walls: this.walls.filter(w => (this.grow > .001 ? w.full : w.low).visible).length, allWalls: this.walls.length, tris: this.r.info.render.triangles, textures: this.r.info.memory.textures, calls: this.r.info.render.calls } }
+  get info(): Record<string, unknown> { return { nodes: this.nodes.size, loaded: [...this.nodes.values()].filter(n => n.mesh).length, busy: this.flying, room: this.room?.id ?? null, inside: this.inside, at: this.cam.position.toArray(), yaw: this.yaw, walls: this.walls.filter(w => (this.grow > .001 ? w.full : w.low).visible).length, allWalls: this.walls.length, tris: this.r.info.render.triangles, textures: this.r.info.memory.textures, calls: this.r.info.render.calls } }
   private resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return
     const before = this.cam.aspect; this.tagZ = null
@@ -782,7 +846,7 @@ export class Scene {
     if (f) { e.preventDefault(); f() }
   }
   dispose() {
-    this.gone = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.ctl.dispose()
+    this.gone = true; for (const r of this.reveals) this.unveil(r); this.reveals = []; this.veil.geometry.dispose(); this.veil.material.dispose(); cancelAnimationFrame(this.raf); this.ro.disconnect(); this.ctl.dispose()
     for (const n of this.nodes.values()) this.drop(n)
     this.scene.traverse(o => { if (o instanceof THREE.Mesh) free(o) })
     for (const t of [this.sold, this.pending]) t.dispose()

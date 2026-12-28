@@ -344,31 +344,51 @@ function Stage({ lastDay, plan: given, items, room, item, notes, go, names, offe
   const pause = () => setTour(t => (t?.on ? { ...t, on: false } : t)), free = (h: string) => { pause(); setAsking(false); go(h) }
   const lead = (t: Playing | null) => { sent.current = ''; if (!t || t.stops[t.at]!.kind === 'end') { setClosets({}); scene.current?.focusItem(null) } if (item && t?.on) go(item.room); setTour(t) }
   const begin = (want: Group[]) => {
-    wish.current = want; const t: Playing = { stops: route(plan.rooms, items, want, ordered), at: 0, on: true }; if (!t.stops.length) return
-    setClosets({}); sent.current = ''; const s = scene.current
+    wish.current = want; const t: Playing = { stops: route(plan.rooms, items, want, ordered, i => { const r = plan.rooms.find(x => x.id === i.room), side = layouts[i.room]?.findIndex(l => l.some(x => x.item.id === i.id)) ?? 0, p = layouts[i.room]?.[side]?.find(x => x.item.id === i.id); return r && p ? { x: r.x + p.spot.x + side * 50, z: r.z + p.spot.z } : null }), at: 0, on: true }; if (!t.stops.length) return
+    setClosets({}); sent.current = ''; const s = scene.current; s?.tour(true)
     if (room || !s) return setTour(t)
-    setWalking(true); void s.welcome().then(ok => { setWalking(false); if (ok) setTour(t) })
+    setWalking(true); void s.welcome().then(ok => { setWalking(false); if (ok) setTour(t); else s.tour(false) })
   }
+  const calm = reducedMotion(), [real, setReal] = useState(false), jump = () => setTour(x => x && { ...x, at: Math.min(x.at + 1, x.stops.length - 1) })
+  useEffect(() => { if (tour) scene.current?.tour(tour.on && !item) }, [tour?.on, !item]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!tour) { scene.current?.tour(false); scene.current?.reveal(null) } }, [!tour]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!tour?.on || !stop || item) return
     const to = stop.kind === 'end' ? null : stop.room
     if (room !== to) { if (sent.current === `${tour.at}`) { if (to) pause(); return } sent.current = `${tour.at}`; setClosets({}); go(to ?? ''); return }
     sent.current = `${tour.at}`
-    const s = scene.current, inReel = stop.kind === 'open' || stop.kind === 'reel'
+    const s = scene.current, inReel = stop.kind === 'open' || stop.kind === 'reel' || stop.kind === 'close'
+    if (stop.kind !== 'item') s?.reveal(null)
     setClosets(c => (!!c[to ?? ''] === inReel ? c : inReel ? { [to!]: true } : {}))
-    if (stop.kind === 'item') { const p = layouts[to!]?.findIndex(l => l.some(x => x.item.id === stop.id)) ?? 0; if (p > 0 && p !== page) { setPages(x => ({ ...x, [to!]: p })); return } s?.focusItem(stop.id) }
+    if (stop.kind === 'item') { const p = layouts[to!]?.findIndex(l => l.some(x => x.item.id === stop.id)) ?? 0; if (p >= 0 && p !== page) { setPages(x => ({ ...x, [to!]: p })); return } s?.focusItem(stop.id) }
     else if (stop.kind === 'open') s?.focusCloset(to!)
   }, [tour?.on, tour?.at, room, item?.id, page]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!tour?.on || !stop || stop.kind === 'end' || item || room !== stop.room) return
-    const t = setTimeout(() => setTour(x => x && { ...x, at: Math.min(x.at + 1, x.stops.length - 1) }), STAY[stop.kind]); return () => clearTimeout(t)
+    if (stop.kind === 'reel' && !calm) return // Das Rondell gleitet selbst weiter.
+    if (stop.kind === 'close' || calm) { if (stop.kind === 'item') scene.current?.reveal(scene.current.built(stop.id) ? stop.id : null); const t = setTimeout(jump, STAY[stop.kind]); return () => clearTimeout(t) }
+    // Weiter geht es, wenn die Kamera da ist. Räume werden nur durchquert, vor Artikeln bleibt Zeit zum Ansehen.
+    const s = scene.current, t0 = performance.now(); let there = 0, shown = false, full = 0; const next = () => { clearInterval(t); jump() }
+    if (stop.kind === 'item') s?.reveal(null); setReal(false)
+    const t = setInterval(() => {
+      const now = performance.now(), rest = s?.rest ?? 0
+      if (!there && (now - t0 > 12000 || (now - t0 > 250 && rest < (stop.kind === 'room' ? 1 : .35)))) there = now
+      if (!there) return
+      if (stop.kind === 'room') { if (now - t0 > 1500) next(); return }
+      if (stop.kind === 'open') { if (now - there > 350) next(); return }
+      if (stop.kind !== 'item') return
+      const photo = !!s?.built(stop.id); if (photo && !shown) { shown = true; s!.reveal(stop.id); setReal(true) }
+      if (photo && !full && (s!.revealed || now - there > 6000)) full = now
+      if (photo ? full && now - full > 1900 : now - there > 1700) next()
+    }, 60)
+    return () => clearInterval(t)
   }, [tour?.on, tour?.at, room, item?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (item) pause() }, [item?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (item) { pause(); scene.current?.reveal(null) } }, [item?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const f = () => { if (document.hidden) pause() }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f) }, [])
 
   const count = (id: string) => items.filter(i => i.room === id && i.status !== 'sold').length
-  const reeled = tour && stop && 'room' in stop && stop.room === room && (stop.kind === 'open' || stop.kind === 'reel') ? new Set(tour.stops.flatMap(s => (s.kind === 'reel' && s.room === room ? [s.id] : []))) : null
-  const whole = inside(room), stash = reeled && (!item || reeled.has(item.id)) ? whole.filter(i => reeled.has(i.id)) : whole, closet = stash.length, reel = !!closet && !!room && isOpen(room) && (!item || inCloset)
+  const reeled = tour && stop && 'room' in stop && stop.room === room && (stop.kind === 'open' || stop.kind === 'reel' || stop.kind === 'close') ? new Set(tour.stops.flatMap(s => (s.kind === 'reel' && s.room === room ? [s.id] : []))) : null
+  const whole = inside(room), stash = reeled && (!item || reeled.has(item.id)) ? [...reeled].flatMap(id => whole.find(i => i.id === id) ?? []) : whole, closet = stash.length, reel = !!closet && !!room && isOpen(room) && (!item || inCloset) && !(tour?.on && stop?.kind === 'open' && !calm)
   const shown = plan.rooms.filter(r => r.id === room || items.some(i => i.room === r.id))
   // Hinweis zur Bedienung, bis man sich einmal bewegt hat.
   const [moved, setMoved] = useState(false)
@@ -388,10 +408,10 @@ function Stage({ lastDay, plan: given, items, room, item, notes, go, names, offe
       {gl && !tour && !walking && !!items.length && <button className="playtour" onClick={() => { if (item) go(item.room); setAsking(true) }}>▶ Tour</button>}
       {shown.map(r => <button key={r.id} aria-pressed={room === r.id} onClick={() => free(r.id)}>{r.name}{count(r.id) > 0 && <> <span>{count(r.id)}</span></>}</button>)}
     </nav>
-    {gl ? <div className="canvas guided" ref={host} onPointerDownCapture={pause} onWheelCapture={pause} onKeyDownCapture={pause} onPointerUp={e => { if (room && e.target instanceof HTMLCanvasElement) setMoved(true) }}>
+    {gl ? <div className={`canvas guided ${tour?.on && stop?.kind === 'close' ? 'leaving' : ''}`} ref={host} onPointerDownCapture={() => { pause(); if (tour) scene.current?.reveal(null) }} onWheelCapture={pause} onKeyDownCapture={pause} onPointerUp={e => { if (room && e.target instanceof HTMLCanvasElement) setMoved(true) }}>
       {room && !item && !moved && !reel && !tour && <p className="tip">Drag to look around. Tap the floor to walk.</p>}
       {!room && !walking && shown.map(r => labels[r.id] && <button key={r.id} className="label" style={{ transform: `translate(-50%,-50%) translate(${labels[r.id]!.x}px,${labels[r.id]!.y}px)` }} onClick={() => free(r.id)}>{names[r.id]} <span>{count(r.id)}</span></button>)}
-      {reel && <Carousel key={`${room}-${zoneAt[room!] ?? ''}`} zone={zoneAt[room!]} items={stash} at={item?.id ?? (stop?.kind === 'reel' && stop.room === room ? stop.id : null)} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? photo(i.id) : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} offers={offers} takeSet={takeSet} />}
+      {reel && <Carousel key={`${room}-${zoneAt[room!] ?? ''}`} zone={zoneAt[room!]} flow={reeled ? { on: !!tour?.on && !item && stop?.kind === 'reel', at: id => setTour(t => { const k = t ? t.stops.findIndex(x => x.kind === 'reel' && x.id === id) : -1; return t && k >= 0 && t.on ? { ...t, at: k } : t }), end: jump } : null} items={stash} at={item?.id ?? (stop?.kind === 'reel' && stop.room === room ? stop.id : null)} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? photo(i.id) : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} offers={offers} takeSet={takeSet} />}
       <div className="over">
         {!!closet && !item && !reel && !tour?.on && <button className="btn" onClick={() => toggle(room!)}>{doored ? `Open ${what} (${closet} inside)` : `Browse ${what} (${closet})`}</button>}
         {room && !item && !tour?.on && layouts[room]!.length > 1 && <button className="btn" onClick={() => setPages(p => ({ ...p, [room]: (page + 1) % layouts[room]!.length }))}>More items ({page + 1} of {layouts[room]!.length})</button>}
@@ -399,7 +419,7 @@ function Stage({ lastDay, plan: given, items, room, item, notes, go, names, offe
       <Suspense><Guide scene={scene} rooms={plan.rooms} room={room} open={asking} setOpen={setAsking} play={begin} busy={!!item || reel || !!tour} walking={walking} enter={enter} lastDay={lastDay} items={items} seen={room ? (layouts[room]![page] ?? []).filter(p => p.spot.kind !== 'closet' && p.item.status === 'available').map(p => p.item) : []} closet={{ n: stash.filter(i => i.status === 'available').length, what: doored ? what === 'shelf' ? 'closet' : what : what, doored, open: !!room && isOpen(room) }} go={go} toggle={toggle} /></Suspense>
       {!reel && !walking && <div className="zoom"><button aria-label={room ? 'Step forward' : 'Zoom in'} onClick={() => scene.current?.zoom(.75)}>+</button><button aria-label={room ? 'Step back' : 'Zoom out'} onClick={() => scene.current?.zoom(1.33)}>−</button></div>}
     </div> : <p className="nogl">Your browser cannot show the 3D view. All items are in the list below.</p>}
-    {tour && !item && <Suspense><TourBar tour={tour} set={lead} rooms={plan.rooms} items={items} what={store} show={id => go(`item-${id}`)} again={() => { setTour(null); begin(wish.current) }} /></Suspense>}
+    {tour && !item && <Suspense><TourBar real={real} tour={tour} set={lead} rooms={plan.rooms} items={items} what={store} show={id => { scene.current?.tour(false); go(`item-${id}`) }} again={() => { setTour(null); begin(wish.current) }} /></Suspense>}
   </div>
 }
 

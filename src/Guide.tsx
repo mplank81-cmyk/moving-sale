@@ -118,15 +118,15 @@ export function Guide({ scene, rooms, room, busy, walking, enter, items, seen, c
 
 export interface Playing { stops: Stop[]; at: number; on: boolean }
 /** Leiste unter dem Bild, während die Führung läuft: Figur, was gerade zu sehen ist, Pause, nächster Raum, beenden. */
-export function TourBar({ tour, set, rooms, items, what, show, again }: { tour: Playing; set: (t: Playing | null) => void; rooms: Plan['rooms']; items: Item[]; what: (room: string) => { name: string; doored: boolean }; show: (id: string) => void; again: () => void }) {
+export function TourBar({ real, tour, set, rooms, items, what, show, again }: { /** Das echte Foto liegt gerade über dem Modell. */ real: boolean; tour: Playing; set: (t: Playing | null) => void; rooms: Plan['rooms']; items: Item[]; what: (room: string) => { name: string; doored: boolean }; show: (id: string) => void; again: () => void }) {
   const [id] = useState(() => load().id ?? GUIDES[0]!.id), g = GUIDES.find(x => x.id === id) ?? GUIDES[0]!, s = tour.stops[tour.at]!, i = 'id' in s ? items.find(x => x.id === s.id) : undefined
   const things = (n: number) => `${n} ${n === 1 ? 'thing' : 'things'}`, room = 'room' in s ? rooms.find(r => r.id === s.room)?.name ?? '' : '', w = 'room' in s ? what(s.room) : null
   const inside = tour.stops.flatMap((x, k) => (x.kind === 'room' ? [k] : [])), next = tour.stops.findIndex((x, k) => k > tour.at && (x.kind === 'room' || x.kind === 'end')), end = s.kind === 'end', back = inside.filter(k => k < tour.at).at(-1) ?? 0
-  const text = s.kind === 'room' ? `${room}! ${things(s.n)} for you here.` : s.kind === 'open' ? (w!.doored ? `Let’s open the ${w!.name}: ${things(s.n)} inside.` : `Let’s look through the ${w!.name}: ${things(s.n)}.`) : s.kind === 'end' ? 'That was the tour! Now look around on your own, tap anything you like.' : ''
+  const text = s.kind === 'room' ? `${room}! ${things(s.n)} for you here.` : s.kind === 'open' ? (w!.doored ? `Let’s open the ${w!.name}: ${things(s.n)} inside.` : `Let’s look through the ${w!.name}: ${things(s.n)}.`) : s.kind === 'close' ? 'On to the next one!' : s.kind === 'end' ? 'That was the tour! Now look around on your own, tap anything you like.' : ''
   return <section className={`tour ${tour.on ? 'on' : ''}`} aria-label="Guided tour">
     <span className={`face ${g.move} ${tour.on ? 'hello' : ''} ${end ? 'dance cheer' : s.kind === 'open' ? 'wave' : ''}`} aria-hidden="true"><Art id={g.id} /></span>
-    <div className="said"><p role={i ? undefined : 'status'}>{i ? <><strong>{i.title}</strong> <b>{money(i.price)}</b></> : text}</p>
-      <small>{end ? '' : <>{tour.on ? '' : 'Paused. '}{i && room}{i && 'rest' in s && s.rest ? `, ${s.rest} more in the ${w!.name}` : ''}{!i && `Room ${inside.filter(k => k <= tour.at).length} of ${inside.length}`}</>}</small></div>
+    <div className="said"><p key={tour.at} role={i ? undefined : 'status'}>{i ? <><strong>{i.title}</strong> <b>{money(i.price)}</b></> : text}</p>
+      <small>{end ? '' : <>{tour.on ? '' : 'Paused. '}{i && room}{s.kind === 'item' && real ? ' · this is the actual photo' : ''}{i && 'rest' in s && s.rest ? `, ${s.rest} more in the ${w!.name}` : ''}{!i && `Room ${inside.filter(k => k <= tour.at).length} of ${inside.length}`}</>}</small></div>
     <div className="keys">{end ? <><button type="button" className="btn note" onClick={() => set(null)}>Look around</button><button type="button" className="btn" onClick={again}>Play again</button></> : <>
       {i && <button type="button" className="btn see" onClick={() => show(i.id)}>See details</button>}
       <button type="button" className="btn" aria-label="Room before" disabled={tour.at === 0} onClick={() => set({ ...tour, at: back })}>⏮</button>
