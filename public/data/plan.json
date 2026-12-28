@@ -139,6 +139,11 @@
   "229": {"show": false, "group": "serve"},
   "230": {"zone": "games"},
   "231": {"model": "box", "deep": 0.1, "at": {"x": 4.0, "z": 2.95}, "group": "xmas"},
-  "232": {"model": "knives", "at": {"x": 1.96, "z": 0.34}}
+  "232": {"model": "knives", "at": {"x": 1.96, "z": 0.34}},
+  "233": {"model": "caddy", "at": {"x": 1.35, "z": 0.3}},
+  "234": {"model": "box", "deep": 0.12},
+  "235": {"model": "box", "deep": 0.13},
+  "236": {"model": "moses", "zone": "baby", "at": {"x": 2.4, "z": 3.61, "r": 90}},
+  "237": {"model": "pedalcar", "at": {"x": 2.45, "z": 1.95, "r": 62}}
  }
 }

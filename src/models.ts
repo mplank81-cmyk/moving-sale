@@ -249,6 +249,53 @@ export const MODELS: Record<string, Model> = {
     for (const [x, z] of [[-.042, -.065], [.042, -.065], [.042, -.09], [-.042, -.09], [.014, -.075], [-.014, -.1]] as const) handle(x, .23, z, x === -.014 ? .11 : .1, .0115, x !== -.014)
   } },
 
+  /** 233: Wickeltasche aus Baumwollseil mit Regenbogen vorn und hinten, zwei Griffe, innen Fächer. */
+  caddy: { w: .36, d: .24, h: .27, free: true, build(k) {
+    const cols = ['#a9712c', '#a9712c', '#a9712c', '#b79c7f', '#b79c7f', '#b79c7f', '#b79c7f', '#e2dcd8', '#e2dcd8', '#e2dcd8', '#e2dcd8', '#e2dcd8']
+    for (const z of [-.105, .105]) { cols.forEach((c, i) => { const r = .014 + i * .0137; k.tube(Array.from({ length: 9 }, (_, n): P3 => { const t = n / 8 * Math.PI; return [Math.cos(t) * r * 1.03, .008 + Math.sin(t) * r * 1.22, z] }), .0082, c) })
+      k.tube([[-.09, .17, z], [-.07, .235, z * .8], [0, .262, z * .6], [.07, .235, z * .8], [.09, .17, z]], .009, '#b79c7f') }
+    for (const x of [-.168, .168]) k.box(.012, .13, .2, x, .004, 0, '#e2dcd8', .005)
+    k.box(.32, .01, .2, 0, .004, 0, '#efece8', 0); k.box(.31, .11, .006, 0, .012, .01, '#f3f1ee', 0); k.box(.006, .11, .1, 0, .012, -.045, '#f3f1ee', 0)
+  } },
+
+  /** 236: gehäkelter Stubenwagen mit Verdeck auf einem Schaukelgestell aus Holz, Spielbogen quer darüber. */
+  moses: { w: .56, d: .9, h: 1.22, free: true, build(k) {
+    const wool = '#c9a88b', dark = '#b8967a', wood = '#d9b48c'
+    const oval = (y: number, a: number, b: number): P3[] => Array.from({ length: 16 }, (_, i) => { const t = i / 16 * Math.PI * 2; return [Math.cos(t) * a, y, Math.sin(t) * b] })
+    k.ball(.2, 0, .53, 0, dark, .12, 1, 1.75)
+    for (let i = 0; i < 8; i++) k.tube(oval(.52 + i * .034, .19 + i * .007, .37 + i * .006), .021, i % 2 ? wool : dark, true)
+    k.ball(.2, 0, .6, 0, '#efe6dc', .14, 1.02, 1.8)
+    // Verdeck am Kopfende, nach vorn offen
+    for (let i = 0; i < 5; i++) { const z = -.4 + i * .042, h = .05 + i * .048, w = .13 + i * .025; k.tube([[-w, .76, z], [-w * .85, .76 + h * .75, z], [0, .76 + h, z], [w * .85, .76 + h * .75, z], [w, .76, z]], .021, i % 2 ? wool : dark) }
+    k.tube(oval(.64, .262, .435), .014, wood, true)
+    for (const x of [-.255, .255]) {
+      for (const z of [-1, 1]) k.rod([x, .66, z * .08], [x, .05, z * .27], .019, wood)
+      k.tube([[x, .05, -.42], [x, .018, -.2], [x, .014, 0], [x, .018, .2], [x, .05, .42]], .016, wood)
+    }
+    for (const z of [-.27, .27]) k.rod([-.255, .06, z], [.255, .06, z], .013, wood)
+    k.tube([[-.27, .62, .03], [-.255, .98, .03], [-.2, 1.17, .03], [0, 1.205, .03], [.2, 1.17, .03], [.255, .98, .03], [.27, .62, .03]], .016, wood)
+    for (const x of [-.12, 0, .12]) { for (let i = 0; i < 6; i++) k.ball(.012, x, 1.165 - i * .034, .03, '#e3c7a2', 1, 1, 1, 1); k.torus(.026, .008, x, .945, .03, '#e3c7a2') }
+  } },
+
+  /** 237: blaues Tretauto von Ferbedo mit cremefarbener Tür, Weißwandreifen, hellem Grill und offenem Sitz. Fährt nach +z. */
+  pedalcar: { w: .48, d: 1.1, h: .56, free: true, build(k) {
+    const blue = '#2f5f93', deep = '#274f7c', cream = '#ece7da', chrome = '#c9d2d0', mint = '#a9cdc6'
+    k.box(.34, .17, .92, 0, .14, 0, blue, .06)
+    // Motorhaube, Heck und die vier Kotflügel
+    k.ball(.2, 0, .27, .27, blue, .68, .86, 1.25); k.ball(.2, 0, .27, -.32, blue, .66, .88, 1.05)
+    for (const x of [-.165, .165]) { k.ball(.12, x, .26, .32, blue, .95, .52, 1.55); k.ball(.12, x, .25, -.33, deep, .9, .52, 1.6) }
+    // Offener Sitz, Türen, Fensterkante
+    k.box(.25, .05, .3, 0, .285, -.05, '#3a332c', .02); k.box(.24, .16, .04, 0, .28, -.2, cream, .02, 0, 0, -.2)
+    for (const x of [-.176, .176]) { k.box(.014, .19, .27, x, .14, -.01, cream, .006); k.box(.03, .022, .34, x * .92, .325, -.03, cream, .01); k.box(.008, .012, .06, x * 1.05, .28, -.08, chrome, 0) }
+    // Lenkrad
+    k.rod([0, .33, .13], [0, .42, .05], .008, chrome); k.torus(.085, .009, 0, .435, .035, cream, -.75); k.ball(.018, 0, .432, .038, chrome); k.rod([-.08, .435, .035], [.08, .435, .035], .005, chrome)
+    // Grill mit Stern, Scheinwerfer, Stoßstangen, Zierleisten
+    k.ball(.075, 0, .25, .5, mint, .72, 1.1, .34); k.torus(.024, .003, 0, .25, .53, chrome); k.rod([0, .25, .53], [0, .274, .53], .002, chrome); k.rod([0, .25, .53], [.02, .238, .53], .002, chrome); k.rod([0, .25, .53], [-.02, .238, .53], .002, chrome)
+    for (const x of [-.15, .15]) { k.ball(.042, x, .285, .475, chrome, 1.15, .9, .7); k.ball(.034, x, .285, .487, '#eef4f2', 1.15, .9, .7); k.box(.008, .012, .16, x * 1.5, .285, .3, chrome, 0); k.box(.008, .012, .16, x * 1.5, .27, -.33, chrome, 0) }
+    k.tube([[-.225, .165, .44], [-.17, .165, .525], [0, .165, .54], [.17, .165, .525], [.225, .165, .44]], .013, chrome); k.tube([[-.2, .17, -.46], [-.13, .17, -.525], [0, .17, -.535], [.13, .17, -.525], [.2, .17, -.46]], .013, chrome)
+    for (const x of [-.2, .2]) for (const z of [-.33, .33]) { const o = Math.sign(x); wheel(k, x, z, .1, .04, '#26282b', cream); k.cyl(.08, .08, .046, x, .1, z, '#f1eee6', 0, Math.PI / 2, 20); k.cyl(.05, .05, .052, x + o * .001, .1, z, deep, 0, Math.PI / 2, 16); k.cyl(.026, .026, .058, x + o * .001, .1, z, chrome, 0, Math.PI / 2, 14) }
+  } },
+
   /** 117: Thermobecher mit Griff in Salbeigrün, Stahlring und heller Deckel. */
   tumbler: { w: .16, d: .1, h: .25, free: true, build(k) {
     const sage = '#8fb9ae'
