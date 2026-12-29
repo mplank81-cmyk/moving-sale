@@ -1,6 +1,6 @@
 import { keyAt, loginAt } from './keys'
-import { GONE, edited, fromDay, fromMark, hiddenPics, picsOf, removed, upcoming } from './pics'
-import { badDay } from './From'
+import { GONE, MOVE, edited, endMark, lastDayOf, fromDay, fromMark, hiddenPics, picsOf, removed, upcoming } from './pics'
+import { badDay, badEnd } from './From'
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import { compose, dayName, dayParts, daysLeft, links, matches, parseOffer, pickupDays, saleDay, slotText } from './message'
@@ -41,6 +41,7 @@ test('Abholzeiten: einzelne Tage, ohne Vergangenes und Volles', () => {
   expect(slotText(d, '2027-01-03 12:30')).toBe('Sun, Jan 3, 12:30 pm'); expect(slotText(d, '2027-01-03 12:00')).toBe('')
 })
 test('Abholzeiten: täglich 9–12 und 14–20 Uhr im Viertelstundentakt', () => {
+  expect(pickupDays({ lastDay: '2027-01-02', pickup: [{ date: '2027-01-02', from: '10:00', to: '11:00' }, { date: '2027-01-03', from: '10:00', to: '11:00' }] }, [], la('2027-01-01T10:00')).map(x => x.date)).toEqual(['2027-01-02'])
   const s = { lastDay: '2027-01-02', daily: [{ from: '09:00', to: '12:00' }, { from: '14:00', to: '20:00' }], step: 15, notice: 60 }
   const d = pickupDays(s, ['2027-01-01 09:15'], la('2026-12-31T18:20'))
   expect(d.map(x => x.date)).toEqual(['2026-12-31', '2027-01-01', '2027-01-02']) // über den Jahreswechsel
@@ -77,6 +78,14 @@ test('update-4.sql steht genauso in setup.sql und ändert nichts Bestehendes', (
   expect(block.length).toBeGreaterThan(1200); expect(read('setup.sql')).toContain(block); expect(four).not.toMatch(/\bdrop table|truncate|public\.(sellers|orders|order_lines|holds|slots|carts|bids|calendar_keys|item_photos)\b/i)
 })
 const TODAY = '2027-01-02'
+describe('Letzter Verkaufstag', () => {
+  const m = (photo: string, item_id = 'umzug') => ({ item_id, photo, state: 'hidden' as const }), cases = [[], [m('ende20270115')], [m('ende20270115'), m('ende20270108')], [m('ende20270108'), m('ende20270231'), m('ende2027011'), m('ab20270120')], [m('ende20270115', '105')], [{ ...m('ende20270115'), state: 'added' as const }]]
+  test('zuletzt gesetzt gilt, Unsinn zählt nicht, sonst sale.json', () => { expect(cases.map(c => lastDayOf(c, '2027-01-10'))).toEqual(['2027-01-10', '2027-01-15', '2027-01-08', '2027-01-08', '2027-01-10', '2027-01-10']); expect(lastDayOf(null, '2027-01-10')).toBe('2027-01-10') })
+  test('Seite und Worker rechnen gleich', async () => { const f = new URL('../live/end.mjs', import.meta.url); if (!existsSync(f)) return // fehlt in der öffentlichen Kopie
+    const { lastDay: workerDay } = await import(/* @vite-ignore */ f.href) as { lastDay: typeof lastDayOf }; for (const c of cases) expect(workerDay(c, '2027-01-10')).toBe(lastDayOf(c, '2027-01-10')) })
+  test('nie Foto, Artikel oder „verfügbar ab“', () => { const i = it('7'), e = [m('ende20270115'), m('ende20270115', '7')]; expect(edited([i], e, TODAY)[0]).toBe(i); expect(upcoming(e, TODAY).size).toBe(0); expect(hiddenPics(e, '7')).toEqual([]); expect(/^[a-z0-9]{1,16}$/.test(endMark('2027-01-15')) && /^[a-z0-9]{1,12}$/.test(MOVE)).toBe(true) })
+  test('erlaubt: heute bis 44 Tage voraus', () => { for (const d of ['2027-01-02', '2027-02-15']) expect(badEnd(d, TODAY)).toBeNull(); for (const d of ['2027-01-01', '2027-02-16', '', '2027-02-30']) expect(badEnd(d, TODAY)).toBeTruthy() })
+})
 describe('Verfügbar ab', () => {
   const m = (item_id: string, photo: string) => ({ item_id, photo, state: 'hidden' as const })
   test('Markierung: hin und zurück, Unsinn zählt nicht', () => {

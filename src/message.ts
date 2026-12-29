@@ -68,7 +68,7 @@ export interface Hours { lastDay: string; pickup?: Sale['pickup']; daily?: Sale[
 /** Freie Abholzeiten. Vergangenes, zu Kurzfristiges, Volles und schon Gebuchtes fällt weg, ebenso Tage ohne freie Zeit. */
 export function pickupDays(s: Hours, taken: readonly string[] = [], now = new Date()): Day[] {
   const days = new Map<string, Day>(), gone = new Set(taken), step = s.step ?? 30, first = saleTime(new Date(now.getTime() + (s.notice ?? 0) * 6e4)), today = Date.parse(saleTime(now).slice(0, 10)), pad = (n: number) => String(n).padStart(2, '0')
-  const windows = [...(s.pickup ?? [])]
+  const windows = (s.pickup ?? []).filter(w => w.date <= s.lastDay)
   if (s.daily) for (let i = 0; i <= Math.min(44, daysLeft(s.lastDay, now)); i++) {
     const date = new Date(today + i * 864e5).toISOString().slice(0, 10)
     if (!s.closed?.includes(date)) for (const w of s.daily) windows.push({ date, ...w })

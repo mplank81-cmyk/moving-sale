@@ -9,7 +9,13 @@ export const removed = (edits: Edit[] | null) => new Set((edits ?? []).filter(e 
 export const fromMark = (day: string) => `ab${day.replaceAll('-', '')}`
 /** Tag einer solchen Markierung, null bei allem anderen und bei Tagen, die es nicht gibt. */
 export const fromDay = (photo: string) => { const m = /^ab(20\d\d)(\d\d)(\d\d)$/.exec(photo); if (!m) return null; const d = `${m[1]}-${m[2]}-${m[3]}`, t = new Date(`${d}T00:00:00Z`); return !isNaN(+t) && t.toISOString().startsWith(d) ? d : null }
-const isMark = (photo: string) => photo === GONE || /^ab\d{8}$/.test(photo)
+/** Eigene Zeile für den letzten Verkaufstag, kein Artikel. Als Artikelnummer verboten (tools/check.mjs). */
+export const MOVE = 'umzug'
+export const endMark = (day: string) => `ende${day.replaceAll('-', '')}`
+export const endDay = (photo: string) => (/^ende\d{8}$/.test(photo) ? fromDay(`ab${photo.slice(4)}`) : null)
+/** Letzter Verkaufstag: was die Verkäufer zuletzt gesetzt haben, sonst fallback aus sale.json. edits kommen nach Zeit geordnet. Gleiche Regel in live/end.mjs. */
+export const lastDayOf = (edits: Edit[] | null, fallback: string) => (edits ?? []).flatMap(e => (e.item_id === MOVE && e.state === 'hidden' ? endDay(e.photo) ?? [] : [])).at(-1) ?? fallback
+const isMark = (photo: string) => photo === GONE || /^(ab|ende)\d{8}$/.test(photo)
 /** Fotos, die sich zurückholen lassen: ohne die Markierungen. */
 export const hiddenPics = (edits: Edit[] | null, id: string) => (edits ?? []).filter(e => e.item_id === id && e.state === 'hidden' && !isMark(e.photo))
 /** Artikel, die am Tag today noch nicht zu haben sind, mit ihrem Tag. Liegen zwei Tage da, gilt der spätere. */

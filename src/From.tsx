@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { Item } from './types'
-import { ApiError, type Api } from './api'
-import { dayName, saleDay } from './message'
-import { fromDay, fromMark, type Edit } from './pics'
+import { ApiError, type Api, type Order } from './api'
+import { dayName, saleDay, slotLabel } from './message'
+import { GONE, MOVE, endDay, endMark, fromDay, fromMark, upcoming, type Edit } from './pics'
 
 /** 2027-01-05 wird „5. Januar“ */
 export const tag = (day: string) => dayName(day, 'de-DE', 'long')
@@ -63,5 +63,51 @@ export function Bulk({ chosen, seen, set, last, riskOf, api, load, done }: { /**
       : <><div className="acts"><button className="btn" disabled={!seen.length} onClick={() => set([...new Set([...chosen, ...seen].map(i => i.id))])}>Alle {seen.length} in dieser Ansicht</button>{n > 0 && <button className="btn" onClick={() => set([])}>Keinen</button>}</div>
         <label htmlFor="ab-alle">Verfügbar ab</label><Pick id="ab-alle" day={day} set={d => { setDay(d); setErr(''); setSaid('') }} last={last} />
         <div className="acts"><button className="btn main" disabled={!n} onClick={() => void ask(day)}>Datum setzen</button><button className="btn" disabled={!n} onClick={() => void ask(null)}>Sofort verfügbar</button></div></>}
+  </section>
+}
+
+/** Weiter voraus nimmt die Datenbank keine Abholtermine an: sale_slot endet 45 Tage nach jetzt, ein ganzer Tag passt also nur bis 44. */
+export const AHEAD = 44
+const ahead = (today: string) => new Date(Date.parse(today) + AHEAD * 864e5).toISOString().slice(0, 10)
+export function badEnd(day: string, today = saleDay()): string | null {
+  if (!/^\d{4}-\d\d-\d\d$/.test(day) || !endDay(endMark(day))) return 'Bitte einen Tag wählen.'
+  if (day < today) return 'Der letzte Verkaufstag kann nicht in der Vergangenheit liegen.'
+  return day > ahead(today) ? `Höchstens ${AHEAD} Tage voraus, also bis zum ${tag(ahead(today))}.` : null
+}
+/** Setzt den letzten Verkaufstag. Es gilt die jüngste Zeile. Gab es denselben Tag schon einmal, muss er deshalb neu geschrieben werden. */
+export async function setEnd(api: Api, day: string, edits: Edit[]) {
+  const want = endMark(day), old = edits.filter(e => e.item_id === MOVE && e.state === 'hidden').map(e => e.photo)
+  if (old.at(-1) !== want) { if (old.includes(want)) await api.editPhoto(MOVE, want, 'show'); await api.editPhoto(MOVE, want, 'hide') }
+  // Die alten stören nicht mehr. Bleibt eine liegen, räumt das nächste Mal auf.
+  for (const p of old) if (p !== want) await api.editPhoto(MOVE, p, 'show').catch(() => {})
+}
+
+/** „Letzter Verkaufstag“ oben auf der Verkäuferseite. */
+export function EndDay({ api, last, items, sold, busy, load }: { api: Api; last: string; items: Item[]; sold: (id: string) => boolean; busy: boolean; load: () => Promise<{ orders: Order[] } | null> }) {
+  const [on, setOn] = useState(false), [day, setDay] = useState(last), [err, setErr] = useState(''), [said, setSaid] = useState(''), [work, setWork] = useState(false), [hit, setHit] = useState<{ orders: Order[]; items: { item: Item; day: string }[] } | null>(null)
+  const today = saleDay(), over = last < today, change = (d: string) => { setDay(d); setErr(''); setHit(null) }
+  const save = async () => {
+    const bad = badEnd(day); if (bad) return setErr(bad)
+    setErr(''); setWork(true)
+    try {
+      // Frisch nachsehen, wen ein früherer Tag trifft.
+      const d = await load(), edits = await api.photos(); if (!d || !edits) throw new ApiError('network')
+      const wait = upcoming(edits, today), off = new Set(edits.filter(e => e.photo === GONE).map(e => e.item_id))
+      const now = { orders: d.orders.filter(o => (o.state === 'new' || o.state === 'confirmed') && o.slot.slice(0, 10) > day), items: items.flatMap(item => { const w = wait.get(item.id); return w && w > day && !off.has(item.id) && !sold(item.id) ? [{ item, day: w }] : [] }) }
+      const key = (x: typeof hit) => (x ? [...x.orders.map(o => o.id + o.slot), ...x.items.map(i => i.item.id + i.day)].join() : '')
+      if (key(now) && key(now) !== key(hit)) { setHit(now); setWork(false); return }
+      await setEnd(api, day, edits); await load(); setOn(false); setHit(null); setSaid(`Gespeichert. Der letzte Verkaufstag ist jetzt der ${tag(day)}.`)
+    } catch { setErr('Nicht gespeichert, keine Verbindung. Bitte noch einmal versuchen.'); await load() }
+    setWork(false)
+  }
+  return <section className="endday" aria-label="Letzter Verkaufstag">
+    <p className="since"><span>Letzter Verkaufstag: <b>{tag(last)}</b></span>{!on && <button className="btn" disabled={busy} onClick={() => { setDay(over ? today : last); setErr(''); setSaid(''); setHit(null); setOn(true) }}>Ändern</button>}</p>
+    {over && !on && <p className="warn">Der Verkauf ist beendet. Mit einem neuen Tag geht er weiter.</p>}{said && <p className="good" role="status">{said}</p>}
+    {on && <div className="asking"><label htmlFor="ende">Neuer letzter Verkaufstag</label><input id="ende" type="date" min={today} max={ahead(today)} value={day} onChange={e => change(e.target.value)} />
+      <p><small>Gilt für Käuferseite, Abholtermine und Suchmaschinen-Seiten. Käufer bekommen keine Nachricht.</small></p>
+      {hit && !!hit.orders.length && <div className="warn"><p>Diese Abholungen liegen nach dem {tag(day)}. Sie bleiben gültig. Bitte sagt selbst Bescheid oder ändert den Termin:</p><ul>{hit.orders.map(o => <li key={o.id}>{o.name}, {slotLabel(o.slot, 'de-DE')}</li>)}</ul></div>}
+      {hit && !!hit.items.length && <div className="warn"><p>{hit.items.length === 1 ? 'Ein Artikel ist' : `${hit.items.length} Artikel sind`} erst nach dem {tag(day)} verfügbar. Bitte dort das Datum ändern:</p><ul>{hit.items.slice(0, 12).map(({ item: i, day: w }) => <li key={i.id}>#{i.id} {i.title}, ab {tag(w)}</li>)}{hit.items.length > 12 && <li>und {hit.items.length - 12} weitere</li>}</ul></div>}
+      <p className="err" role="alert">{err}</p>
+      <div className="acts"><button className="btn main" disabled={busy || work} onClick={() => void save()}>{work ? 'Speichert…' : hit ? 'Trotzdem speichern' : 'Speichern'}</button><button className="btn" disabled={work} onClick={() => setOn(false)}>Abbrechen</button></div></div>}
   </section>
 }

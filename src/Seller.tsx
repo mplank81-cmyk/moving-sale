@@ -4,17 +4,17 @@ import type { Item, RoomDef, Sale } from './types'
 import { ApiError, type Api, type Board, type Notes, type Order, type Visits } from './api'
 import { Stock, Sure, type Data, type Drafts } from './Stock'
 import { Review, Update } from './Review'
-import { edited, type Edit } from './pics'
+import { edited, lastDayOf, type Edit } from './pics'
 import { dayName, dealLine, money, pickupDays, saleDay, slotLabel } from './message'
-import { tag } from './From'
+import { EndDay, tag } from './From'
 import { dealName, explain } from './deals'
 
 const SAY: Record<string, string> = { network: 'Keine Verbindung. Bitte noch einmal versuchen.', upload: 'Das Foto wurde nicht angenommen. Bitte abmelden, neu anmelden und noch einmal versuchen.', image: 'Dieses Bild kann der Browser nicht öffnen. Am besten als JPEG speichern oder vom iPhone hochladen.', full: 'Dieser Artikel hat schon 20 hochgeladene Fotos.', login: 'E-Mail oder Passwort stimmt nicht.', denied: 'Dieses Konto darf hier nichts ändern.', taken: 'Der Artikel ist schon an jemand anderen vergeben.', slot: 'Dieser Termin ist schon vergeben.', in_order: 'Der Artikel gehört zu einer offenen Reservierung. Bitte zuerst dort erledigen oder freigeben.', from_half: 'Der neue Tag ist gespeichert, der alte ließ sich noch nicht entfernen. Es gilt der spätere. Bitte noch einmal speichern.', del_half: 'Noch nicht gelöscht: Der Artikel steht jetzt als verkauft da. Bitte noch einmal auf „Ja, löschen“ tippen.', del_back: 'Der Artikel ist wieder da, steht aber noch als verkauft. Bitte bei ihm auf „Doch nicht verkauft“ tippen.', date: 'Diese Uhrzeit geht nicht. Bitte eine kommende Zeit in den nächsten 45 Tagen wählen.', note: 'Der Hinweis ist leer oder zu lang (höchstens 1000 Zeichen).', state: 'Das hat sich inzwischen geändert. Die Ansicht ist jetzt aktuell.' }
 const ADDR = storeKey('moving-sale-address-v1')
 const HOLD_MIN = 120
 
-export default function Seller({ api, sale, items: listed, rooms, back }: { api: Api; sale: Sale; items: Item[]; rooms: RoomDef[]; back: () => void }) {
-  const [auth, setAuth] = useState(() => api.signedIn()), [orders, setOrders] = useState<Order[] | null>(null), [live, setLive] = useState<Record<string, 'held' | 'sold'>>({}), [notes, setNotes] = useState<Notes | null>(null), [board, setBoard] = useState<Board | null>(null), [jump, setJump] = useState(''), [edits, setEdits] = useState<Edit[] | null>(null), today = saleDay(), items = useMemo(() => edited(listed, edits ?? [], today), [listed, edits, today]), [visits, setVisits] = useState<Visits | null | undefined>(undefined)
+export default function Seller({ api, sale: given, items: listed, rooms, back }: { api: Api; sale: Sale; items: Item[]; rooms: RoomDef[]; back: () => void }) {
+  const [auth, setAuth] = useState(() => api.signedIn()), [orders, setOrders] = useState<Order[] | null>(null), [live, setLive] = useState<Record<string, 'held' | 'sold'>>({}), [notes, setNotes] = useState<Notes | null>(null), [board, setBoard] = useState<Board | null>(null), [jump, setJump] = useState(''), [edits, setEdits] = useState<Edit[] | null>(null), lastDay = lastDayOf(edits, given.lastDay), sale = useMemo(() => ({ ...given, lastDay }), [given, lastDay]), today = saleDay(), items = useMemo(() => edited(listed, edits ?? [], today), [listed, edits, today]), [visits, setVisits] = useState<Visits | null | undefined>(undefined)
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [move, setMove] = useState<string | null>(null), [tab, setTab] = useState<'review' | 'orders' | 'items'>('orders'), [now, setNow] = useState(() => Date.now())
   const [draft, setDraft] = useState<Drafts>({}), [replies, setReplies] = useState<Record<string, string>>({}), [pw, setPw] = useState(false)
   const [addr, setAddr] = useState(() => { try { return localStorage.getItem(ADDR) ?? '' } catch { return '' } })
@@ -56,6 +56,7 @@ export default function Seller({ api, sale, items: listed, rooms, back }: { api:
     {api.demo && <p className="info">Testmodus: Reservierungen liegen nur auf diesem Gerät. Andere sehen sie nicht.</p>}
     {(tab === 'orders' || !orders) && <p className="err" role="alert">{err}</p>}
     <p className="stats"><span>Neu: <b>{groups[0]!.o.length}</b></span><span>Reserviert: <b>{money(list.reduce((s, o) => s + lineSum(o, 'held'), 0)).replace('Free', '$0')}</b></span><span>Verkauft über die Seite: <b>{money(list.reduce((s, o) => s + lineSum(o, 'sold'), 0)).replace('Free', '$0')}</b></span></p>
+    {orders && edits && <EndDay api={api} last={sale.lastDay} items={items} sold={id => live[id] === 'sold'} busy={busy} load={load} />}
     {!api.demo && orders && visits !== undefined && <Visitors v={visits} />}
     {tab === 'review' && err && <div className="pops low" role="status"><div className="pop" onClick={() => setErr('')}>{err}</div></div>}
     <div className="tabs">{board && <button aria-pressed={tab === 'review'} onClick={() => setTab('review')}>Zu klären{waits > 0 && <b className="dot">{waits}</b>}</button>}<button aria-pressed={tab === 'orders'} onClick={() => setTab('orders')}>Reservierungen</button><button aria-pressed={tab === 'items'} onClick={() => setTab('items')}>Artikel</button></div>

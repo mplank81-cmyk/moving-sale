@@ -7,7 +7,7 @@ import { fixturesOf, spotsOf } from './fixtures'
 import { countdown, compose, dayName, daysLeft, dimsText, links, matches, dayParts, money, parseOffer, pickupDays, priceOf, saleDay, saleTime, slotLabel, slotText, type Pick } from './message'
 import { HOLD_SECONDS, type Api, type Live, type Mine } from './api'
 import { Scene, webgl } from './scene'
-import { edited, removed, upcoming, large, photo, picsOf, type Edit } from './pics'
+import { edited, lastDayOf, removed, upcoming, large, photo, picsOf, type Edit } from './pics'
 import { useStroll } from './stroll'
 import type { Stroller } from './crowd'
 import { Zoom } from './Zoom'
@@ -39,7 +39,7 @@ function useHash() {
 }
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export function App({ sale, items: listed, plan, api, first }: { /** Schon geladene Änderungen an Fotos und Artikeln. */ first: Edit[]; sale: Sale; items: Item[]; plan: Plan; api: Api | null }) {
+export function App({ sale: given, items: listed, plan, api, first }: { /** Schon geladene Änderungen an Fotos und Artikeln. */ first: Edit[]; sale: Sale; items: Item[]; plan: Plan; api: Api | null }) {
   useState(() => restart(plan.rooms))
   const [hash, go] = useHash()
   const [live, setLive] = useState<Live>({}), [booked, setBooked] = useState<string[]>([]), [online, setOnline] = useState(!!api), [shared, setShared] = useState<Shared | null>(null)
@@ -74,18 +74,20 @@ export function App({ sale, items: listed, plan, api, first }: { /** Schon gelad
   // Gelöschte Artikel, gelöschte und neue Fotos: beim Öffnen, jede Minute und sobald sich ein Status ändert.
   const [edits, setEdits] = useState(first), [today, setToday] = useState(() => saleDay()), marks = Object.entries(live).join()
   useEffect(() => { if (!api || hash === 'seller') return; const f = () => { if (!document.hidden) void api.photos().then(e => { if (e) setEdits(o => (JSON.stringify(o) === JSON.stringify(e) ? o : e)) }, () => { /* dann die ursprünglichen */ }) }; f(); const t = setInterval(f, 60000); return () => clearInterval(t) }, [api, hash === 'seller', marks]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Der letzte Tag kann sich ändern, auch bei offener Seite. Ab hier kennt ihn jeder nur noch aus sale.
+  const lastDay = lastDayOf(edits, given.lastDay), sale = useMemo(() => ({ ...given, lastDay }), [given, lastDay])
   const pictured = useMemo(() => { const off = removed(edits); return edited(listed.filter(i => !off.has(i.id)), edits, today) }, [listed, edits, today])
   // Um Mitternacht am Ort des Verkaufs wird von selbst verfügbar, was ab dann zu haben ist.
   useEffect(() => { const f = () => setToday(saleDay()), t = setInterval(f, 20000); document.addEventListener('visibilitychange', f); return () => { clearInterval(t); document.removeEventListener('visibilitychange', f) } }, [])
   /** Kurz vor dem Abschicken frisch nachsehen, was noch nicht zu haben ist. */
-  const recheck = async () => { const e = api ? await api.photos() : null; if (e) setEdits(e); return upcoming(e ?? edits, saleDay()) }
+  const recheck = async () => { const e = api ? await api.photos() : null; if (e) setEdits(e); return { wait: upcoming(e ?? edits, saleDay()), last: lastDayOf(e ?? edits, given.lastDay) } }
   const items = useMemo(() => pictured.map(i => { const s = live[i.id]; return !s || i.status === 'sold' ? i : { ...i, status: s === 'sold' ? 'sold' as const : 'pending' as const } }), [pictured, live])
   if (hash === 'seller' && LOGIN) return <div className="seller"><h1>Anmelden</h1><p>Zur Sicherheit geht das nur auf der anderen Adresse des Verkaufs. <a href={LOGIN}>Zur Anmeldung</a></p><p><button className="link" onClick={() => go('')}>Zur Verkaufsseite</button></p></div>
   if (hash === 'seller' && api) return <Suspense fallback={<p className="boot">…</p>}><Seller api={api} sale={sale} items={listed} rooms={plan.rooms} back={() => { void refresh(); go('') }} /></Suspense>
   return <Shop {...{ sale, items, plan, hash, go, refresh, booked, shared, recheck }} api={online ? api : null} down={!!api && !online} />
 }
 
-function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared, recheck }: { recheck: () => Promise<Map<string, string>>; shared: Shared | null; booked: string[]; sale: Sale; items: Item[]; plan: Plan; /** null: Reservieren gerade nicht möglich, dann Anfrage per Nachricht. */ api: Api | null; down: boolean; hash: string; go: (h: string) => void; refresh: () => Promise<void> }) {
+function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared, recheck }: { recheck: () => Promise<Fresh>; shared: Shared | null; booked: string[]; sale: Sale; items: Item[]; plan: Plan; /** null: Reservieren gerade nicht möglich, dann Anfrage per Nachricht. */ api: Api | null; down: boolean; hash: string; go: (h: string) => void; refresh: () => Promise<void> }) {
   const item = hash.startsWith('item-') ? items.find(i => i.id === hash.slice(5)) ?? null : null
   const room = item?.room ?? (plan.rooms.some(r => r.id === hash) ? hash : null)
   const crowd = useStroll(api, room ?? '', item?.id ?? '')
@@ -227,6 +229,13 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared,
   /** Eigenes Gebot, das schon bei den Verkäufern liegt. */
   const sentOffer = (id: string) => mine.orders.flatMap(o => { const s = states[o.id], l = o.lines.find(x => x.id === id && x.offer); return !l || o.unsure || s === null || (s && ((s.state !== 'new' && s.state !== 'confirmed') || s.lines[id] !== 'offer')) ? [] : [l.offer!] })[0]
   const toForm = () => { openList(); setTimeout(() => document.getElementById('name')?.scrollIntoView({ block: 'center' }), 80) }
+  // Liegt der gewählte Abholtermin nach dem letzten Tag, gilt er nicht mehr. Das sagen wir, bis ein neuer gewählt ist.
+  const [cut, setCut] = useState('')
+  useEffect(() => {
+    if (left < 0 || !mine.slot || mine.slot.slice(0, 10) <= sale.lastDay) { if (mine.slot) setCut(''); return }
+    const text = `Our last day is now ${dayName(sale.lastDay)}. Your pickup time (${slotLabel(mine.slot)}) is no longer possible. Please pick another one.`
+    setMine(m => ({ ...m, slot: '' })); setCut(text); if (!listOpen) say({ text, ms: 8000 }) // Im offenen Fenster steht es schon beim Termin.
+  }, [sale.lastDay, mine.slot, left < 0]) // eslint-disable-line react-hooks/exhaustive-deps
   // Einmal um 15 Minuten verlängern: Frage zwei Minuten vor dem Ablauf, eine für alle, die etwa gleichzeitig ablaufen.
   const [nope, setNope] = useState<string[]>([]), [late, setLate] = useState<string[]>([]), [keeping, setKeeping] = useState(false)
   const takes = picks.filter(p => !p.offer && !later(p.id)).map(p => p.id), mineTo = (id: string) => { const c = shared?.carts[id]; return api && c?.mine && c.more && c.until > now ? c.until - now : null }
@@ -326,7 +335,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared,
       </section>
     </main>
     <footer>{LOGIN && left >= 0 && <p><a href="/1001/items/">Browse the Santa Clara sale by item</a></p>}<p>Private moving sale, {sale.area}. Room layout is simplified and not to scale. Only items listed here are for sale.{api && ' We use your name and phone number only for this sale and delete them afterwards. We count visits anonymously, with a random number stored in your browser.'}</p>{crowd.on && <p>{crowd.hidden ? 'Other visitors cannot see you.' : 'Other visitors see a little figure in the room you are in, never who you are.'} <button className="link" onClick={crowd.toggle}>{crowd.hidden ? 'Show my figure' : 'Hide my figure'}</button></p>}<p className="copy">© 2026{sale.owner ? ` ${sale.owner}` : ''}. All rights reserved. Concept, design and software of this page may not be copied or reused without permission.</p></footer>
-    <ListDialog refer={dialog} sale={sale} items={items} picks={picks} mine={mine} setMine={setMine} setPick={setPick} show={id => { dialog.current?.close(); show(id) }} api={api} refresh={refresh} can={can} states={states} booked={booked} cart={cart} dropAll={dropAll} offerTime={p => clockOf(endOf(p))} gone={gone.length ? ranOut(gone, items) : ''} timed={!!api && !!shared?.timed} minute={minute} over={left < 0} remember={remember} recheck={recheck} pop={pop(listOpen)} closed={() => setListOpen(false)} />
+    <ListDialog refer={dialog} sale={sale} items={items} picks={picks} mine={mine} setMine={setMine} setPick={setPick} show={id => { dialog.current?.close(); show(id) }} api={api} refresh={refresh} can={can} states={states} booked={booked} cart={cart} dropAll={dropAll} offerTime={p => clockOf(endOf(p))} gone={gone.length ? ranOut(gone, items) : ''} timed={!!api && !!shared?.timed} minute={minute} over={left < 0} remember={remember} recheck={recheck} cut={cut} pop={pop(listOpen)} closed={() => setListOpen(false)} />
     {pop(!listOpen)}
   </>
 }
@@ -544,10 +553,12 @@ function DealBox({ o, take, openList }: { o: Offered; take: (o: Offered) => Prom
     <p className="err" role="alert">{err}</p></div>
 }
 
-interface ListProps { recheck: () => Promise<Map<string, string>>; /** Uhrzeit am Ort des Verkaufs. */ minute: string; over: boolean; remember: (o: Own) => void; /** Meldungen müssen im Fenster selbst stehen, sonst liegen sie dahinter. */ pop: React.ReactNode; closed: () => void; /** Restzeit eines eigenen Angebots. */ offerTime: (p: Pick) => string | null; gone: string; timed: boolean; dropAll: (ids: string[]) => void; refer: React.RefObject<HTMLDialogElement | null>; sale: Sale; items: Item[]; picks: Pick[]; mine: Stored; setMine: React.Dispatch<React.SetStateAction<Stored>>; setPick: (id: string, p: Pick | null) => void; show: (id: string) => void; api: Api | null; refresh: () => Promise<void>; can: (i?: Item) => boolean; states: Record<string, Mine | null | false>; booked: string[]; cart: (id: string) => { mine: boolean; text: string } | null }
+/** Frisch aus der Datenbank: was erst später zu haben ist, und der letzte Verkaufstag. */
+interface Fresh { wait: Map<string, string>; last: string }
+interface ListProps { /** Meldung, wenn der gewählte Termin nach dem letzten Tag lag. */ cut: string; recheck: () => Promise<Fresh>; /** Uhrzeit am Ort des Verkaufs. */ minute: string; over: boolean; remember: (o: Own) => void; /** Meldungen müssen im Fenster selbst stehen, sonst liegen sie dahinter. */ pop: React.ReactNode; closed: () => void; /** Restzeit eines eigenen Angebots. */ offerTime: (p: Pick) => string | null; gone: string; timed: boolean; dropAll: (ids: string[]) => void; refer: React.RefObject<HTMLDialogElement | null>; sale: Sale; items: Item[]; picks: Pick[]; mine: Stored; setMine: React.Dispatch<React.SetStateAction<Stored>>; setPick: (id: string, p: Pick | null) => void; show: (id: string) => void; api: Api | null; refresh: () => Promise<void>; can: (i?: Item) => boolean; states: Record<string, Mine | null | false>; booked: string[]; cart: (id: string) => { mine: boolean; text: string } | null }
 const WHY = { slot: 'That pickup time was just taken. Nothing has been reserved yet. Please pick another time.', name: 'Please enter your name.', phone: 'Please enter a US phone number with area code, 10 digits.', items: 'Something is wrong with your list. Please reload the page and try again.', limit: 'You already have three open reservations. Text us if you want to add something.', busy: 'We cannot take more reservations through this page right now. Please send us your list as a message instead, or try again in an hour. Nothing has been reserved yet.' }
 
-function ListDialog({ recheck, refer, sale, items, picks, mine, setMine, setPick, show, api, refresh, can, states, booked, cart, dropAll, offerTime, gone: expired, timed, pop, closed, minute, remember, over }: ListProps) {
+function ListDialog({ cut, recheck, refer, sale, items, picks, mine, setMine, setPick, show, api, refresh, can, states, booked, cart, dropAll, offerTime, gone: expired, timed, pop, closed, minute, remember, over }: ListProps) {
   const [question, setQuestion] = useState(''), [copied, setCopied] = useState(''), [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [byText, setByText] = useState(false), [said, tell] = useState('')
   const rows = picks.map(p => ({ p, i: items.find(x => x.id === p.id)! })), wait = (r: { p: Pick; i: Item }) => !!r.i.later && !r.p.offer, ready = rows.filter(r => can(r.i) && !wait(r)), soon = ready.filter(r => !r.i.later), firm = ready.filter(r => !!r.i.later), settled = mine.orders.filter(o => !o.unsure)
   const sum = bill(ready.map(({ p, i }) => ({ id: i.id, price: i.price, offer: p.offer })), items, sale.deals), dealt = new Map(sum.applied.flatMap((a, k) => a.ids.map(id => [id, k] as const)))
@@ -591,7 +602,10 @@ function ListDialog({ recheck, refer, sale, items, picks, mine, setMine, setPick
     setErr(''); setByText(false); tell(''); setBusy(true)
     // Haben die Verkäufer inzwischen einen Tag gesetzt oder geändert, gilt der neue. Erst zeigen, dann abschicken.
     try {
-      const wait = await recheck(), moved = rows.filter(r => can(r.i) && wait.get(r.i.id) !== r.i.later)
+      const { wait, last } = await recheck()
+      if (daysLeft(last) < 0) { setErr('This sale has ended. Nothing has been sent.'); setBusy(false); return }
+      if (soon.length && slot && mine.slot.slice(0, 10) > last) { setBusy(false); return } // Die Meldung dazu kommt mit dem neuen Tag von selbst.
+      const moved = rows.filter(r => can(r.i) && wait.get(r.i.id) !== r.i.later)
       if (moved.length) { setErr(`${moved.map(({ i }) => { const d = wait.get(i.id); return `${i.title} is ${d ? `only available from ${dayName(d)}` : 'available now'}` }).join('. ')}. This has just changed and nothing has been sent. Please check your list and try again.`); setSure(false); setBusy(false); return }
     } catch { setErr('No connection. Please try again.'); setBusy(false); return }
     // Zwei Vorgänge: Was es sofort gibt, wird abgeholt und abgeschlossen. Die festen Gebote bleiben davon unberührt.
@@ -626,6 +640,7 @@ function ListDialog({ recheck, refer, sale, items, picks, mine, setMine, setPick
         {over && <p className="info">This sale has ended. New reservations are no longer possible.</p>}
         {!!ready.length && !over && <form className="form" onSubmit={e => void reserve(e)} noValidate>
           {!!soon.length && <fieldset><legend>{firm.length ? 'When can you pick up what is available now?' : 'When can you pick up?'}</legend>
+            {cut && !mine.slot && <p className="info" role="status">{cut}</p>}
             <div className="days">{days.map(d => <button key={d.date} type="button" aria-pressed={shown === d.date} onClick={() => { setDay(d.date); if (!mine.slot.startsWith(d.date)) setSlot('') }}><small>{d.weekday}</small><b>{d.day}</b></button>)}
               <button type="button" aria-pressed={!days.some(d => d.date === shown)} onClick={() => { setDay(''); setSlot('') }}><small>{api ? 'None of these' : 'Any day'}</small><b>{api ? 'Other time' : 'I’m flexible'}</b></button></div>
             {days.filter(d => d.date === shown).map(d => dayParts(d).map(p => <div key={d.date + p.name} role="group" aria-label={`${p.name}, ${d.weekday}, ${d.day}`}><small className="part">{p.name}</small><div className="times">{p.times.map(t => <button key={t.id} type="button" aria-pressed={mine.slot === t.id} onClick={() => setSlot(t.id)}>{t.label}</button>)}</div></div>))}
