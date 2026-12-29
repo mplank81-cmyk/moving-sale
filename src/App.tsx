@@ -1,4 +1,5 @@
 import { LOGIN } from './keys'
+import { Near } from './Way'
 import { Next, apart, freeHeight, nextRoom, useNext } from './Next'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Item, Plan, Sale } from './types'
@@ -511,7 +512,7 @@ function Detail({ sent, toForm, item: i, pick, set, close, openList, roomName, r
     {all.length > 1 && <div className="thumbs">{all.map((p, n) => <button key={p} aria-label={`Photo ${n + 1}`} aria-pressed={n === img} onClick={() => setImg(n)}><img src={photo(p)} alt="" /></button>)}</div>}
     <div className="row"><h2 ref={head} tabIndex={-1}>{i.title}</h2><b className="price">{money(i.price)}</b></div>
     {day && i.status !== 'sold' && <p className="avail">Available from {day}</p>}
-    <dl>{i.condition && <><dt>Condition</dt><dd>{i.condition}</dd></>}{i.size && <><dt>Size</dt><dd>{i.size}</dd></>}{i.dims && <><dt>Dimensions</dt><dd>{dimsText(i.dims)[0]} <small>({dimsText(i.dims)[1]})</small></dd></>}{!!sale.home?.length && <><dt>Home</dt><dd>{sale.home.join(', ')}</dd></>}<dt>Where</dt><dd>{roomName}, item #{i.id}</dd></dl>
+    <dl>{i.condition && <><dt>Condition</dt><dd>{i.condition}</dd></>}{i.size && <><dt>Size</dt><dd>{i.size}</dd></>}{i.dims && <><dt>Dimensions</dt><dd>{dimsText(i.dims)[0]} <small>({dimsText(i.dims)[1]})</small></dd></>}{!!sale.home?.length && <><dt>Home</dt><dd>{sale.home.join(', ')}</dd></>}<dt>Where</dt><dd>{roomName}, item #{i.id}</dd>{i.status !== 'sold' && !over && <><dt>Pickup</dt><dd><Near sale={sale} /></dd></>}</dl>
     {i.note && <p>{i.note}</p>}
     {i.model && i.model !== 'box' && i.model !== 'flat' && !i.drawn && <p className="hint">Shown as a simplified 3D model in the room. The photos show the actual item.</p>}
     {i.status === 'sold' ? <p className="info">Sold. This one has found a new home.</p> : reserve && i.status === 'pending' ? (mine ? <><p className="info">Reserved for you.</p><button className="btn main" onClick={openList}>See my reservation</button></>
@@ -639,6 +640,7 @@ function ListDialog({ cut, recheck, refer, sale, items, picks, mine, setMine, se
         <p className="total"><span>Total</span><b>{money(sum.total).replace('Free', '$0')}</b></p>
         {over && <p className="info">This sale has ended. New reservations are no longer possible.</p>}
         {!!ready.length && !over && <form className="form" onSubmit={e => void reserve(e)} noValidate>
+          <p className="place"><b>Where to pick up</b><span><Near sale={sale} /></span><small>{firm.length && !soon.length ? 'You get the exact address once we accept your offer.' : 'You get the exact address after you reserve.'}</small></p>
           {!!soon.length && <fieldset><legend>{firm.length ? 'When can you pick up what is available now?' : 'When can you pick up?'}</legend>
             {cut && !mine.slot && <p className="info" role="status">{cut}</p>}
             <div className="days">{days.map(d => <button key={d.date} type="button" aria-pressed={shown === d.date} onClick={() => { setDay(d.date); if (!mine.slot.startsWith(d.date)) setSlot('') }}><small>{d.weekday}</small><b>{d.day}</b></button>)}

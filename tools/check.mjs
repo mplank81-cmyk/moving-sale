@@ -37,6 +37,7 @@ for (const k of ['sms', 'whatsapp']) if (c[k]) need(/^\+\d{10,15}$/.test(c[k].re
 if (c.email) need(/^\S+@\S+\.\S+$/.test(c.email), 'E-Mail-Adresse stimmt nicht')
 need(/^\d{4}-\d\d-\d\d$/.test(sale.lastDay) && (sale.pickup?.length || sale.daily?.length) && sale.payment.length, 'Letzter Tag, Abholzeiten oder Zahlarten fehlen')
 for (const w of sale.pickup ?? []) need(/^\d{4}-\d\d-\d\d$/.test(w.date) && /^\d\d:(00|15|30|45)$/.test(w.from) && /^\d\d:(00|15|30|45)$/.test(w.to) && w.from < w.to && w.date <= sale.lastDay, `Abholfenster ${w.date} stimmt nicht`)
+need(sale.near === undefined || (/\S.*, .*CA/.test(sale.near) && !/^\d+\s|&amp;|example|sample/i.test(sale.near)), 'near: Kreuzung mit Ort angeben, z. B. „Erste Ave & Zweite St, Santa Clara, CA 95051“, ohne Hausnummer')
 const be = sale.backend ?? {}
 need(!be.demo && /^https:\/\/[a-z0-9]+\.supabase\.co$/.test(be.url ?? ''), 'Supabase ist noch nicht eingetragen (backend.url in sale.json), die Seite läuft im Testmodus')
 const role = k => { try { return JSON.parse(Buffer.from(k.split('.')[1], 'base64url')).role } catch { return null } }

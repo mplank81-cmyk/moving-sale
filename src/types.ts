@@ -84,6 +84,7 @@ export interface Sale {
   deals?: Deal[]
   /** Name im Copyright-Hinweis. */ owner?: string
   title: string; intro: string; area: string
+  /** Nächste große Kreuzung mit Ort, öffentlich. Nie die Hausnummer. */ near?: string
   /** Letzter Tag, JJJJ-MM-TT, Ortszeit. */
   lastDay: string
   sample?: boolean
