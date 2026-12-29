@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Item, RoomDef, Sale } from './types'
-import { ApiError, type Api, type Board, type Notes, type Order } from './api'
+import { ApiError, type Api, type Board, type Notes, type Order, type Visits } from './api'
 import { Stock, Sure, type Data, type Drafts } from './Stock'
 import { Review, Update } from './Review'
 import { dealLine, money, pickupDays, slotLabel } from './message'
@@ -11,12 +11,12 @@ const ADDR = 'moving-sale-address-v1'
 const HOLD_MIN = 120
 
 export default function Seller({ api, sale, items, rooms, back }: { api: Api; sale: Sale; items: Item[]; rooms: RoomDef[]; back: () => void }) {
-  const [auth, setAuth] = useState(() => api.signedIn()), [orders, setOrders] = useState<Order[] | null>(null), [live, setLive] = useState<Record<string, 'held' | 'sold'>>({}), [notes, setNotes] = useState<Notes | null>(null), [board, setBoard] = useState<Board | null>(null), [jump, setJump] = useState('')
+  const [auth, setAuth] = useState(() => api.signedIn()), [orders, setOrders] = useState<Order[] | null>(null), [live, setLive] = useState<Record<string, 'held' | 'sold'>>({}), [notes, setNotes] = useState<Notes | null>(null), [board, setBoard] = useState<Board | null>(null), [jump, setJump] = useState(''), [visits, setVisits] = useState<Visits | null | undefined>(undefined)
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [move, setMove] = useState<string | null>(null), [tab, setTab] = useState<'review' | 'orders' | 'items'>('orders'), [now, setNow] = useState(() => Date.now())
   const [draft, setDraft] = useState<Drafts>({}), [replies, setReplies] = useState<Record<string, string>>({}), [pw, setPw] = useState(false)
   const [addr, setAddr] = useState(() => { try { return localStorage.getItem(ADDR) ?? '' } catch { return '' } })
   const fail = useCallback((e: unknown) => { const c = e instanceof ApiError ? e.code : 'network'; setErr(SAY[c] ?? `Fehler: ${c}`); if (c === 'login') setAuth(false) }, [])
-  const load = useCallback(async (): Promise<Data | null> => { try { const [o, l, n, h] = await Promise.all([api.orders(), api.live(), api.notes(), api.board()]); setNotes(n); setOrders(o); setLive(l); setBoard(h); setNow(Date.now()); return { orders: o, live: l, notes: n, board: h } } catch (e) { fail(e); return null } }, [api, fail])
+  const load = useCallback(async (): Promise<Data | null> => { try { const [o, l, n, h] = await Promise.all([api.orders(), api.live(), api.notes(), api.board()]); setNotes(n); setOrders(o); setLive(l); setBoard(h); setNow(Date.now()); void api.visits().then(setVisits, () => { /* beim nächsten Laden */ }); return { orders: o, live: l, notes: n, board: h } } catch (e) { fail(e); return null } }, [api, fail])
   useEffect(() => { if (jump && tab === 'orders') { document.getElementById(`o-${jump}`)?.scrollIntoView({ block: 'center' }); setJump('') } }, [jump, tab])
   useEffect(() => {
     if (!auth) return
@@ -51,6 +51,7 @@ export default function Seller({ api, sale, items, rooms, back }: { api: Api; sa
     {api.demo && <p className="info">Testmodus: Reservierungen liegen nur auf diesem Gerät. Andere sehen sie nicht.</p>}
     {(tab === 'orders' || !orders) && <p className="err" role="alert">{err}</p>}
     <p className="stats"><span>Neu: <b>{groups[0]!.o.length}</b></span><span>Reserviert: <b>{money(list.reduce((s, o) => s + lineSum(o, 'held'), 0)).replace('Free', '$0')}</b></span><span>Verkauft über die Seite: <b>{money(list.reduce((s, o) => s + lineSum(o, 'sold'), 0)).replace('Free', '$0')}</b></span></p>
+    {!api.demo && orders && visits !== undefined && <Visitors v={visits} />}
     {tab === 'review' && err && <div className="pops low" role="status"><div className="pop" onClick={() => setErr('')}>{err}</div></div>}
     <div className="tabs">{board && <button aria-pressed={tab === 'review'} onClick={() => setTab('review')}>Zu klären{waits > 0 && <b className="dot">{waits}</b>}</button>}<button aria-pressed={tab === 'orders'} onClick={() => setTab('orders')}>Reservierungen</button><button aria-pressed={tab === 'items'} onClick={() => setTab('items')}>Artikel</button></div>
     {tab === 'review' && board ? <Review api={api} items={items} board={board} busy={busy} run={run} drafts={replies} setDrafts={setReplies} /> : tab !== 'items' ? <>
@@ -87,6 +88,15 @@ export default function Seller({ api, sale, items, rooms, back }: { api: Api; sa
     </>}
     {!api.demo && (pw ? <Password api={api} close={() => setPw(false)} /> : <p className="quiet"><button className="link" onClick={() => setPw(true)}>Passwort ändern</button></p>)}
   </div>
+}
+
+/** Wie oft die Seite besucht wurde. Ein Gerät ist eine Person, eigene Geräte zählen nicht mit. */
+function Visitors({ v }: { v: Visits | null }) {
+  if (!v) return <p className="stats"><small>Besucherzähler: startet, sobald update-2.sql in Supabase ausgeführt ist.</small></p>
+  const t = v.days.find(d => d.day === v.today), day = (s: string) => new Date(`${s}T12:00`).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' }), n = (p: number, k: number) => `${p} ${p === 1 ? 'Person' : 'Personen'}, ${k} ${k === 1 ? 'Besuch' : 'Besuche'}`
+  return <details className="visits"><summary><span>Besucher heute: <b>{t?.people ?? 0}</b> · insgesamt: <b>{v.people}</b></span></summary>
+    {v.since ? <><p>Insgesamt {n(v.people, v.visits)} seit {day(v.since)}</p><ul className="lines">{v.days.map(d => <li key={d.day}><span>{d.day === v.today ? 'Heute' : day(d.day)}</span><b>{n(d.people, d.visits)}</b></li>)}</ul></> : <p>Noch keine Besuche gezählt.</p>}
+    <small>Gezählt werden Geräte: Wer mit Handy und Computer schaut, zählt zweimal. Wer nach 30 Minuten Pause wiederkommt, macht einen neuen Besuch. Geräte, auf denen ihr angemeldet wart, zählen nicht.</small></details>
 }
 
 const PW: Record<string, string> = { network: SAY.network!, login: 'Eure Anmeldung ist abgelaufen. Bitte neu anmelden und dann noch einmal versuchen.', pw_fresh: 'Zur Sicherheit braucht es dafür eine frische Anmeldung. Bitte oben auf „Abmelden“ tippen, neu anmelden und gleich noch einmal versuchen.', pw_same: 'Das ist schon euer jetziges Passwort. Bitte ein anderes wählen.', pw_weak: 'Dieses Passwort ist zu leicht zu erraten. Bitte ein anderes wählen.', pw_old: 'Bitte auch das bisherige Passwort eingeben. Ist es schon eingetragen, stimmt es nicht.', pw_other: 'Das hat nicht geklappt. Bitte abmelden, neu anmelden und noch einmal versuchen.' }

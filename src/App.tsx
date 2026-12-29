@@ -290,7 +290,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
         </ol>
       </section>
     </main>
-    <footer><p>Private moving sale, {sale.area}. Room layout is simplified and not to scale. Only items listed here are for sale.{api && ' We use your name and phone number only for this sale and delete them afterwards.'}</p><p className="copy">© 2026{sale.owner ? ` ${sale.owner}` : ''}. All rights reserved. Concept, design and software of this page may not be copied or reused without permission.</p>{(api || down) && <a href="#seller">Seller login</a>}</footer>
+    <footer><p>Private moving sale, {sale.area}. Room layout is simplified and not to scale. Only items listed here are for sale.{api && ' We use your name and phone number only for this sale and delete them afterwards. We count visits anonymously, with a random number stored in your browser.'}</p><p className="copy">© 2026{sale.owner ? ` ${sale.owner}` : ''}. All rights reserved. Concept, design and software of this page may not be copied or reused without permission.</p>{(api || down) && <a href="#seller">Seller login</a>}</footer>
     <ListDialog refer={dialog} sale={sale} items={items} picks={picks} mine={mine} setMine={setMine} setPick={setPick} show={id => { dialog.current?.close(); show(id) }} api={api} refresh={refresh} can={can} states={states} booked={booked} cart={cart} dropAll={dropAll} offerTime={p => clockOf(endOf(p))} gone={gone.length ? ranOut(gone, items) : ''} timed={!!api && !!shared?.timed} minute={minute} over={left < 0} remember={remember} pop={pop(listOpen)} closed={() => setListOpen(false)} />
     {pop(!listOpen)}
   </>

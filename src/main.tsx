@@ -17,7 +17,7 @@ function start() {
   // Die Handschrift der Post-its muss vor dem ersten Zeichnen geladen sein.
   const font = Promise.race([document.fonts.load('700 40px Kalam'), new Promise(r => setTimeout(r, 1500))]).catch(() => null)
   Promise.all([get<Sale>('sale'), get<Item[]>('items'), get<Plan>('plan'), font])
-    .then(([sale, raw, plan]) => { const items = withPlaces(raw, plan); root.render(<Safe sale={sale} items={items}><App sale={sale} items={items} plan={plan} api={connect(sale.backend)} /></Safe>) })
+    .then(([sale, raw, plan]) => { const items = withPlaces(raw, plan), api = connect(sale.backend); if (location.hash !== '#seller') api?.visit(); root.render(<Safe sale={sale} items={items}><App sale={sale} items={items} plan={plan} api={api} /></Safe>) })
     .catch(() => root.render(<div className="boot"><p>The item list could not be loaded.</p><button className="btn" onClick={start}>Try again</button></div>))
 }
 start()

@@ -1,4 +1,4 @@
--- Zweites Update für die laufende Verkaufsseite: Hinweise an Claude, Karten „Zu klären“ und Update-Knopf auf der Verkäuferseite.
+-- Zweites Update für die laufende Verkaufsseite: Hinweise an Claude, Karten „Zu klären“, Update-Knopf und Besucherzähler auf der Verkäuferseite.
 -- Alles einmal in den Supabase SQL Editor einfügen und ausführen, gefahrlos wiederholbar. Vorher muss update.sql gelaufen sein.
 -- Legt nur Neues an. Reservierungen, Angebote, Verkauftes, Verkäufer und schon geschriebene Hinweise bleiben unverändert. Alles steht genauso in setup.sql.
 
@@ -141,5 +141,32 @@ revoke execute on function public.seller_note(uuid, text, text), public.seller_n
   public.claude_card(uuid, text, text, text, text), public.claude_card_done(uuid, text, timestamptz, text), public.claude_request_done(timestamptz, text, text) from public, anon, authenticated;
 grant execute on function public.seller_note(uuid, text, text), public.seller_note_drop(uuid), public.seller_card(uuid, text, text), public.card_photo(uuid), public.seller_request() to authenticated;
 grant execute on function public.claude_feed(text), public.claude_note_done(uuid, text, text), public.claude_card(uuid, text, text, text, text), public.claude_card_done(uuid, text, timestamptz, text), public.claude_request_done(timestamptz, text, text) to anon, authenticated;
+-- Besucherzähler: je Tag und Gerät eine Zeile mit einer Zufallsnummer, die nur zum Zählen da ist. Keine Internetadresse, kein Name, keine Verbindung zu Reservierungen.
+create table if not exists public.visits (day date not null, visitor uuid not null, visits int not null default 1, last_at timestamptz not null default now(), primary key (day, visitor));
+alter table public.visits enable row level security;
+revoke all on public.visits from public, anon, authenticated;
+
+-- Ein neuer Besuch zählt erst nach 30 Minuten Pause. Neu laden zählt also nicht doppelt. Höchstens 60 Aufrufe je Stunde und Anschluss und 5000 Geräte am Tag.
+create or replace function public.count_visit(p_visitor uuid) returns void language plpgsql security definer set search_path = '' as $$
+declare v_day date := (now() at time zone 'America/Los_Angeles')::date; v_sender text := public.sale_sender();
+begin
+  if p_visitor is null or public.sale_full('visit', v_sender, 60) then return; end if;
+  if v_sender is not null then insert into public.throttle (kind, sender) values ('visit', v_sender); end if;
+  update public.visits set visits = visits + (last_at < now() - interval '30 minutes')::int, last_at = now() where day = v_day and visitor = p_visitor;
+  if found or (select count(*) from public.visits where day = v_day) >= 5000 then return; end if;
+  insert into public.visits (day, visitor) values (v_day, p_visitor) on conflict do nothing;
+end $$;
+
+create or replace function public.seller_visits() returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_day date := (now() at time zone 'America/Los_Angeles')::date;
+begin
+  if not public.is_seller() then raise exception 'not allowed' using errcode = '42501'; end if;
+  return (select jsonb_build_object('today', v_day, 'since', min(day), 'people', count(distinct visitor), 'visits', coalesce(sum(visits), 0),
+    'days', coalesce((select jsonb_agg(d order by d.day desc) from (select day, count(*) as people, sum(visits) as visits from public.visits where day > v_day - 14 group by day) d), '[]')) from public.visits);
+end $$;
+revoke execute on function public.count_visit(uuid), public.seller_visits() from public, anon, authenticated;
+grant execute on function public.count_visit(uuid) to anon, authenticated;
+grant execute on function public.seller_visits() to authenticated;
+
 notify pgrst, 'reload schema';
-select 'Fertig. Auf der Verkäuferseite könnt ihr jetzt Hinweise schreiben und Fragen beantworten.' as ergebnis;
+select 'Fertig. Auf der Verkäuferseite könnt ihr jetzt Hinweise schreiben, Fragen beantworten und Besuche sehen.' as ergebnis;

@@ -19,6 +19,8 @@ export interface Hint { id: string; item_id: string; body: string; created_at: s
 export interface Card { id: string; item_id: string | null; question: string; has_photo: boolean; created_at: string; reply: string; choice: '' | 'sell' | 'keep'; replied_at: string | null; done_at: string | null; answer: string }
 /** Alles zwischen Verkäufern und Claude. request: letzte Bitte um ein Update. */
 export interface Board { hints: Hint[]; cards: Card[]; request: { requested_at: string; handled_at: string | null; message: string } | null }
+/** Besucher: people sind verschiedene Geräte. days neueste zuerst, höchstens 14, Tage ohne Besuch fehlen. */
+export interface Visits { today: string; since: string | null; people: number; visits: number; days: { day: string; people: number; visits: number }[] }
 export const HOLD_SECONDS = 900
 export type OrderAction = 'confirm' | 'release' | 'done' | 'undo'
 
@@ -57,6 +59,10 @@ export interface Api {
   answer(id: string, reply: string, choice: Card['choice']): Promise<void>
   /** Vorschaubild einer Karte, Base64. */
   photo(id: string): Promise<string>
+  /** Diesen Besuch anonym zählen. Eigene Geräte und automatische Prüfungen zählen nicht. */
+  visit(): void
+  /** null: Die Datenbank zählt noch nicht (update-2.sql fehlt). */
+  visits(): Promise<Visits | null>
   /** Um ein Update bitten. */
   request(): Promise<void>
   /** Eigenes Passwort ändern. old nur, wenn der Server es verlangt (Meldung pw_old). */
@@ -73,6 +79,9 @@ const store = { get: (k: string) => { try { return localStorage.getItem(k) } cat
 /** Geheime Zufallsnummer dieses Geräts. Damit erkennt die Datenbank die eigenen Zettel. */
 let device = ''
 const who = () => { if (!device) { device = store.get('moving-sale-device-v1') ?? ''; if (!/^[0-9a-f-]{36}$/.test(device)) { device = crypto.randomUUID(); store.set('moving-sale-device-v1', device) } } return device }
+
+/** Eigene Zufallsnummer nur zum Zählen, getrennt von Zetteln und Reservierungen. 'own': Hier hat sich einmal jemand als Verkäufer angemeldet. */
+const VISIT = 'moving-sale-visit-v1'
 
 /* ---------- Supabase ---------- */
 interface Session { access: string; refresh: string; until: number }
@@ -125,7 +134,7 @@ function rest(url: string, key: string): Api {
     reserve: r => call<Result>(rpc('reserve'), { p_id: r.id, p_name: r.name, p_phone: r.phone, p_slot: r.slot, p_note: r.note, p_lines: r.lines, ...(shared === false ? {} : { p_bidder: who() }) }),
     cancel: id => call<boolean>(rpc('cancel_order'), { p_id: id }),
     mine: id => call<Mine | null>(rpc('my_order'), { p_id: id }),
-    signedIn: () => !!s, login: (email, password) => auth('password', { email, password }), logout: () => {
+    signedIn: () => !!s, login: async (email, password) => { await auth('password', { email, password }); store.set(VISIT, 'own') }, logout: () => {
       const old = s; keep(null); if (!old) return
       // Auch auf dem Server beenden, nur für dieses Gerät. Ist der Zugang schon abgelaufen, wird er dafür einmal erneuert. Ohne Netz bleibt es beim Abmelden hier.
       void (async () => {
@@ -148,6 +157,13 @@ function rest(url: string, key: string): Api {
     },
     answer: (id, reply, choice) => seller<void>(rpc('seller_card'), { p_id: id, p_reply: reply, p_choice: choice }),
     photo: id => seller<string>(rpc('card_photo'), { p_id: id }),
+    visit: () => {
+      let v = store.get(VISIT); if (s && v !== 'own') store.set(VISIT, v = 'own')
+      if (v === 'own' || navigator.webdriver) return
+      if (!v || !/^[0-9a-f-]{36}$/.test(v)) store.set(VISIT, v = crypto.randomUUID())
+      call(rpc('count_visit'), { p_visitor: v }).catch(() => { /* Zählen darf nie stören */ })
+    },
+    visits: async () => { try { return await seller<Visits>(rpc('seller_visits'), {}) } catch (e) { if (e instanceof ApiError && e.code.includes('seller_visits')) return null; throw e } },
     request: () => seller<void>(rpc('seller_request'), {}),
     password: async (next, old) => {
       const r = await http('/auth/v1/user', { password: next, ...(old ? { current_password: old } : {}) }, await fresh(), 'PUT'); if (r.ok) return
@@ -223,6 +239,7 @@ export function demo(): Api {
     move: (id, slot) => act(d => { const o = get(d, id); if (slot && booked(d, id).includes(slot)) throw new ApiError('slot'); o.slot = slot }),
     item: (id, st) => act(d => { const h = d.holds[id]; if (h?.order && isOpen(d.orders.find(o => o.id === h.order))) throw new ApiError('in_order'); if (st === 'available') delete d.holds[id]; else d.holds[id] = { state: st, order: null }; if (st === 'sold') sold(d, [id]) }),
     board: async () => ({ hints: read().hints ?? [], cards: [], request: read().request ?? null }),
+    visit: () => {}, visits: async () => null,
     answer: async () => { throw new ApiError('state') }, photo: async () => { throw new ApiError('state') }, password: async () => { throw new ApiError('state') },
     request: () => act(d => { d.request = { requested_at: new Date().toISOString(), handled_at: null, message: '' } }),
     hint: (id, item, text) => act(d => { d.hints = [{ id, item_id: item, body: text, created_at: new Date().toISOString(), done_at: null, answer: '' }, ...(d.hints ?? []).filter(h => h.id !== id)] }),

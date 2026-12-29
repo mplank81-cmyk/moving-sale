@@ -189,6 +189,10 @@
   "282": {"model": "elmo", "zone": "baby", "at": {"x": -0.95, "z": 1.85, "r": 55}},
   "283": {"model": "stepstool", "at": {"x": 3.86, "z": 1.85, "r": -25}},
   "284": {"model": "fluted5", "at": {"x": 0.3, "z": 1.45, "r": 90}, "group": "fluted"},
-  "285": {"model": "fluted3", "at": {"x": 1.38, "z": 1.45, "r": -90}, "group": "fluted"}
+  "285": {"model": "fluted3", "at": {"x": 1.38, "z": 1.45, "r": -90}, "group": "fluted"},
+  "286": {"model": "box", "deep": 0.09, "at": {"x": 3.72, "z": 2.7}, "group": "xmas"},
+  "287": {"zone": "pretend"},
+  "288": {"zone": "pretend"},
+  "289": {"zone": "books", "model": "box", "deep": 0.015}
  }
 }
