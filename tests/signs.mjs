@@ -14,7 +14,13 @@ async function run(name, o) {
   const box = await p.locator('.canvas').boundingBox(), at = f => p.evaluate(f), tap = async q => { await p.mouse.click(box.x + q.x, box.y + q.y); await p.waitForTimeout(500) }
   await tap(await at(() => { const s = window.__scene, h = s.hints.find(h => h.s.visible); return s.project(h.s.position.clone()) })); is(`${name}: Hinweis öffnet den Schrank`, await p.locator('.reel').count() === 1); is(`${name}: Hinweis dann weg`, await at(() => !window.__scene.hints.some(h => h.s.visible)))
   await p.goto(`${U}#garage`); await p.waitForFunction(() => { const i = window.__scene.info; return i.room === 'garage' && !i.busy }); await p.waitForTimeout(300)
-  const g = await at(() => { const s = window.__scene, n = [...s.nodes.values()].find(n => n.id === '103'); return s.project(n.price.position.clone()) }); await tap(g); is(`${name}: Preisschild öffnet den Artikel`, p.url().endsWith('#item-103'), p.url()); is(`${name}: ohne Schild davor`, await at(() => ![...window.__scene.nodes.values()].find(n => n.id === '103').price.visible))
+  // Vom Startblick: Das Schild des teuersten Artikels (E-Bike 102) liegt im Bild und öffnet genau diesen Artikel. Danach jedes weitere Schild im Bild ebenso: Nichts steht davor.
+  const tags = await at(() => { const s = window.__scene, c = document.querySelector('.canvas'); return [...s.nodes.values()].filter(n => n.room === 'garage' && n.price?.visible).map(n => ({ id: n.id, ...s.project(n.price.position.clone()) })).filter(q => q.x > 40 && q.y > 20 && q.x < c.clientWidth - 40 && q.y < c.clientHeight - 20) })
+  const g = tags.find(t => t.id === '102'); is(`${name}: Schild von 102 liegt im Startblick`, !!g && tags.length > 3, JSON.stringify(tags.map(t => t.id)))
+  if (g) { await tap(g); is(`${name}: Preisschild von 102 öffnet 102`, p.url().endsWith('#item-102'), p.url()); is(`${name}: ohne Schild davor`, await at(() => ![...window.__scene.nodes.values()].find(n => n.id === '102').price.visible)) }
+  const wrong = []
+  for (const t of tags.filter(t => t.id !== '102')) { await p.goto('about:blank'); await p.goto(`${U}#garage`); await p.waitForFunction(() => { const i = window.__scene?.info; return i && i.room === 'garage' && i.nodes > 0 && i.loaded === i.nodes && !i.busy }, null, { timeout: 30000 }); await p.waitForTimeout(400); const q = await p.evaluate(id => { const s = window.__scene; return s.project([...s.nodes.values()].find(n => n.id === id).price.position.clone()) }, t.id); await tap(q); if (!p.url().endsWith(`#item-${t.id}`)) wrong.push(`${t.id} -> ${p.url().split('#')[1]}`) }
+  is(`${name}: jedes Schild im Startblick öffnet seinen Artikel`, !wrong.length, wrong.join(', '))
   is(`${name}: keine Fehler`, !errs.length, errs.join()); await c.close()
 }
 for (const x of await Promise.allSettled([run('Computer', {}), run('Ruhig', { reducedMotion: 'reduce' })])) if (x.status === 'rejected') { bad++; console.log('FEHL', String(x.reason).slice(0, 400)) }
