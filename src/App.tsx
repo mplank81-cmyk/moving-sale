@@ -1,5 +1,5 @@
 import { LOGIN } from './keys'
-import { Near } from './Way'
+import { Address, Near } from './Way'
 import { Next, apart, freeHeight, nextRoom, useNext } from './Next'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Item, Plan, Sale } from './types'
@@ -328,7 +328,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared,
         <ol>
           <li><h3>Collect</h3><p>{shared ? 'Tap an item. Take it at the listed price and it is held for you for 15 minutes, or stick your offer on it. Everyone sees the amount, never who it is from.' + (shared.timed ? ' An offer comes off by itself after 15 minutes. Send it with your name and it stays until we answer.' : '') : 'Tap an item, take it at the listed price or stick your offer on it. Offers stay private.'}{items.some(i => i.later) && ' Some items are only available from a later date. You can already make a firm offer on them.'}</p></li>
           {api ? <><li><h3>Reserve</h3><p>Enter your name and phone and pick a pickup time{shared ? ' before the 15 minutes are over. After that your items stay yours until pickup.' : '. Your items are on hold for you right away, nobody else can take them.'}</p></li>
-          <li><h3>Get our text</h3><p>We text you to confirm and send the address. You do not need to do anything until then.</p></li></>
+          <li><h3>Get our text</h3><p>We text you to confirm. You do not need to do anything until then. You get the exact address after you reserve.</p></li></>
           : <><li><h3>Send your list</h3><p>One message with all your items goes straight to us. Your list alone does not reserve anything.</p></li>
           <li><h3>We confirm</h3><p>We reply with a yes, a pickup time and the address. First confirmed, first served.</p></li></>}
           <li><h3>Look, pay, take</h3><p>Check the item in person, then pay by {sale.payment.length > 1 ? `${sale.payment.slice(0, -1).join(', ')} or ${sale.payment.at(-1)}` : sale.payment[0]}. No deposits, no shipping. Used items, sold as is.</p></li>
@@ -682,7 +682,10 @@ function Send({ sale, to, copy, copied }: { sale: Sale; to: ReturnType<typeof li
 }
 
 function Reserved({ o, now, api, sale, items, refresh, drop }: { o: Own; now: Mine | null | undefined; api: Api | null; sale: Sale; items: Item[]; refresh: () => Promise<void>; drop: () => void }) {
-  const [ask, setAsk] = useState(false), [err, setErr] = useState('')
+  const [ask, setAsk] = useState(false), [err, setErr] = useState(''), [known, setKnown] = useState<string | null>(null)
+  // Die volle Adresse kommt erst nach der Zusage und bleibt nur in dieser Ansicht, nie im Speicher des Geräts. Ohne sie gilt der Text mit der SMS.
+  const due = !!now && (now.state === 'new' || now.state === 'confirmed') && Object.values(now.lines).includes('held'), address = due ? known : null
+  useEffect(() => { if (!api || !due) return setKnown(null); let on = true; api.address(o.id).then(a => { if (on) setKnown(a) }, () => { /* beim nächsten Abgleich */ }); return () => { on = false } }, [api, o.id, now, due])
   const state = now === null ? 'closed' : now?.state ?? 'new', active = state === 'new' || state === 'confirmed'
   const when = now?.slot ?? o.slot, offers = o.lines.every(l => l.offer), pay = sale.payment.length > 1 ? `${sale.payment.slice(0, -1).join(', ')} or ${sale.payment.at(-1)}` : sale.payment[0]
   const phone = o.phone && showPhone(o.phone)
@@ -697,13 +700,14 @@ function Reserved({ o, now, api, sale, items, refresh, drop }: { o: Own; now: Mi
     <ul>{groups.map((g, k) => <li key={k}><span>{g.deal!.title}<small>{g.ids.map(id => items.find(x => x.id === id)?.title).join(', ')}</small></span><b>{money(g.amount)}</b></li>)}{o.lines.filter(l => !grouped.has(l.id)).map(l => { const i = items.find(x => x.id === l.id), s = now?.lines[l.id]; return <li key={l.id}><span>{i?.title ?? `Item #${l.id}`}{active && (l.offer ? (s === 'held' ? ' (offer accepted)' : s === 'released' ? ' (offer declined)' : ' (waiting for our answer)') : s === 'released' ? ' (released)' : '')}{active && i?.later && <small className="avail">Available from {dayName(i.later)}</small>}</span><b>{money(i ? priceOf(l, i) : l.offer ?? l.price ?? 0)}</b></li> })}</ul>
     {fixed.length > 1 && <p className="total"><span>Total</span><b>{money(fixed.reduce((n, l) => n + l.price, 0)).replace('Free', '$0')}</b></p>}
     <p>{state === 'cancelled' ? 'This reservation has been released. The items may be available again.' : state === 'closed' ? 'This reservation is closed. We have deleted its details.' : when ? `Pickup: ${slotLabel(when)}` : 'Pickup: we will text you to find a time.'}</p>
+    {address && <Address address={address} />}
     {!!asks.length && <p>{asks.length === 1 ? `Your offer is firm. It does not expire and stays until we answer. If we accept, you can pick it up from ${asks[0]!.day}.` : 'Your offers are firm. They do not expire and stay until we answer. If we accept, you can pick the items up from the dates shown.'}</p>}
     {state === 'new' && <div className="next"><p><strong>You’re all set. Nothing to send.</strong></p><ol>
-      <li>We text you{phone ? <> at <b>{phone}</b></> : ''} {offers ? 'to answer your offer. If we say yes, you also get the address.' : 'to confirm and send you the address.'}</li>
+      <li>We text you{phone ? <> at <b>{phone}</b></> : ''} {address ? 'to confirm.' : offers ? 'to answer your offer. If we say yes, you also get the address.' : 'to confirm and send you the address.'}</li>
       <li>{when ? 'Come by at your pickup time and check the items.' : 'We agree on a pickup time, you come by and check the items.'}</li>
       <li>Pay at pickup with {pay}.</li></ol>
       {phone && <small>Wrong number? Cancel below and reserve again, or we cannot reach you.</small>}</div>}
-    {state === 'confirmed' && <p>We have confirmed your pickup. The address comes by text message. Pay at pickup with {pay}.</p>}
+    {state === 'confirmed' && <p>We have confirmed your pickup. {!address && 'The address comes by text message. '}Pay at pickup with {pay}.</p>}
     {active ? (ask ? <div className="row"><span>Give the items back?</span><span><button type="button" className="btn" onClick={() => void cancel()}>Yes, cancel</button> <button type="button" className="link" onClick={() => setAsk(false)}>No</button></span></div> : api && <button type="button" className="link" onClick={() => setAsk(true)}>Cancel reservation</button>)
       : <button type="button" className="link" onClick={drop}>Remove from this list</button>}
     <p className="err" role="alert">{err}</p>

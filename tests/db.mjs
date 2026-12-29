@@ -1,6 +1,7 @@
 // Prüft Datenbankregeln über die echte REST-Schnittstelle (PostgREST), so wie sie auch Supabase anbietet.
 import { DAY } from './day.mjs'
 import { createHmac, randomUUID } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 const B = 'http://127.0.0.1:54330', b64 = x => Buffer.from(JSON.stringify(x)).toString('base64url')
 const jwt = (sub, role = 'authenticated') => { const h = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub, role, exp: 4e9 })}`; return `${h}.${createHmac('sha256', 'test-secret-only-for-local-tests-0123456789').update(h).digest('base64url')}` }
 const seller = jwt('00000000-0000-4000-8000-000000000001'), stranger = jwt('00000000-0000-4000-8000-000000000002')
@@ -52,7 +53,7 @@ const p3 = phone(); r = []; for (const x of ['20', '21', '22', '23']) r.push((aw
 r = []; for (let k = 0; k < 45; k++) r.push((await res([L(`z${k}`)], { p_phone: `40866600${String(k).padStart(2, '0')}` })).j); is('45 Reservierungen in einer Stunde legen nichts mehr lahm', r.every(x => x.ok), r.at(-1))
 { // Zettel: 15 Minuten und Angebote. 
   const A = randomUUID(), B = randomUUID(), feed = async w => (await rpc('notes_feed', w ? { p_bidder: w } : {})).j, hold = (w, i, on = true) => rpc('hold_item', { p_bidder: w, p_item: i, p_on: on }), bid = (w, i, n) => rpc('place_bid', { p_bidder: w, p_item: i, p_amount: n })
-  const { execFileSync } = await import('node:child_process'), sql = q => execFileSync('psql', ['-q', '-h', '127.0.0.1', '-p', '54329', '-U', 'postgres', '-c', q]); sql("update public.orders set created_at = now() - interval '2 hours'")
+  const sql = q => execFileSync('psql', ['-q', '-h', '127.0.0.1', '-p', '54329', '-U', 'postgres', '-c', q]); sql("update public.orders set created_at = now() - interval '2 hours'")
   r = await Promise.all(Array.from({ length: 15 }, () => hold(randomUUID(), 'c1'))); is('15 tippen gleichzeitig: genau einer hält frei', r.filter(x => x.j === true).length === 1 && r.filter(x => x.j === false).length === 14, r.map(x => x.j))
   is('Freihalten klappt', (await hold(A, 'c2')).j === true && (await hold(B, 'c2')).j === false); r = [await feed(A), await feed(B), await feed()]
   is('Countdown für alle, eigen nur für das eigene Gerät', r[0].carts.c2.mine && !r[1].carts.c2.mine && !r[2].carts.c2.mine && r.every(x => x.carts.c2.left > 890 && x.carts.c2.left <= 900), r); is('Gerätenummer bleibt geheim', !JSON.stringify(r).includes(A))
@@ -87,5 +88,21 @@ r = []; for (let k = 0; k < 45; k++) r.push((await res([L(`z${k}`)], { p_phone: 
   for (const q of ['bids?select=*', 'carts?select=*', 'bids?select=bidder']) for (const t of [undefined, stranger, seller]) { r = await call(q, null, t); is(`${q} nicht direkt lesbar`, r.s >= 400, r) }
   for (const t of [undefined, stranger]) for (const [f, a] of [['seller_clear', { p_item: 'f1' }], ['lock_items', { p_items: ['a'] }]]) { r = await rpc(f, a, t); is(`${f} gesperrt`, r.s >= 400, r) }
   await bid(A, 'f3', 5); await hold(A, 'f3'); await rpc('seller_clear', { p_item: 'f3' }, seller); r = await feed(); is('Verkäufer nimmt Zettel ab', !r.bids.f3 && !r.carts.f3, r)
+}
+{ // Abholadresse: nur gegen die geheime Nummer einer zugesagten, offenen Reservierung. Alles erfunden.
+  const ADR = '1 Test Way, Testville', get = (i, tk) => rpc('order_address', { p_id: i }, tk), as = (tk, a) => rpc('seller_address', a === undefined ? {} : { p_address: a }, tk), set = a => as(seller, a), none = x => x.s === 200 && x.j === null, sql = q => execFileSync('psql', ['-qAt', '-h', '127.0.0.1', '-p', '54329', '-U', 'postgres', '-c', q]).toString().trim()
+  const H = randomUUID(), G = randomUUID(); await res([L('p1')], { p_id: H }); is('Adresse: keine hinterlegt, dann leer', none(await get(H)) && (await set()).j === '')
+  for (const [who, tk] of [['ohne Login', undefined], ['fremder Login', stranger]]) { r = [await as(tk, '2 Falsch'), await as(tk)]; is(`Adresse: ${who} darf sie weder setzen noch lesen`, r.every(x => x.s >= 400) && (await set()).j === '', r) }
+  r = await set(`  1  Test\nWay, Testville `); is('Adresse: Verkäufer setzen, Leerraum wird geglättet', r.j === ADR && (await set()).j === ADR, r)
+  for (const [who, tk] of [['ohne Login', undefined], ['fremder Login', stranger], ['Verkäufer', seller]]) { r = [await call('pickup_address?select=*', null, tk), await call('pickup_address', { address: 'x' }, tk)]; is(`Adresse: Tabelle für ${who} gesperrt`, r.every(x => x.s >= 400) && !JSON.stringify(r).includes(ADR), r) }
+  is('Adresse: mit eigener Nummer sofort', (await get(H)).j === ADR); is('Adresse: falsche und leere Nummer', none(await get(randomUUID())) && none(await get(null)) && none(await get(randomUUID(), stranger)))
+  is('Adresse: steht nicht in my_order', !JSON.stringify((await rpc('my_order', { p_id: H })).j).includes('Test'))
+  await res([L('p2', 15)], { p_id: G }); is('Adresse: reines Gebot bekommt sie nicht', none(await get(G))); await rpc('seller_line', { p_id: G, p_item: 'p2', p_action: 'accept' }, seller); is('Adresse: nach der Zusage schon', (await get(G)).j === ADR)
+  await rpc('seller_order', { p_id: H, p_action: 'confirm' }, seller); is('Adresse: bestätigt', (await get(H)).j === ADR); await rpc('seller_order', { p_id: H, p_action: 'done' }, seller); is('Adresse: abgeholt, nicht mehr', none(await get(H))); await rpc('cancel_order', { p_id: G }); is('Adresse: storniert, nicht mehr', none(await get(G)))
+  { const M = randomUUID(); await res([L('p3'), L('p4', 9)], { p_id: M }); const before = (await get(M)).j; await rpc('seller_line', { p_id: M, p_item: 'p3', p_action: 'drop' }, seller); is('Adresse: Zusage zurückgenommen, nur Gebot übrig', before === ADR && none(await get(M))); const N = randomUUID(); await res([L('p5')], { p_id: N }); await rpc('seller_order', { p_id: N, p_action: 'release' }, seller); is('Adresse: freigegeben, nicht mehr', none(await get(N))) }
+  r = [await set('x'.repeat(201)), await set('1 Test\u0007Way')]; is('Adresse: zu lang oder Steuerzeichen abgelehnt', r.every(x => x.s >= 400) && (await set()).j === ADR, r)
+  { const K = randomUUID(), from = async (i, ip) => { const x = await fetch(`${B}/rpc/order_address`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip }, body: JSON.stringify({ p_id: i }) }); return x.json() }; await res([L('p6')], { p_id: K })
+    for (let k = 0; k < 40; k++) await from(K, '203.0.113.5'); is('Adresse: eigene ansehen wird nie gesperrt', await from(K, '203.0.113.5') === ADR); await Promise.all(Array.from({ length: 35 }, () => from(randomUUID(), '203.0.113.6'))); is('Adresse: nach 30 falschen Nummern gesperrt, andere nicht', await from(K, '203.0.113.6') === null && await from(K, '203.0.113.7') === ADR && sql("select count(*) from public.throttle where kind = 'address'") === '30'); sql("delete from public.throttle where kind = 'address'") }
+  execFileSync('psql', ['-q', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '54329', '-U', 'postgres', '-f', 'supabase/update-5.sql'], { stdio: ['ignore', 'ignore', 'ignore'] }); is('Adresse: Update noch einmal ausführen behält sie', (await set()).j === ADR); r = await set(''); is('Adresse: leeren löscht', r.j === '' && sql('select count(*) from public.pickup_address') === '0')
 }
 console.log(`${ok} von ${ok + bad} Datenbankprüfungen bestanden`); process.exit(bad ? 1 : 0)

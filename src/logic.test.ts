@@ -77,6 +77,10 @@ test('update-4.sql steht genauso in setup.sql und ändert nichts Bestehendes', (
   const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), four = read('update-4.sql'), block = four.slice(four.indexOf('-- Reihenfolge der Fotos'), four.indexOf('notify pgrst'))
   expect(block.length).toBeGreaterThan(1200); expect(read('setup.sql')).toContain(block); expect(four).not.toMatch(/\bdrop table|truncate|public\.(sellers|orders|order_lines|holds|slots|carts|bids|calendar_keys|item_photos)\b/i)
 })
+test('update-5.sql steht genauso in setup.sql, ändert nichts Bestehendes und enthält keine Adresse', () => {
+  const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), five = read('update-5.sql'), block = five.slice(five.indexOf('-- Abholadresse, höchstens'), five.indexOf('notify pgrst'))
+  expect(block.length).toBeGreaterThan(1500); expect(read('setup.sql')).toContain(block); expect(five).not.toMatch(/\bdrop |truncate|(insert into|update|delete from|alter table) public\.(sellers|orders|order_lines|holds|slots|carts|bids|calendar_keys|item_photos|item_order)\b/i)
+})
 const TODAY = '2027-01-02'
 describe('Letzter Verkaufstag', () => {
   const m = (photo: string, item_id = 'umzug') => ({ item_id, photo, state: 'hidden' as const }), cases = [[], [m('ende20270115')], [m('ende20270115'), m('ende20270108')], [m('ende20270108'), m('ende20270231'), m('ende2027011'), m('ab20270120')], [m('ende20270115', '105')], [{ ...m('ende20270115'), state: 'added' as const }]]

@@ -44,6 +44,10 @@ export interface Api {
   reserve(r: Request): Promise<Result>
   cancel(id: string): Promise<boolean>
   mine(id: string): Promise<Mine | null>
+  /** Volle Abholadresse zu einer eigenen offenen Reservierung. null: noch nichts zugesagt, keine hinterlegt oder update-5.sql fehlt. */
+  address(id: string): Promise<string | null>
+  /** Hinterlegte Abholadresse der Verkäufer, '' heißt keine. next speichert sie vorher, '' löscht sie. null: update-5.sql fehlt. */
+  place(next?: string): Promise<string | null>
   signedIn(): boolean
   login(email: string, password: string): Promise<void>
   logout(): void
@@ -131,7 +135,7 @@ function rest(url: string, key: string): Api {
     return call<T>(path, body, await fresh())
   }
   const rpc = (f: string) => `/rest/v1/rpc/${f}`
-  let shared: boolean | null = null, walks = !navigator.webdriver, walker = '', pics: boolean | null = null, sorts: boolean | null = null
+  let shared: boolean | null = null, walks = !navigator.webdriver, walker = '', pics: boolean | null = null, sorts: boolean | null = null, tells = true
   setPhotoBase(`${url}/storage/v1/object/public/${PHOTOS}/`)
   return {
     demo: false,
@@ -148,6 +152,8 @@ function rest(url: string, key: string): Api {
     reserve: r => call<Result>(rpc('reserve'), { p_id: r.id, p_name: r.name, p_phone: r.phone, p_slot: r.slot, p_note: r.note, p_lines: r.lines, ...(shared === false ? {} : { p_bidder: who() }) }),
     cancel: id => call<boolean>(rpc('cancel_order'), { p_id: id }),
     mine: id => call<Mine | null>(rpc('my_order'), { p_id: id }),
+    address: async id => { if (!tells) return null; try { return await call<string | null>(rpc('order_address'), { p_id: id }) } catch (e) { if (e instanceof ApiError && e.code.includes('order_address')) { tells = false; return null } throw e } },
+    place: async next => { try { return await seller<string>(rpc('seller_address'), next === undefined ? {} : { p_address: next }) } catch (e) { if (e instanceof ApiError && e.code.includes('seller_address')) return null; throw e } },
     signedIn: () => !!s, login: async (email, password) => { await auth('password', { email, password }); store.set(VISIT, 'own') }, logout: () => {
       const old = s; keep(null); if (!old) return
       // Auch auf dem Server beenden, nur für dieses Gerät. Ist der Zugang schon abgelaufen, wird er dafür einmal erneuert. Ohne Netz bleibt es beim Abmelden hier.
@@ -221,7 +227,7 @@ function rest(url: string, key: string): Api {
 /* ---------- Testmodus: gleiche Regeln, aber nur auf diesem Gerät ---------- */
 export function demo(): Api {
   const K = storeKey('moving-sale-demo-v1')
-  interface Db { orders: Order[]; holds: Record<string, { state: 'held' | 'sold'; order: string | null }>; notes?: Record<string, { n: number; until: number }>; carts?: Record<string, number>; /** Schon verlängert. */ longer?: Record<string, boolean>; marks?: { id: string; p: string }[]; hints?: Hint[]; request?: Board['request'] }
+  interface Db { orders: Order[]; holds: Record<string, { state: 'held' | 'sold'; order: string | null }>; notes?: Record<string, { n: number; until: number }>; carts?: Record<string, number>; /** Schon verlängert. */ longer?: Record<string, boolean>; marks?: { id: string; p: string }[]; hints?: Hint[]; request?: Board['request']; address?: string }
   let mem: Db = { orders: [], holds: {} }
   const read = (): Db => { try { const v = JSON.parse(store.get(K) ?? '') as Db; if (Array.isArray(v.orders)) mem = v } catch { /* Speicher leer oder gesperrt */ } return mem }
   const write = (d: Db) => { mem = d; store.set(K, JSON.stringify(d)) }
@@ -265,6 +271,8 @@ export function demo(): Api {
     },
     cancel: async id => { const d = structuredClone(read()), o = d.orders.find(x => x.id === id); if (!isOpen(o)) return false; release(d, o!); write(d); return true },
     mine: async id => { const o = read().orders.find(x => x.id === id); return o ? { state: o.state, slot: o.slot, lines: Object.fromEntries(o.order_lines.map(l => [l.item_id, l.state])) } : null },
+    address: async id => { const d = read(), o = d.orders.find(x => x.id === id); return isOpen(o) && o!.order_lines.some(l => l.state === 'held') ? d.address || null : null },
+    place: async next => { if (next !== undefined) await act(d => { d.address = next.trim() }); return read().address ?? '' },
     orders: async () => read().orders,
     order: (id, a) => act(d => {
       const o = get(d, id, a !== 'undo'), mine = Object.values(d.holds).filter(h => h.order === id)

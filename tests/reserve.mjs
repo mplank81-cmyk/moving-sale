@@ -60,7 +60,7 @@ try {
   if (db) { await s.fill('#email', 'x@example.com'); await s.fill('#pw', 'falsch'); await s.click('form .btn.main'); await s.waitForSelector('.err:not(:empty)'); is('Falsches Passwort', (await s.locator('.err').textContent()).includes('stimmt nicht')); await s.fill('#pw', 'richtig'); await s.click('form .btn.main') }
   await s.waitForSelector('.card'); const card = s.locator('.card', { hasText: 'Sam Lee' })
   is('Verkäufer sieht Name, Nummer, Zeit', (await card.textContent()).includes('+14085550101') && (await card.textContent()).includes('10:30 Uhr'), await card.textContent())
-  await s.fill('#addr', 'Teststraße 1'); const deskMine = (await card.textContent()).includes('Oak desk') && !(await card.locator('.off', { hasText: 'Oak' }).count())
+  await s.fill('#addr', 'Teststraße 1'); await s.click('.addr .btn'); await s.waitForSelector('text=Gespeichert. Wer reserviert'); const deskMine = (await card.textContent()).includes('Oak desk') && !(await card.locator('.off', { hasText: 'Oak' }).count())
   if (deskMine) is('Antwort-SMS mit Adresse', decodeURIComponent(await card.locator('a[href^="sms:"]').getAttribute('href')).includes('Address: Teststraße 1'))
   await s.screenshot({ path: `tests/output/seller-${mode}.png`, fullPage: true })
   await card.locator('li', { hasText: 'Floor lamp' }).locator('text=Annehmen').click(); await s.waitForTimeout(400); is('Angebot angenommen', !(await card.locator('text=Annehmen').count()))
