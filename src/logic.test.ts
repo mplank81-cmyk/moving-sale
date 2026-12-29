@@ -1,8 +1,10 @@
 import { keyAt, loginAt } from './keys'
-import { GONE, edited, picsOf, removed } from './pics'
+import { GONE, edited, fromDay, fromMark, hiddenPics, picsOf, removed, upcoming } from './pics'
+import { badDay } from './From'
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { compose, dayParts, daysLeft, links, matches, parseOffer, pickupDays, slotText } from './message'
+import { compose, dayName, dayParts, daysLeft, links, matches, parseOffer, pickupDays, saleDay, slotText } from './message'
+import { offered } from './deals'
 import { arrange, displaySize, type RoomSpots } from './placement'
 import { WALL_T, spotsOf, type Fixture } from './fixtures'
 import { mergeOrders, type Own } from './memory'
@@ -74,12 +76,39 @@ test('update-4.sql steht genauso in setup.sql und ändert nichts Bestehendes', (
   const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), four = read('update-4.sql'), block = four.slice(four.indexOf('-- Reihenfolge der Fotos'), four.indexOf('notify pgrst'))
   expect(block.length).toBeGreaterThan(1200); expect(read('setup.sql')).toContain(block); expect(four).not.toMatch(/\bdrop table|truncate|public\.(sellers|orders|order_lines|holds|slots|carts|bids|calendar_keys|item_photos)\b/i)
 })
+const TODAY = '2027-01-02'
+describe('Verfügbar ab', () => {
+  const m = (item_id: string, photo: string) => ({ item_id, photo, state: 'hidden' as const })
+  test('Markierung: hin und zurück, Unsinn zählt nicht', () => {
+    expect(fromMark('2027-01-05')).toBe('ab20270105'); expect(fromDay('ab20270105')).toBe('2027-01-05'); expect(/^[a-z0-9]{1,16}$/.test(fromMark('2027-01-05'))).toBe(true); for (const p of ['ab20270231', 'ab20271301', 'ab2027010', 'geloescht', '105', 'xab20270105', 'ab20270105b']) expect(fromDay(p)).toBeNull()
+  })
+  test('gilt bis zum Vortag, am Tag selbst ist alles normal, der spätere Tag gewinnt', () => {
+    const e = [m('7', 'ab20270105'), m('8', 'ab20270104'), m('8', 'ab20270106')]; expect([...upcoming(e, '2027-01-04')]).toEqual([['7', '2027-01-05'], ['8', '2027-01-06']]); expect([...upcoming(e, '2027-01-05')]).toEqual([['8', '2027-01-06']]); expect(upcoming(e, '2027-01-06').size).toBe(0); expect(upcoming(null, TODAY).size).toBe(0)
+  })
+  test('Der Tag wechselt um Mitternacht in Kalifornien', () => {
+    expect(saleDay(new Date('2027-01-05T07:59:59Z'))).toBe('2027-01-04'); expect(saleDay(new Date('2027-01-05T08:00:00Z'))).toBe('2027-01-05'); expect(dayName('2027-01-05')).toBe('Jan 5')
+  })
+  test('ist kein Foto, lässt sich nicht zurückholen und ändert die Fotos nicht', () => {
+    const i = it('7', { more: ['7b'] }), e = [m('7', 'ab20270105'), m('7', '7b')], x = edited([i], e, TODAY)[0]!; expect(x.later).toBe('2027-01-05'); expect(picsOf(x)).toEqual(['7']); expect(hiddenPics(e, '7').map(p => p.photo)).toEqual(['7b'])
+    expect(picsOf(edited([i], [m('7', 'ab20270105')], TODAY)[0]!)).toEqual(['7', '7b']); expect(edited([i], [m('7', 'ab20270102')], TODAY)[0]).toBe(i); expect(removed(e).size).toBe(0)
+  })
+  test('Gebot: voller Preis bleibt ein Gebot, mehr geht nicht', () => {
+    expect(parseOffer('45', 45, true)).toEqual({ ok: true, offer: 45 }); expect(parseOffer('45', 45)).toEqual({ ok: true }); expect(parseOffer('1', 1, true)).toEqual({ ok: true, offer: 1 }); expect(parseOffer('46', 45, true).ok).toBe(false); expect(parseOffer('0', 45, true).ok).toBe(false)
+  })
+  test('Verkäufer: nur kommende Tage bis zum letzten Verkaufstag', () => {
+    expect(badDay('2027-01-03', '2027-01-10', TODAY)).toBeNull(); expect(badDay('2027-01-10', '2027-01-10', TODAY)).toBeNull(); for (const d of ['2027-01-02', '2027-01-11', '', '2027-02-31']) expect(badDay(d, '2027-01-10', TODAY)).toBeTruthy()
+  })
+  test('Paket: noch nicht verfügbar ist nicht dasselbe wie vergriffen', () => {
+    const deal = { id: 'd', title: 'Both', price: 10, items: ['1', '2'] }, a = it('1', { price: 9 }), b = it('2', { price: 9 }), of = (...i: Item[]) => offered([deal], i, x => !x.later && x.status === 'available', () => false)[0]!
+    expect(of(a, { ...b, later: '2027-01-05' })).toMatchObject({ ok: false, from: '2027-01-05' }); expect(of(a, { ...b, status: 'sold' }).from).toBeUndefined(); expect(of(a, b)).toMatchObject({ ok: true })
+  })
+})
 test('Fotos: gelegte Reihenfolge, Neues hinten', () => {
-  const i = it('7', { more: ['7b', '7c'] }), u = 'u-00000000-0000-4000-8000-000000000001', of = (order: string, ...e: [string, 'hidden' | 'added'][]) => picsOf(edited([i], [...e.map(([photo, state]) => ({ item_id: '7', photo, state })), { item_id: '7', photo: order, state: 'order' as const }])[0]!)
+  const i = it('7', { more: ['7b', '7c'] }), u = 'u-00000000-0000-4000-8000-000000000001', of = (order: string, ...e: [string, 'hidden' | 'added'][]) => picsOf(edited([i], [...e.map(([photo, state]) => ({ item_id: '7', photo, state })), { item_id: '7', photo: order, state: 'order' as const }], TODAY)[0]!)
   expect(of('7c,7,7b')).toEqual(['7c', '7', '7b']); expect(of('7c,7,7b', [u, 'added'], ['7', 'hidden'])).toEqual(['7c', '7b', u]); expect(of('weg,7b')).toEqual(['7b', '7', '7c'])
 })
 test('Fotos: gelöschte weg, neue hinten, nie ganz ohne', () => {
-  const u = 'u-00000000-0000-4000-8000-000000000001', i = it('7', { more: ['7b', '7c'] }), of = (...e: [string, 'hidden' | 'added'][]) => picsOf(edited([i], e.map(([photo, state]) => ({ item_id: '7', photo, state })))[0]!)
+  const u = 'u-00000000-0000-4000-8000-000000000001', i = it('7', { more: ['7b', '7c'] }), of = (...e: [string, 'hidden' | 'added'][]) => picsOf(edited([i], e.map(([photo, state]) => ({ item_id: '7', photo, state })), TODAY)[0]!)
   expect(of()).toEqual(['7', '7b', '7c']); expect(of(['7', 'hidden'], [u, 'added'])).toEqual(['7b', '7c', u]); expect(of(['7', 'hidden'], ['7b', 'hidden'], ['7c', 'hidden'])).toEqual(['7']); expect(of(['../x', 'added'])).toEqual(['7', '7b', '7c'])
 })
 test('Schlüssel im Browser: unter /1001/ mit Nummer, sonst wie bisher', () => {
@@ -91,7 +120,7 @@ test('Anmeldung nur auf der eigenen Adresse', () => {
 test('Die Markierung für gelöschte Artikel gilt nie als Foto', () => {
   const i = it('7', { more: ['7b'] }), m = { item_id: '7', photo: GONE, state: 'hidden' as const }
   expect([...removed([m, { item_id: '8', photo: '8', state: 'hidden' }])]).toEqual(['7']); expect(removed(null).size).toBe(0)
-  expect(edited([i], [m])[0]).toBe(i); expect(picsOf(edited([i], [m, { item_id: '7', photo: `${GONE},7b,7`, state: 'order' }])[0]!)).toEqual(['7b', '7'])
+  expect(edited([i], [m], TODAY)[0]).toBe(i); expect(picsOf(edited([i], [m, { item_id: '7', photo: `${GONE},7b,7`, state: 'order' }], TODAY)[0]!)).toEqual(['7b', '7'])
   const hints = new URL('../tools/hints.sh', import.meta.url) // fehlt in der öffentlichen Kopie
   if (existsSync(hints)) expect(readFileSync(hints, 'utf8')).toContain(`photo=eq.${GONE}'`)
 })

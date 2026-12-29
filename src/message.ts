@@ -1,7 +1,7 @@
 import type { Deal, Item, Sale } from './types'
 import { bill, dealName, explain, isSet } from './deals'
 
-export interface Pick { id: string; /** Angebot in ganzen Dollar; fehlt = zum genannten Preis. */ offer?: number; /** Betrag, den die Datenbank schon als Zettel kennt. */ shared?: number; /** Wann das Angebot angeklebt wurde, Zeit dieses Geräts. */ at?: number; /** Nehmen kam nicht durch (Zeitpunkt): wird nachgeholt. */ ask?: number; /** Bei der Reservierung vereinbart, zum Beispiel im Paket. */ price?: number }
+export interface Pick { id: string; /** Angebot in ganzen Dollar; fehlt = zum genannten Preis. */ offer?: number; /** Betrag, den die Datenbank schon als Zettel kennt. */ shared?: number; /** Wann das Angebot angeklebt wurde, Zeit dieses Geräts. */ at?: number; /** Nehmen kam nicht durch (Zeitpunkt): wird nachgeholt. */ ask?: number; /** Festes Gebot auf etwas, das es erst später gibt: läuft nicht ab und wird erst mit Name und Telefon abgeschickt, vorher erfährt es niemand. */ firm?: boolean; /** Bei der Reservierung vereinbart, zum Beispiel im Paket. */ price?: number }
 /** 14:05 */
 export const countdown = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 export const money = (n: number) => (n === 0 ? 'Free' : `$${n.toLocaleString('en-US')}`)
@@ -13,11 +13,12 @@ export function dimsText(d: NonNullable<Item['dims']>): [string, string] {
 }
 
 /** Nur ganze Dollar über 0. Höher als der Preis ergibt keinen Sinn, dann gilt der Preis. */
-export function parseOffer(raw: string, price: number): { ok: true; offer?: number } | { ok: false; error: string } {
+export function parseOffer(raw: string, price: number, /** Der volle Preis bleibt ein Gebot und ist die Obergrenze. */ firm = false): { ok: true; offer?: number } | { ok: false; error: string } {
   const t = raw.trim().replace(/^\$\s*/, '')
   if (!/^\d{1,3}(,?\d{3})*$/.test(t)) return { ok: false, error: 'Enter a whole dollar amount, for example 25.' }
   const n = Number(t.replace(/,/g, ''))
   if (n < 1) return { ok: false, error: 'Enter at least $1.' }
+  if (firm) return n > price ? { ok: false, error: `The listed price is ${money(price)}. You can offer up to that.` } : { ok: true, offer: n }
   return n >= price ? { ok: true } : { ok: true, offer: n }
 }
 
@@ -30,7 +31,7 @@ export function compose(picks: Pick[], items: Item[], o: { name: string; slot: s
   const lines = explain(rows.map(({ p, i }) => ({ id: i.id, price: b.price[i.id]!, offer: p.offer })), items, o.deals)
   return [
     o.code ? `Hi! I just reserved on your moving sale page. Code ${o.code}` : 'Hi! I found your moving sale page. I would like:',
-    ...lines.map(e => { const i = item.get(e.ids[0]!)!; return e.deal ? dealLine(e.deal, e.ids, items) : `- #${i.id} ${i.title}: ${e.offer === undefined ? money(e.amount) : `my offer ${money(e.offer)} (listed ${money(i.price)})`}` }),
+    ...lines.map(e => { const i = item.get(e.ids[0]!)!; return e.deal ? dealLine(e.deal, e.ids, items) : `- #${i.id} ${i.title}: ${e.offer === undefined ? money(e.amount) : `my offer ${money(e.offer)} (listed ${money(i.price)})`}${i.later ? `, available from ${dayName(i.later)}` : ''}` }),
     ...(rows.length > 1 ? [`Total: ${money(b.total)}`] : []),
     `Pickup: ${o.slot || 'flexible, please suggest a time'}`,
     ...(o.question?.trim() ? [`Note: ${o.question.trim()}`] : []),
@@ -51,6 +52,11 @@ export function links(c: Sale['contact'], text: string) {
 const LOCAL = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 /** Uhrzeit am Ort des Verkaufs, egal wo das Gerät steht: 2027-01-02 09:15 */
 export const saleTime = (d: Date) => LOCAL.format(d)
+
+/** Heute am Ort des Verkaufs: 2027-01-02 */
+export const saleDay = (d = new Date()) => saleTime(d).slice(0, 10)
+/** 2027-01-05 wird „Jan 5“ */
+export const dayName = (day: string, lang = 'en-US', month: 'short' | 'long' = 'short') => { const [y, m, d] = day.split('-').map(Number) as [number, number, number]; return new Date(y, m - 1, d).toLocaleDateString(lang, { month, day: 'numeric' }) }
 
 export function daysLeft(lastDay: string, now = new Date()): number {
   return Math.round((Date.parse(lastDay) - Date.parse(saleTime(now).slice(0, 10))) / 864e5)

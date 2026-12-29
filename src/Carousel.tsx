@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ZONES, type Item, type Wear } from './types'
-import { money } from './message'
+import { dayName, money } from './message'
 import { Note } from './Note'
 import { dealName, isSet, type Offered } from './deals'
 import { circleTurn, mod, near } from './spin'
@@ -128,7 +128,7 @@ export function Carousel({ items, at, note, src, open, close, what, offers, take
       </span></button> })}</div>
       {kind !== 'clothes' && <i className="board" />}
     </div>
-    {front && <div className="caption"><p><strong>{front.title}</strong><span>{[money(front.price), front.size, front.status === 'pending' ? 'On hold' : ''].filter(Boolean).join(' · ')}</span></p><button className="btn main" onClick={() => open(front.id)}>See details</button></div>}
+    {front && <div className="caption"><p><strong>{front.title}</strong><span>{[money(front.price), front.size, front.status === 'pending' ? 'On hold' : '', front.later ? `Available from ${dayName(front.later)}` : ''].filter(Boolean).join(' · ')}</span></p><button className="btn main" onClick={() => open(front.id)}>See details</button></div>}
     {n > 1 && <input className="time" type="range" min={0} max={n - 1} step={1} value={mod(mid, n)} aria-label="Browse" aria-valuetext={`${mod(mid, n) + 1} of ${n}: ${front?.title ?? ''}${text ? `, ${text.join(' ')}` : ''}`} onChange={e => { const c = s.current; c.to = near(c.to, Number(e.target.value), n, false, mod(Math.round(c.to), n)); settle() }} />}
     {n > 2 && !turned && <p className="turnhint"><span className="fine">Scroll, or draw circles with the mouse</span><span className="coarse">Swipe to browse</span></p>}
   </div>

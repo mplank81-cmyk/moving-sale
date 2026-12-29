@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNod
 import type { Item, RoomDef } from './types'
 import type { Api, Board, Live, Notes, Order } from './api'
 import { matches, money, slotLabel } from './message'
-import { GONE, photo, picsOf, removed, shrink, type Edit } from './pics'
+import { GONE, hiddenPics, photo, picsOf, removed, shrink, type Edit } from './pics'
+import { Bulk, From, setFrom, tag, type Risk } from './From'
 import { ApiError } from './api'
 import { Camera, isNew } from './Camera'
 
@@ -23,17 +24,17 @@ function look(i: Item, d: Data) {
 const risk = (i: Item, d: Data) => { const x = look(i, d); return [x.st, x.order?.id, !!x.cart, x.sent].join() }
 
 /** Alle Artikel für die Verkäufer: Fotos, Verkauft-Knopf, Hinweise an Claude. */
-export function Stock({ api, items: all, rooms, data, busy, err, clearErr, run, load, open, draft, setDraft, edits: marks }: { /** null: Fotos und Artikel lassen sich noch nicht löschen. */ edits: Edit[] | null; api: Api; /** Ohne den Stand der Datenbank, der steht in data. */ items: Item[]; rooms: RoomDef[]; data: Data; busy: boolean; err: string; clearErr: () => void; run: (f: () => Promise<unknown>) => Promise<void>; load: () => Promise<Data | null>; /** Zur Reservierung springen. */ open: (order: string) => void; /** Angefangene Hinweise. Sie bleiben auch beim Filtern und Wechseln stehen. */ draft: Drafts; setDraft: React.Dispatch<React.SetStateAction<Drafts>> }) {
+export function Stock({ last, api, items: all, rooms, data, busy, err, clearErr, run, load, open, draft, setDraft, edits: marks }: { /** Letzter Verkaufstag. */ last: string; /** null: Fotos und Artikel lassen sich noch nicht löschen. */ edits: Edit[] | null; api: Api; /** Ohne den Stand der Datenbank, der steht in data. */ items: Item[]; rooms: RoomDef[]; data: Data; busy: boolean; err: string; clearErr: () => void; run: (f: () => Promise<unknown>) => Promise<void>; load: () => Promise<Data | null>; /** Zur Reservierung springen. */ open: (order: string) => void; /** Angefangene Hinweise. Sie bleiben auch beim Filtern und Wechseln stehen. */ draft: Drafts; setDraft: React.Dispatch<React.SetStateAction<Drafts>> }) {
   // Im Testmodus lassen sich Artikel löschen, aber keine Fotos ändern.
   const off = removed(marks), items = all.filter(i => !off.has(i.id)), edits = api.demo ? null : marks
-  const [q, setQ] = useState(''), [room, setRoom] = useState(''), [show, setShow] = useState<'' | State | 'hint'>('')
+  const [q, setQ] = useState(''), [room, setRoom] = useState(''), [show, setShow] = useState<'' | State | 'hint' | 'later'>(''), [many, setMany] = useState<string[] | null>(null)
   const [ask, setAsk] = useState<string | null>(null), [note, setNote] = useState(''), [undo, setUndo] = useState<{ title: string; what: string; run: () => Promise<unknown> } | null>(null), [del, setDel] = useState<string | null>(null)
   const [cam, setCam] = useState<{ item?: Item; files?: File[] } | null>(null), shut = useCallback(() => { setCam(null); void load() }, [load]), taken = new Set(all.map(i => i.from)), shot = [...new Set((edits ?? []).filter(e => e.state === 'added' && isNew(e.item_id) && !taken.has(e.item_id)).map(e => e.item_id))].reverse(), fresh = shot.filter(id => !off.has(id))
   // Daneben losgelassen: Sonst öffnet der Browser das Bild und die Seite ist weg.
   useEffect(() => { const f = (e: Event) => e.preventDefault(); addEventListener('dragover', f); addEventListener('drop', f); return () => { removeEventListener('dragover', f); removeEventListener('drop', f) } }, [])
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 15000); return () => clearTimeout(t) }, [undo])
   const roomName = new Map(rooms.map(r => [r.id, r.name])), hintsOf = (id: string) => (data.board?.hints ?? []).filter(h => h.item_id === id), waiting = (id: string) => hintsOf(id).some(h => !h.done_at)
-  const fits = (i: Item, f: typeof show) => !f || (f === 'hint' ? waiting(i.id) : look(i, data).st === f), base = items.filter(i => (!room || i.room === room) && matches(i, q.replace('#', ''))), seen = base.filter(i => fits(i, show))
+  const fits = (i: Item, f: typeof show) => !f || (f === 'hint' ? waiting(i.id) : f === 'later' ? !!i.later && look(i, data).st !== 'sold' : look(i, data).st === f), base = items.filter(i => (!room || i.room === room) && matches(i, q.replace('#', ''))), seen = base.filter(i => fits(i, show))
   const put = (id: string, d: { id: string; text: string } | null) => setDraft(o => { const n = { ...o }; if (d) n[id] = d; else delete n[id]; return n })
   // Vor der Rückfrage und direkt vor dem Eintragen neu nachsehen, damit keine Reservierung übersehen wird.
   const start = async (i: Item) => { setNote(''); clearErr(); setUndo(null); setDel(null); if (await load()) setAsk(i.id) }
@@ -75,6 +76,8 @@ export function Stock({ api, items: all, rooms, data, busy, err, clearErr, run, 
         : <><p><b>„{i?.title ?? 'Neuer Artikel'}“ wirklich löschen?</b></p>{x?.cart && <p className="warn">Achtung: Jemand hält diesen Artikel gerade frei, noch {Math.ceil(x.cart.left / 60)} Min.</p>}{!!x?.sent && <p className="warn">{x.sent === 1 ? 'Ein abgeschicktes Angebot wird' : `${x.sent} abgeschickte Angebote werden`} damit abgelehnt.</p>}<p><small>{i ? 'Käufer sehen ihn dann nirgends mehr. ' : ''}Ihr könnt ihn oben unter „Gelöscht“ wiederherstellen.</small></p></>}
       <div className="acts">{held ? <button className="btn main" onClick={() => open(held.id)}>Zur Reservierung</button> : <button className="btn danger" disabled={busy} onClick={() => void wipe(id, i)}>Ja, löschen</button>}<button className="btn" onClick={() => setDel(null)}>Abbrechen</button></div></div>
   }
+  const riskOf = (i: Item): Risk => { const x = look(i, data); return { held: x.st === 'held' ? x.order?.name ?? 'Jemand' : undefined, cart: !!x.cart, bids: x.sent } }
+  const save = async (id: string, day: string | null) => { let ok = false; await run(async () => { await setFrom(api, id, day, await api.photos() ?? []); ok = true }); return ok }
   return <>
     {cam && <Camera api={api} item={cam.item} files={cam.files} hints={!!data.board} close={shut} />}
     {edits && <Drop className="newitem" text="Loslassen: neuer Artikel" take={files => setCam({ files })}><button className="btn main shoot" onClick={() => setCam({})}>Neuen Artikel fotografieren</button><p className="mouse"><small>Oder Fotos eines neuen Artikels hierher ziehen.</small></p></Drop>}
@@ -84,19 +87,21 @@ export function Stock({ api, items: all, rooms, data, busy, err, clearErr, run, 
         {bin(id)}</li> })}</ul></section>}
     <div className="find"><input type="search" aria-label="Artikel suchen" placeholder="Suchen: Titel oder Nummer" value={q} onChange={e => setQ(e.target.value)} />
       <select aria-label="Raum" value={room} onChange={e => setRoom(e.target.value)}><option value="">Alle Räume</option>{rooms.filter(r => items.some(i => i.room === r.id)).map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></div>
-    <div className="tabs chips">{([['', 'Alle'], ['available', 'Frei'], ['held', 'Reserviert'], ['sold', 'Verkauft'], ...(data.board ? [['hint', 'Offener Hinweis']] : [])] as [typeof show, string][]).map(([k, t]) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{t} {base.filter(i => fits(i, k)).length}</button>)}</div>
+    <div className="tabs chips">{([['', 'Alle'], ['available', 'Frei'], ['held', 'Reserviert'], ['sold', 'Verkauft'], ...(marks ? [['later', 'Noch nicht verfügbar']] : []), ...(data.board ? [['hint', 'Offener Hinweis']] : [])] as [typeof show, string][]).map(([k, t]) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{t} {base.filter(i => fits(i, k)).length}</button>)}</div>
     {gone.length > 0 && <details className="gone"><summary>Gelöscht ({gone.length})</summary><p><small>Nach dem Wiederherstellen ist ein Artikel wieder zu haben, auch wenn er vorher verkauft war.</small></p>
       <ul>{gone.map(g => <li key={g.id}><img src={photo(g.pic)} alt="" loading="lazy" /><span>{g.title}<br /><small>{g.i ? `#${g.id} · ${money(g.i.price)}` : g.id}</small></span><button className="btn" disabled={busy} onClick={() => { setUndo(null); void run(() => bring(g.id, g.i)) }}>Wiederherstellen</button></li>)}</ul></details>}
     {!data.board && <p className="info">Hinweise und Fragen von Claude sind noch nicht eingeschaltet. Dafür fehlt das Datenbank-Update „update-2.sql“. Alles andere geht schon.</p>}
     {!edits && !api.demo && <p className="info">Fotos löschen und hochladen: startet, sobald „update-3.sql“ in Supabase ausgeführt ist.</p>}
     {edits && !api.canSort() && !api.demo && <p className="info">Fotos sortieren: startet, sobald „update-4.sql“ in Supabase ausgeführt ist.</p>}
+    {marks && !many && <div><button className="btn" onClick={() => setMany([])}>„Verfügbar ab“ für mehrere setzen</button></div>}
     {!seen.length && <p className="empty">Kein Artikel passt dazu.</p>}
     <ul className="stock">{seen.map(i => {
       const { st, fixed, order, cart, sent } = look(i, data), offers = data.notes?.offers[i.id] ?? [], timed = data.notes?.timed, d = draft[i.id], mine = hintsOf(i.id)
-      return <li key={i.id}>
+      return <li key={i.id} className={many?.includes(i.id) ? 'on' : ''}>
+        {many && (st === 'sold' ? <small>Verkauft</small> : <label className="check tick"><input type="checkbox" checked={many.includes(i.id)} onChange={() => setMany(many.includes(i.id) ? many.filter(x => x !== i.id) : [...many, i.id])} /> Ankreuzen</label>)}
         <Shots api={api} i={i} edits={edits} busy={busy} run={run} shoot={() => setCam({ item: i })} />
         <div className="row"><h3>{i.title}</h3><b className="price">{money(i.price)}</b></div>
-        <p><small>#{i.id} · {roomName.get(i.room)}</small> <span className={`state ${st}`}>{NAMES[st]}{order && ` ${st === 'sold' ? 'an' : 'für'} ${order.name}`}</span></p>
+        <p><small>#{i.id} · {roomName.get(i.room)}</small> <span className={`state ${st}`}>{NAMES[st]}{order && ` ${st === 'sold' ? 'an' : 'für'} ${order.name}`}</span>{i.later && st !== 'sold' && <span className="state later">ab {tag(i.later)}</span>}</p>
         {!!offers.length && <p><small>Angebote: <b>{offers.map(x => money(x.amount) + (!timed ? '' : x.left === null ? ' (abgeschickt)' : ` (noch ${Math.ceil(x.left / 60)} Min.)`)).join(', ')}</b></small></p>}
         {cart && ask !== i.id && <p><small>Wird gerade reserviert, noch {Math.ceil(cart.left / 60)} Min.</small></p>}
         {ask === i.id && st !== 'sold' ? <div className="asking" role="group" aria-label="Verkauft eintragen">
@@ -116,6 +121,7 @@ export function Stock({ api, items: all, rooms, data, busy, err, clearErr, run, 
             : st === 'available' && <Sure label="Reservieren" sure={cart ? 'Hält gerade jemand frei. Trotzdem?' : 'Als reserviert eintragen?'} disabled={busy} run={() => void run(() => api.item(i.id, 'held'))} />}
           {(offers.some(x => !timed || x.left !== null) || data.notes?.carts[i.id]) && <Sure label="Zettel abnehmen" sure="Alle Zettel abnehmen?" disabled={busy} run={() => void run(() => api.clear(i.id))} />}
         </div>}
+        {marks && st !== 'sold' && !many && <From item={i} last={last} risk={riskOf(i)} busy={busy} ask={async () => { clearErr(); return !!await load() }} save={d => save(i.id, d)} />}
         {data.board && <div className="hints">
           {mine.map(h => <div key={h.id} className={h.done_at ? 'done' : ''}><p>{h.body}</p><small>{when(h.created_at)} · {h.done_at ? 'erledigt' : <>offen <Sure link label="Löschen" sure="Wirklich löschen?" disabled={busy} run={() => void run(() => api.dropHint(h.id))} /></>}</small>{h.done_at && h.answer && <p className="answer"><b>Claude:</b> {h.answer}</p>}</div>)}
           {d ? <form onSubmit={e => { e.preventDefault(); if (d.text.trim()) void run(async () => { await api.hint(d.id, i.id, d.text.trim()); put(i.id, null) }) }}>
@@ -125,13 +131,14 @@ export function Stock({ api, items: all, rooms, data, busy, err, clearErr, run, 
         </div>}
         {bin(i.id, i)}
       </li> })}</ul>
+    {many && <Bulk chosen={items.filter(i => many.includes(i.id) && look(i, data).st !== 'sold')} seen={seen.filter(i => look(i, data).st !== 'sold')} set={setMany} last={last} riskOf={riskOf} api={api} load={load} done={() => setMany(null)} />}
     {(err || undo) && <div className="pops low" role="status">{err ? <div className="pop" onClick={clearErr}>{err}</div> : undo && <div className="pop ask"><p><b>{undo.title}</b> ist {undo.what}.</p><div><button className="btn note" disabled={busy} onClick={() => { const u = undo; setUndo(null); void run(u.run) }}>Rückgängig</button><button className="link" onClick={() => setUndo(null)}>Schließen</button></div></div>}</div>}
   </>
 }
 
 /** Fotos eines Artikels ansehen, löschen und hochladen. */
 function Shots({ api, i, edits, busy, run, shoot }: { shoot: () => void; api: Api; i: Item; edits: Edit[] | null; busy: boolean; run: (f: () => Promise<unknown>) => Promise<void> }) {
-  const ids = picsOf(i), [n, set] = useState(0), [work, setWork] = useState(''), now = ids[Math.min(n, ids.length - 1)]!, gone = (edits ?? []).filter(e => e.item_id === i.id && e.state === 'hidden')
+  const ids = picsOf(i), [n, set] = useState(0), [work, setWork] = useState(''), now = ids[Math.min(n, ids.length - 1)]!, gone = hiddenPics(edits, i.id)
   const add = async (files: File[]) => {
     await run(async () => { try { for (const [k, f] of files.entries()) { setWork(`Lädt Foto ${k + 1} von ${files.length}…`); let b: Blob; try { b = await shrink(f) } catch { throw new ApiError('image') } await api.addPhoto(i.id, b) } } finally { setWork('') } })
   }

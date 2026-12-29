@@ -63,6 +63,7 @@ export interface Item {
   /** Es gibt eine gerade Vorderansicht in front/<id>.webp, die auf die Vorderseite des Modells gelegt wird. */ front?: boolean
   size?: string; condition?: string; note?: string; tags?: string[]
   /** Kennung „n…“, unter der die Verkäufer ihn mit der Kamera angelegt haben. Damit gilt er dort als eingetragen. */ from?: string
+  /** Erst ab diesem Tag zu haben, JJJJ-MM-TT, Ortszeit des Verkaufs. Setzt edited() aus der Markierung der Verkäufer, nur solange der Tag in der Zukunft liegt. */ later?: string
   /** Zusätzliche Fotos in photos/. Standard ist photos/<id>.webp. */
   more?: string[]
   /** Fotos nach den Änderungen der Verkäufer, erst im Browser gesetzt. */

@@ -36,13 +36,13 @@ export function bill(rows: Row[], items: Item[], deals: Deal[] = []): Bill {
 }
 
 /** Mehrere Teile zugleich im Verkauf: Paket nur, solange jedes Teil frei ist. */
-export interface Offered { deal: Deal; ids: string[]; was: number; /** Schon auf der eigenen Liste, ohne eigenes Angebot. */ have: number; /** Alles da und noch frei. */ ok: boolean; /** Gilt gerade auf der eigenen Liste. */ used: boolean }
+export interface Offered { deal: Deal; ids: string[]; was: number; /** Schon auf der eigenen Liste, ohne eigenes Angebot. */ have: number; /** Alles da und noch frei. */ ok: boolean; /** Paket, das nur noch nicht verfügbar ist: ab diesem Tag. */ from?: string; /** Gilt gerade auf der eigenen Liste. */ used: boolean }
 export function offered(deals: Deal[] | undefined, items: Item[], free: (i: Item) => boolean, picked: (id: string) => boolean): Offered[] {
   const now = new Set(bill(items.filter(i => free(i) && picked(i.id)), items, deals).applied.map(a => a.deal.id))
   return (deals ?? []).flatMap(deal => {
     const all = items.filter(i => fits(deal, i)), left = all.filter(free), ok = isSet(deal) ? left.length === deal.items.length : left.length >= deal.count!
     const top = isSet(deal) ? all : [...left].sort((a, b) => b.price - a.price).slice(0, deal.count), was = sum(top)
-    return ok && was <= deal.price ? [] : [{ deal, ids: (isSet(deal) ? all : left).map(i => i.id), was, have: left.filter(i => picked(i.id)).length, ok, used: now.has(deal.id) }]
+    return ok && was <= deal.price ? [] : [{ deal, ids: (isSet(deal) ? all : left).map(i => i.id), was, have: left.filter(i => picked(i.id)).length, ok, ...(isSet(deal) && !ok && all.length === deal.items.length && all.every(i => i.status === 'available') && all.some(i => i.later) && { from: all.map(i => i.later ?? '').sort().at(-1)! }), used: now.has(deal.id) }]
   })
 }
 
