@@ -110,6 +110,12 @@ describe('Platzregeln', () => {
       expect(g.boundingBox!.min.y - (m.base ?? 0), `${name}: Schild säße ${Math.round((g.boundingBox!.min.y - (m.base ?? 0)) * 100)} cm unter dem Modell`).toBeLessThanOrEqual(.15)
     }
   })
+  test('freie Sicht auf die Regale: Vor jeder Regalfront bleibt ein Streifen von 90 cm frei von frei stehenden Stücken', () => {
+    for (const r of plan.rooms) for (const f of r.fixtures ?? []) if (f.kind === 'rack' && f.levels.length) {
+      const t = f.turn ?? 0, S = .9, strip: Box = t === -90 ? { x0: f.x - S, x1: f.x, z0: f.z, z1: f.z + f.d, y0: 0, y1: 2, name: '' } : t === 90 ? { x0: f.x + f.w, x1: f.x + f.w + S, z0: f.z, z1: f.z + f.d, y0: 0, y1: 2, name: '' } : t === 180 ? { x0: f.x, x1: f.x + f.w, z0: f.z - S, z1: f.z, y0: 0, y1: 2, name: '' } : { x0: f.x, x1: f.x + f.w, z0: f.z + f.d, z1: f.z + f.d + S, y0: 0, y1: 2, name: '' }
+      for (const i of fixed.filter(i => i.room === r.id)) { const m = modelOf(i), b = boxOf(i); if (!m || m.lies || b.y0 > 0 || m.h < .25) continue; expect(cross(b, strip, .02), `${b.name} steht vor dem Regal ${f.zone} in ${r.id}`).toBe(false) }
+    }
+  })
   test('was in echt liegt, liegt flach: Schalen, Tablett und Kuchenformen stehen nicht aufrecht', () => {
     for (const id of ['151', '152', '153', '154']) { const i = real.find(x => x.id === id)!; expect(i.model === 'flat' || modelOf(i)?.lies, `#${id} ${i.title}`).toBeTruthy(); expect(i.at, `#${id}`).toBeDefined() }
   })

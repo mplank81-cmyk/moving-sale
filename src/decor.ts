@@ -82,8 +82,8 @@ function pictures(k: Kit, r: RoomDef, side: Side, at: number, y: number, n = 2, 
 }
 /** Teppichmuster: Rand und Streifen in zwei gedeckten Farben, flach auf dem vorhandenen Teppich. */
 function rugPattern(k: Kit, x: number, z: number, w: number, d: number, a: string, b: string) {
-  for (const s of [-1, 1]) { k.box(w, .004, .05, x, .058, z + s * (d / 2 - .06), a, 0); k.box(.05, .004, d - .12, x + s * (w / 2 - .025), .058, z, a, 0) }
-  for (let i = -2; i <= 2; i++) k.box(w - .3, .004, i % 2 ? .03 : .07, x, .058, z + i * d * .15, i % 2 ? a : b, 0)
+  for (const s of [-1, 1]) { k.box(w, .004, .05, x, .013, z + s * (d / 2 - .06), a, 0); k.box(.05, .004, d - .12, x + s * (w / 2 - .025), .013, z, a, 0) }
+  for (let i = -2; i <= 2; i++) k.box(w - .3, .004, i % 2 ? .03 : .07, x, .013, z + i * d * .15, i % 2 ? a : b, 0)
 }
 function plant(k: Kit, x: number, y: number, z: number, s = 1) {
   k.cyl(.15 * s, .11 * s, .26 * s, x, y + .13 * s, z, C.pot); k.cyl(.135 * s, .135 * s, .02, x, y + .255 * s, z, '#a8937c')
