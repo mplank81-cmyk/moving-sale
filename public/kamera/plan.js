@@ -4,7 +4,7 @@
 // near: Nahaufnahme, dort gelten nur Schärfe, Licht und Glanz. opt: darf übersprungen werden.
 const damage = { id: 'damage', name: 'Any damage?', say: 'Scratch, stain or missing part? Take an honest close-up.', aim: 'free', near: true, opt: true }
 const front = { id: 'front', name: 'Front', say: 'Show the front, a little from above is fine. Leave space all around.', aim: 'level' }
-const back = { id: 'back', name: 'Back or other side', say: 'Turn the item around. Same distance.', aim: 'level', opt: true }
+const back = { id: 'back', name: 'Back or other side', say: 'The same item from the other side. New item? Tap Finish first.', aim: 'level', opt: true }
 // shape: Hilfsrahmen im Kamerabild, icon: Bild auf der Auswahl
 export const KINDS = [
   { id: 'small', name: 'Small item', sub: 'toy, lamp, kettle', shape: 'M20 0h60q20 0 20 20v60q0 20-20 20H20Q0 100 0 80V20Q0 0 20 0z', icon: 'M22 30h44v40q0 12-12 12H34q-12 0-12-12zM66 40h8q10 0 10 11t-10 11h-8', views: [front, back, damage] },
@@ -30,13 +30,13 @@ export const KINDS = [
 export const SAY = {
   dark: ['Too dark. Turn on a light or open the curtains.', 'The photo is too dark. Add light and try again.'],
   blur: ['Blurry. Hold still or tap the item to refocus.', 'The photo is blurry. Hold the phone with both hands and wait a moment.'],
-  none: ['I can’t make out the item. Try a plain background.', 'I can’t make out the item. A plain background in a different color helps.'],
+  none: ['Tip: a plain background helps.', 'Tip: a plain background in a different color would help.'],
   cut: ['Touches the edge. Step back.', 'The item touches the edge of the photo (red). Step back so there is space all around.'],
-  small: ['Come closer.', 'The item is quite small in the photo. Come closer.'],
-  glare: ['Bright spot. Move a little to the side.', 'A bright spot hides part of the item (red). Turn off the flash or move a little to the side.'],
-  extra: ['Red area: part of the item? If not, move it away.', 'Is the red area part of your item? If not, move it away and try again.'],
-  skew: ['Tilted. Hold the phone parallel to the cover.', 'One side looks shorter than the other. Hold the phone parallel to the cover.'],
-  turn: ['Turned. Line it up with the frame.', 'The item is turned. Line it up with the frame.'],
+  small: ['Tip: come a little closer.', 'Tip: come a little closer next time.'],
+  glare: ['Tip: bright spot. Move a little to the side.', 'There is a bright spot (yellow). From a little to the side it may go away.'],
+  extra: ['Yellow area: fine if it belongs to the item.', 'If the yellow area belongs to your item, all is fine.'],
+  skew: ['Tip: hold the phone parallel to the cover.', 'Even better with the phone parallel to the cover.'],
+  turn: ['Tip: line it up with the frame.', 'Even better lined up with the frame.'],
   high: ['Tip: go a little lower.'],
   low: ['Tip: hold the phone flat above the item.'],
   roll: ['Tip: straighten the phone.'],

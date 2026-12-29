@@ -1,4 +1,4 @@
-import { judge, measure, N } from './check.js'
+import { judge, measure, N, SURE } from './check.js'
 import { improve } from './improve.js'
 import { look, model } from './look.js'
 import { BETTER, KINDS, SAY } from './plan.js'
@@ -52,7 +52,7 @@ async function camera() {
   show(`<div class="cam">${head(v.opt ? '<button id="skip">Skip</button>' : '')}<div class="stage"><video playsinline muted autoplay></video><canvas id="over"></canvas></div>
     <div class="hint" id="hint" role="status"><span>${v.say}</span></div>
     <div class="bar"><button class="line" id="pick">Choose photo</button><button class="shut" id="shut" aria-label="Take photo" disabled></button>${S.shots.length ? `<button class="main" id="fin">Finish (${S.shots.length})</button>` : '<span></span>'}</div></div>`)
-  on('#fin', done); if (S.note) { const n = document.createElement('p'); n.className = 'saved'; n.setAttribute('role', 'status'); n.textContent = S.note; $('.stage').append(n); S.note = ''; setTimeout(() => n.remove(), 4000) }
+  on('#fin', done); if (S.note) { const n = document.createElement('p'); n.className = 'saved'; n.setAttribute('role', 'status'); n.textContent = S.note; $('.stage').append(n); S.note = ''; setTimeout(() => n.remove(), 6000) }
   on('#x', leave); on('#skip', next); on('#pick', pick)
   const video = $('video')
   try {
@@ -105,37 +105,37 @@ async function watch(video, run) {
       const t = tiltIssue(S.tilt, v), fresh = slow && performance.now() - slow.at < 3500 + slow.took, old = fresh ? slow.list.filter(o => o.id !== 'dark') : []
       const hit = quick[0] || old[0] || (t && { id: t }), id = hit?.id || (fresh ? 'good' : '')
       if (id === last) seen++; else { last = id; seen = 1 }
-      if (seen >= 2) { // kein Flackern: erst wenn es zweimal hintereinander so ist
-        const e = $('#hint'); e.className = 'hint' + (hit ? (id === t ? ' tip' : ' bad') : id === 'good' ? ' good' : '')
+      if (seen >= (id === 'blur' ? 5 : 2)) { // kein Flackern: erst wenn es zweimal hintereinander so ist
+        const e = $('#hint'); e.className = 'hint' + (hit ? (SURE.includes(id) ? ' bad' : ' tip') : id === 'good' ? ' good' : '')
         const txt = hit ? SAY[id][0] : id === 'good' ? 'Looks good. Hold still and take the photo.' : v.say
         if (e.textContent !== txt) e.innerHTML = `<b>${txt}</b>`
       }
-      paint($('#over'), w, h, seen >= 2 ? hit : null, v)
+      paint($('#over'), w, h, seen >= (id === 'blur' ? 5 : 2) ? hit : null, v)
     }
     await new Promise(r => setTimeout(r, 250))
   }
 }
 /** Rahmen, rote Stellen und (nach dem Foto) der gefundene Umriss */
 function paint(c, w, h, hit, guide, item) {
-  const k = 900 / Math.max(w, h), W = c.width = Math.round(w * k), H = c.height = Math.round(h * k), x = c.getContext('2d')
+  const red = hit && SURE.includes(hit.id), k = 900 / Math.max(w, h), W = c.width = Math.round(w * k), H = c.height = Math.round(h * k), x = c.getContext('2d')
   if (item || hit?.area?.length === N * N) {
     const t = document.createElement('canvas'); t.width = t.height = N; const y = t.getContext('2d'), d = y.createImageData(N, N)
     for (let i = 0; i < N * N; i++) {
-      if (hit?.area?.length === N * N && hit.area[i]) d.data.set([229, 32, 43, 150], i * 4)
+      if (hit?.area?.length === N * N && hit.area[i]) d.data.set(red ? [229, 32, 43, 150] : [255, 214, 60, 130], i * 4)
       else if (item?.[i] && !(item[i - 1] && item[i + 1] && item[i - N] && item[i + N])) d.data.set([60, 230, 140, 255], i * 4)
     }
     y.putImageData(d, 0, 0); x.drawImage(t, 0, 0, W, H)
   }
   if (hit?.id === 'glare') { // kleine Flecken übersieht man, deshalb ein Kreis darum
     let x0 = N, y0 = N, x1 = 0, y1 = 0; hit.area.forEach((v, i) => { if (v) { const a = i % N, b = (i / N) | 0; x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b) } })
-    x.lineWidth = 9; x.strokeStyle = '#e5202b'; x.beginPath(); x.ellipse((x0 + x1) / 2 / N * W, (y0 + y1) / 2 / N * H, (x1 - x0) / 2 / N * W + 34, (y1 - y0) / 2 / N * H + 34, 0, 0, 7); x.stroke()
+    x.lineWidth = 9; x.strokeStyle = '#ffd63c'; x.beginPath(); x.ellipse((x0 + x1) / 2 / N * W, (y0 + y1) / 2 / N * H, (x1 - x0) / 2 / N * W + 34, (y1 - y0) / 2 / N * H + 34, 0, 0, 7); x.stroke()
   }
   if (hit?.area?.length === 4) { x.fillStyle = 'rgba(229,32,43,.75)'; const b = 26; hit.area.forEach((v, i) => { if (v) x.fillRect(...[[0, 0, b, H], [0, 0, W, b], [W - b, 0, b, H], [0, H - b, W, b]][i]) }) }
   if (guide && !guide.near) {
     const g = document.createElementNS('http://www.w3.org/2000/svg', 'path'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); g.setAttribute('d', S.kind.shape); svg.append(g); svg.style.cssText = 'position:absolute;width:0;height:0'; document.body.append(svg)
     const b = g.getBBox(), s = Math.min(W * .74 / b.width, H * .74 / b.height), p = new Path2D(); svg.remove()
     p.addPath(new Path2D(S.kind.shape), new DOMMatrix([s, 0, 0, s, (W - b.width * s) / 2, (H - b.height * s) / 2]))
-    x.setLineDash([16, 12]); x.lineWidth = 7; x.strokeStyle = 'rgba(0,0,0,.45)'; x.stroke(p); x.lineWidth = 4; x.strokeStyle = hit ? '#ff8a90' : '#fff'; x.stroke(p)
+    x.setLineDash([16, 12]); x.lineWidth = 7; x.strokeStyle = 'rgba(0,0,0,.45)'; x.stroke(p); x.lineWidth = 4; x.strokeStyle = red ? '#ff8a90' : '#fff'; x.stroke(p)
   }
 }
 
@@ -148,18 +148,18 @@ async function check(c) {
   const r = await look(c, c.width, c.height, !v.near); clearTimeout(timer)
   if (run !== S.live || !$('#bar')) return
   const res = measure(r), list = judge(res, v)
-  const hit = list[0], more = list.length - 1
+  const hit = list[0], more = list.length - 1, red = hit && SURE.includes(hit.id)
   paint($('#over'), c.width, c.height, hit, null, res.areas.item)
-  $('#hint').className = 'hint ' + (hit ? 'bad' : 'good')
-  $('#hint').innerHTML = hit ? `<b>${SAY[hit.id][1]}</b>${more ? `<span>${more} more thing${more > 1 ? 's' : ''} to improve</span>` : ''}`
+  $('#hint').className = 'hint ' + (red ? 'bad' : hit ? 'tip' : 'good')
+  $('#hint').innerHTML = hit ? `<b>${red ? '' : 'Good photo. '}${SAY[hit.id][1]}</b>${red && more ? `<span>${more} more thing${more > 1 ? 's' : ''} to improve</span>` : ''}`
     : `<b>No problems found.</b><span>${S.kind.self ? 'Can you see yourself or a lamp in it? Then try again.' : res.areas.item ? 'Is the green line around your item?' : v.near ? 'Is everything easy to see?' : 'The outline could not be checked.'}</span>`
-  $('#bar').innerHTML = `<button class="line wide" id="better">✨ Improve photo</button>${hit ? '<button class="line" id="keep">Use anyway</button><button class="main" id="redo">Try again</button>' : '<button class="line" id="redo">Try again</button><button class="main" id="keep">Looks good</button>'}`
+  $('#bar').innerHTML = `<button class="line wide" id="better">✨ Improve photo</button>${red ? '<button class="line" id="keep">Use anyway</button><button class="main" id="redo">Try again</button>' : '<button class="line" id="redo">Try again</button><button class="main" id="keep">Looks good</button>'}`
   on('#redo', camera); on('#keep', () => keep(c)); on('#better', () => better(c))
 }
 async function keep(c) {
   app.querySelectorAll('#bar button').forEach(b => { b.disabled = true })
   const v = view(), blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .9)); S.shots = S.shots.filter(s => s.id !== v.id)
-  S.shots.push({ id: v.id, name: v.name, blob, url: URL.createObjectURL(blob) }); S.saved = HOST; S.note = `✓ ${v.name}: ${HOST ? 'photo is uploading' : 'photo kept'}`; if (HOST) tell({ camera: 'photo', blob }); next()
+  S.shots.push({ id: v.id, name: v.name, blob, url: URL.createObjectURL(blob) }); S.saved = HOST; S.note = `✓ ${v.name}: ${HOST ? 'uploading' : 'kept'}. Same item again, or Finish.`; if (HOST) tell({ camera: 'photo', blob }); next()
 }
 
 /* Aufbereiten: nur auf Wunsch. Das Original bleibt daneben bestehen, die Person entscheidet. */

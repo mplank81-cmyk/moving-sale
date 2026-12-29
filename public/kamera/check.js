@@ -124,7 +124,9 @@ export function measure({ px, mask, fine, ar = 1 }) {
   return { m, areas }
 }
 
-export const LIMIT = { sharp: 1.22, edge: 6, dark: 45, cut: .02, small: .3, more: .006, odd: .03, skew: 1.13, turn: 7, hot: .004, hotBox: .002, hotFar: 88, hotSoft: .35 }
+export const LIMIT = { sharp: 1.12, edge: 6, dark: 45, cut: .02, small: .3, more: .006, odd: .03, skew: 1.13, turn: 7, hot: .004, hotBox: .002, hotFar: 88, hotSoft: .35 }
+/** Nur das ist sicher genug für Rot. Alles andere ist ein gelber Tipp, das Foto gilt trotzdem als gut. */
+export const SURE = ['dark', 'blur', 'cut']
 /** Reihenfolge = Wichtigkeit. Die Seite zeigt immer nur den ersten Punkt groß. */
 export function judge({ m, areas }, { near = false, box = false } = {}, T = LIMIT) {
   const out = [], add = (id, area) => out.push({ id, area })
@@ -142,5 +144,6 @@ export function judge({ m, areas }, { near = false, box = false } = {}, T = LIMI
     if (m.more > T.more || m.oddMax > T.odd) add('extra', areas.extra)
     if (box && m.fill > .93 && m.fill < 1.08 && !out.some(o => o.id === 'cut')) { if (m.skew > T.skew) add('skew'); else if (m.turn > T.turn) add('turn') }
   }
+  out.sort((a, b) => SURE.includes(b.id) - SURE.includes(a.id))
   return out
 }

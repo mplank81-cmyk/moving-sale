@@ -17,11 +17,13 @@ const HOLD_MIN = 120
 export default function Seller({ api, sale: given, items: listed, rooms, back }: { api: Api; sale: Sale; items: Item[]; rooms: RoomDef[]; back: () => void }) {
   const [auth, setAuth] = useState(() => api.signedIn()), [orders, setOrders] = useState<Order[] | null>(null), [live, setLive] = useState<Record<string, 'held' | 'sold'>>({}), [notes, setNotes] = useState<Notes | null>(null), [board, setBoard] = useState<Board | null>(null), [jump, setJump] = useState(''), [edits, setEdits] = useState<Edit[] | null>(null), lastDay = lastDayOf(edits, given.lastDay), sale = useMemo(() => ({ ...given, lastDay }), [given, lastDay]), today = saleDay(), items = useMemo(() => edited(listed, edits ?? [], today), [listed, edits, today]), [visits, setVisits] = useState<Visits | null | undefined>(undefined)
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [move, setMove] = useState<string | null>(null), [tab, setTab] = useState<'review' | 'orders' | 'items'>('orders'), [now, setNow] = useState(() => Date.now())
+  // null: update-6.sql fehlt. undefined: noch nicht gelesen.
+  const [cal, setCal] = useState<Awaited<ReturnType<Api['busy']>> | undefined>(undefined)
   const [draft, setDraft] = useState<Drafts>({}), [replies, setReplies] = useState<Record<string, string>>({}), [pw, setPw] = useState(false)
   // place: in der Datenbank. undefined: noch nicht gelesen, null: update-5.sql fehlt. own: nur auf diesem Gerät, von früher.
   const [place, setPlace] = useState<string | null | undefined>(undefined), [own, setOwn] = useState(() => local()), addr = place || own
   const fail = useCallback((e: unknown) => { const c = e instanceof ApiError ? e.code : 'network'; setErr(SAY[c] ?? `Fehler: ${c}`); if (c === 'login') setAuth(false) }, [])
-  const load = useCallback(async (): Promise<Data | null> => { try { const [o, l, n, h] = await Promise.all([api.orders(), api.live(), api.notes(), api.board(), api.photos().then(setEdits, () => { /* beim nächsten Laden */ })]); setNotes(n); setOrders(o); setLive(l); setBoard(h); setNow(Date.now()); void api.visits().then(setVisits, () => { /* beim nächsten Laden */ }); void api.place().then(setPlace, () => { /* beim nächsten Laden */ }); return { orders: o, live: l, notes: n, board: h } } catch (e) { fail(e); return null } }, [api, fail])
+  const load = useCallback(async (): Promise<Data | null> => { try { const [o, l, n, h] = await Promise.all([api.orders(), api.live(), api.notes(), api.board(), api.photos().then(setEdits, () => { /* beim nächsten Laden */ })]); setNotes(n); setOrders(o); setLive(l); setBoard(h); setNow(Date.now()); void api.visits().then(setVisits, () => { /* beim nächsten Laden */ }); void api.place().then(setPlace, () => { /* beim nächsten Laden */ }); void api.busy().then(setCal, () => { /* beim nächsten Laden */ }); return { orders: o, live: l, notes: n, board: h } } catch (e) { fail(e); return null } }, [api, fail])
   useEffect(() => { if (jump && tab === 'orders') { document.getElementById(`o-${jump}`)?.scrollIntoView({ block: 'center' }); setJump('') } }, [jump, tab])
   useEffect(() => {
     if (!auth) return
@@ -59,6 +61,7 @@ export default function Seller({ api, sale: given, items: listed, rooms, back }:
     {(tab === 'orders' || !orders) && <p className="err" role="alert">{err}</p>}
     <p className="stats"><span>Neu: <b>{groups[0]!.o.length}</b></span><span>Reserviert: <b>{money(list.reduce((s, o) => s + lineSum(o, 'held'), 0)).replace('Free', '$0')}</b></span><span>Verkauft über die Seite: <b>{money(list.reduce((s, o) => s + lineSum(o, 'sold'), 0)).replace('Free', '$0')}</b></span></p>
     {orders && edits && <EndDay api={api} last={sale.lastDay} items={items} sold={id => live[id] === 'sold'} busy={busy} load={load} />}
+    {orders && cal && <Synced age={cal.age} unread={cal.unread ?? 0} />}
     {!api.demo && orders && visits !== undefined && <Visitors v={visits} />}
     {tab === 'review' && err && <div className="pops low" role="status"><div className="pop" onClick={() => setErr('')}>{err}</div></div>}
     <div className="tabs">{board && <button aria-pressed={tab === 'review'} onClick={() => setTab('review')}>Zu klären{waits > 0 && <b className="dot">{waits}</b>}</button>}<button aria-pressed={tab === 'orders'} onClick={() => setTab('orders')}>Reservierungen</button><button aria-pressed={tab === 'items'} onClick={() => setTab('items')}>Artikel</button></div>
@@ -69,7 +72,7 @@ export default function Seller({ api, sale: given, items: listed, rooms, back }:
         {g.o.map(o => { const active = o.state === 'new' || o.state === 'confirmed', late = o.state === 'new' && age(o) >= HOLD_MIN, packs = explain(rowsOf(o), items, sale.deals).filter(e => e.deal), pack = (id: string) => packs.find(e => e.ids.includes(id)); return <article key={o.id} id={`o-${o.id}`} className={`card ${late ? 'late' : ''}`}>
           <div className="row"><h3>{o.name}</h3><small>{o.code}</small></div>
           <p>{o.slot ? <>Abholung <b>{slotLabel(o.slot, 'de-DE')}</b></> : 'Abholung noch offen'} · <a href={`tel:+${o.phone}`}>+{o.phone}</a> · {age(o) < 60 ? `vor ${Math.max(0, age(o))} Min.` : age(o) < 2880 ? `vor ${Math.floor(age(o) / 60)} Std.` : `vor ${Math.floor(age(o) / 1440)} Tagen`}</p>
-          {active && (move === o.id ? <div className="acts"><select aria-label="Neuer Termin" disabled={busy} value="" onChange={e => { const s = e.target.value; setMove(null); void run(() => api.move(o.id, s === '-' ? '' : s)) }}><option value="">Neuen Termin wählen</option><option value="-">Noch offen lassen</option>{free.map(d => <optgroup key={d.date} label={slotLabel(d.times[0]!.id, 'de-DE').split(', ').slice(0, 2).join(', ')}>{d.times.map(t => <option key={t.id} value={t.id}>{slotLabel(t.id, 'de-DE')}</option>)}</optgroup>)}</select><button className="link" onClick={() => setMove(null)}>Abbrechen</button></div> : <button className="link" onClick={() => setMove(o.id)}>Termin ändern</button>)}
+          {active && (move === o.id ? <div className="acts"><select aria-label="Neuer Termin" disabled={busy} value="" onChange={e => { const s = e.target.value; setMove(null); void run(() => api.move(o.id, s === '-' ? '' : s)) }}><option value="">Neuen Termin wählen</option><option value="-">Noch offen lassen</option>{free.map(d => <optgroup key={d.date} label={slotLabel(d.times[0]!.id, 'de-DE').split(', ').slice(0, 2).join(', ')}>{d.times.map(t => <option key={t.id} value={t.id}>{slotLabel(t.id, 'de-DE')}{cal?.busy.includes(t.id) && ' (im Kalender belegt)'}</option>)}</optgroup>)}</select><button className="link" onClick={() => setMove(null)}>Abbrechen</button></div> : <button className="link" onClick={() => setMove(o.id)}>Termin ändern</button>)}
           {active && o.slot && o.slot.slice(0, 10) < readyOn(o) && <p className="warn">Achtung: Der Termin liegt vor dem {tag(readyOn(o))}. Erst dann ist alles verfügbar. Bitte den Termin ändern.</p>}
           {late && <p className="warn">Wartet seit über zwei Stunden auf eure SMS.</p>}
           {o.note && <p><small>Nachricht der Person:</small> „{o.note}“</p>}
@@ -97,6 +100,13 @@ export default function Seller({ api, sale: given, items: listed, rooms, back }:
     </>}
     {!api.demo && (pw ? <Password api={api} close={() => setPw(false)} /> : <p className="quiet"><button className="link" onClick={() => setPw(true)}>Passwort ändern</button></p>)}
   </div>
+}
+
+/** Wann die belegten Zeiten zuletzt aus dem Kalender kamen. age in Sekunden, null: noch nie. */
+function Synced({ age, unread }: { age: number | null; unread: number }) {
+  if (age === null) return <p className="stats"><small>Kalender: noch nicht abgeglichen. Käufer sehen alle freien Zeiten.</small></p>
+  const min = Math.floor(age / 60), when = min < 1 ? 'gerade eben' : min < 120 ? `vor ${min} Min.` : min < 2880 ? `vor ${Math.floor(min / 60)} Stunden` : `vor ${Math.floor(min / 1440)} Tagen`
+  return <div className="synced"><p className="stats"><small>Kalender zuletzt abgeglichen: {when}</small></p>{age > 7200 && <p className="warn">Der Abgleich hängt. Es gilt der letzte Stand. Was ihr seitdem eingetragen habt, sperrt noch keine Abholzeiten.</p>}{unread > 0 && <p className="warn">{unread === 1 ? '1 Termin oder eine Serie aus eurem Kalender konnte' : `${unread} Termine oder Serien aus eurem Kalender konnten`} nicht gelesen werden und {unread === 1 ? 'sperrt' : 'sperren'} keine Abholzeiten.</p>}</div>
 }
 
 /** Wie oft die Seite besucht wurde. Ein Gerät ist eine Person, eigene Geräte zählen nicht mit. */

@@ -167,6 +167,7 @@ begin
     select array_agg(h.item_id) into v_taken from public.holds h join jsonb_array_elements(p_lines) l on l ->> 'id' = h.item_id where h.order_id is distinct from p_id;
     if v_taken is not null then raise exception 'taken' using errcode = 'P0001'; end if;
     if v_slot <> '' then
+      if exists (select 1 from public.busy_slots where slot = v_slot) then raise exception 'slot' using errcode = 'P0001'; end if;
       insert into public.slots (slot, order_id) values (v_slot, p_id) on conflict (slot) do nothing;
       if not found then raise exception 'slot' using errcode = 'P0001'; end if;
     end if;
@@ -680,6 +681,45 @@ end $$;
 revoke execute on function public.seller_address(text), public.order_address(uuid) from public, anon, authenticated;
 grant execute on function public.order_address(uuid) to anon, authenticated;
 grant execute on function public.seller_address(text) to authenticated;
+
+-- Zeiten, zu denen die Verkäufer laut ihrem Kalender nicht können. Es steht nur die Uhrzeit hier, nie Titel, Ort oder Grund.
+-- Käufer bekommen die Zeiten über busy_feed, ohne zu sehen, warum etwas nicht geht. Schon vereinbarte Abholungen bleiben davon unberührt.
+create table if not exists public.busy_slots (slot text primary key);
+create table if not exists public.busy_sync (one boolean primary key default true check (one), at timestamptz not null);
+alter table public.busy_slots enable row level security;
+alter table public.busy_sync enable row level security;
+revoke all on public.busy_slots, public.busy_sync from public, anon, authenticated;
+
+alter table public.busy_sync add column if not exists unread int not null default 0; -- so viele Termine oder Serien ließen sich nicht lesen
+drop function if exists public.busy_set(text, text[]); -- frühere Fassung ohne diese Zahl
+
+-- Ersetzt den ganzen Bestand auf einmal, nur mit dem Kalenderschlüssel. Stimmt etwas nicht, bleibt der alte Stand. Vergangenes und zu Fernes wird weggelassen.
+create or replace function public.busy_set(p_key text, p_slots text[], p_unread int default 0) returns int language plpgsql security definer set search_path = '' as $$
+declare v int;
+begin
+  perform 1 from public.calendar_keys where hash = encode(sha256(convert_to(coalesce(p_key, ''), 'UTF8')), 'hex');
+  if not found then raise exception 'not allowed' using errcode = '42501'; end if;
+  if p_slots is null or cardinality(p_slots) > 5000 or exists (select 1 from unnest(p_slots) p where p is null or p !~ '^20[0-9]{2}-[01][0-9]-[0-3][0-9] [0-2][0-9]:(00|15|30|45)$') then raise exception 'slots' using errcode = '22023'; end if;
+  perform pg_advisory_xact_lock(hashtext('sale-busy'));
+  delete from public.busy_slots where slot <> all (p_slots);
+  insert into public.busy_slots (slot) select distinct p from unnest(p_slots) p where public.sale_slot(p) on conflict (slot) do nothing;
+  insert into public.busy_sync (at, unread) values (clock_timestamp(), least(greatest(coalesce(p_unread, 0), 0), 9999)) on conflict (one) do update set at = excluded.at, unread = excluded.unread;
+  select count(*) into v from public.busy_slots; return v;
+end $$;
+
+-- Als eine Liste, damit nie nur ein Teil ankommt.
+create or replace function public.busy_feed() returns text[] language sql stable security definer set search_path = '' as $$
+  select coalesce(array_agg(slot order by slot), '{}') from public.busy_slots
+$$;
+-- Für die Verkäufer dazu, vor wie vielen Sekunden zuletzt abgeglichen wurde. null: noch nie.
+create or replace function public.seller_busy() returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.is_seller() then raise exception 'not allowed' using errcode = '42501'; end if;
+  return jsonb_build_object('age', (select greatest(0, extract(epoch from now() - at))::int from public.busy_sync), 'unread', coalesce((select unread from public.busy_sync), 0), 'busy', public.busy_feed());
+end $$;
+revoke execute on function public.busy_set(text, text[], int), public.busy_feed(), public.seller_busy() from public, anon, authenticated;
+grant execute on function public.busy_set(text, text[], int), public.busy_feed() to anon, authenticated;
+grant execute on function public.seller_busy() to authenticated;
 
 -- Verkäufer ist nur, wer hier mit E-Mail genannt ist und sie bestätigt hat. Vor dem Ausführen eintragen, mehrere mit Komma trennen.
 -- Nur im SQL Editor eintragen, nie hier im Repository. Schon eingetragene Verkäufer bleiben unverändert.

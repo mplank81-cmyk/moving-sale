@@ -230,13 +230,15 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared,
   /** Eigenes Gebot, das schon bei den Verkäufern liegt. */
   const sentOffer = (id: string) => mine.orders.flatMap(o => { const s = states[o.id], l = o.lines.find(x => x.id === id && x.offer); return !l || o.unsure || s === null || (s && ((s.state !== 'new' && s.state !== 'confirmed') || s.lines[id] !== 'offer')) ? [] : [l.offer!] })[0]
   const toForm = () => { openList(); setTimeout(() => document.getElementById('name')?.scrollIntoView({ block: 'center' }), 80) }
-  // Liegt der gewählte Abholtermin nach dem letzten Tag, gilt er nicht mehr. Das sagen wir, bis ein neuer gewählt ist.
+  // Liegt der gewählte Abholtermin nach dem letzten Tag oder ist er inzwischen weg, gilt er nicht mehr. Das sagen wir, bis ein neuer gewählt ist.
   const [cut, setCut] = useState('')
   useEffect(() => {
-    if (left < 0 || !mine.slot || mine.slot.slice(0, 10) <= sale.lastDay) { if (mine.slot) setCut(''); return }
-    const text = `Our last day is now ${dayName(sale.lastDay)}. Your pickup time (${slotLabel(mine.slot)}) is no longer possible. Please pick another one.`
+    // Ist genau dieser Termin gerade unterwegs, hat ihn die eigene Reservierung belegt.
+    const past = mine.slot.slice(0, 10) > sale.lastDay, lost = booked.includes(mine.slot) && !mine.orders.some(o => o.slot === mine.slot)
+    if (left < 0 || !mine.slot || !(past || lost)) { if (mine.slot) setCut(''); return }
+    const text = !past ? `Your pickup time (${slotLabel(mine.slot)}) is no longer available. Please pick another one.` : `Our last day is now ${dayName(sale.lastDay)}. Your pickup time (${slotLabel(mine.slot)}) is no longer possible. Please pick another one.`
     setMine(m => ({ ...m, slot: '' })); setCut(text); if (!listOpen) say({ text, ms: 8000 }) // Im offenen Fenster steht es schon beim Termin.
-  }, [sale.lastDay, mine.slot, left < 0]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sale.lastDay, mine.slot, left < 0, booked, mine.orders]) // eslint-disable-line react-hooks/exhaustive-deps
   // Einmal um 15 Minuten verlängern: Frage zwei Minuten vor dem Ablauf, eine für alle, die etwa gleichzeitig ablaufen.
   const [nope, setNope] = useState<string[]>([]), [late, setLate] = useState<string[]>([]), [keeping, setKeeping] = useState(false)
   const takes = picks.filter(p => !p.offer && !later(p.id)).map(p => p.id), mineTo = (id: string) => { const c = shared?.carts[id]; return api && c?.mine && c.more && c.until > now ? c.until - now : null }
@@ -586,7 +588,7 @@ function ListDialog({ cut, recheck, refer, sale, items, picks, mine, setMine, se
         setMine(m => ({ ...m, ...(firm ? {} : { slot: '' }), picks: m.picks.filter(p => !ids.has(p.id)), orders: [{ ...order, code: r.code }, ...m.orders.filter(o => o.id !== id)] }))
         codes.current.push(r.code); return null
       }
-      setMine(m => ({ ...m, orders: m.orders.filter(o => o.id !== id) }))
+      setMine(m => ({ ...m, ...(r.error === 'slot' ? { slot: '' } : {}), orders: m.orders.filter(o => o.id !== id) }))
       if (r.error === 'taken') return `Someone was faster: ${(r.items ?? []).map(x => items.find(i => i.id === x)?.title ?? x).join(', ')}. ${nothing} ${!firm && sum.applied.length ? 'Your deal may no longer apply, so please check the total. Then tap' : 'Tap'} again to ${firm ? 'send' : 'reserve'} the rest.`
       if (r.error === 'busy') setByText(true)
       return firm && r.error !== 'limit' ? WHY[r.error].replace('Nothing has been reserved yet.', nothing) : WHY[r.error]

@@ -31,7 +31,7 @@ export type OrderAction = 'confirm' | 'release' | 'done' | 'undo'
 export interface Api {
   demo: boolean
   live(): Promise<Live>
-  /** Schon vergebene Abholzeiten. */
+  /** Abholzeiten, die nicht mehr gehen: vergeben oder laut Kalender der Verkäufer belegt. */
   slots(): Promise<string[]>
   /** null: Die Datenbank kennt noch keine gemeinsamen Zettel. */
   notes(): Promise<Notes | null>
@@ -48,6 +48,8 @@ export interface Api {
   address(id: string): Promise<string | null>
   /** Hinterlegte Abholadresse der Verkäufer, '' heißt keine. next speichert sie vorher, '' löscht sie. null: update-5.sql fehlt. */
   place(next?: string): Promise<string | null>
+  /** Belegte Zeiten aus dem Kalender. age: Sekunden seit dem letzten Abgleich, null heißt noch nie. unread: Termine oder Serien, die sich nicht lesen ließen. Insgesamt null: update-6.sql fehlt. */
+  busy(): Promise<{ age: number | null; busy: string[]; unread?: number } | null>
   signedIn(): boolean
   login(email: string, password: string): Promise<void>
   logout(): void
@@ -135,12 +137,18 @@ function rest(url: string, key: string): Api {
     return call<T>(path, body, await fresh())
   }
   const rpc = (f: string) => `/rest/v1/rpc/${f}`
-  let shared: boolean | null = null, walks = !navigator.webdriver, walker = '', pics: boolean | null = null, sorts: boolean | null = null, tells = true
+  let shared: boolean | null = null, walks = !navigator.webdriver, walker = '', pics: boolean | null = null, sorts: boolean | null = null, tells = true, blocks = true, busy = { at: 0, slots: [] as string[] }
+  // Der Kalender wird nur alle fünf Minuten abgeglichen, einmal je Minute nachsehen reicht. Nach einer Absage sofort wieder.
+  const taken = async () => {
+    if (blocks && Date.now() - busy.at > 55000) try { busy = { slots: await call<string[]>(rpc('busy_feed'), {}), at: Date.now() } } catch (e) { if (!(e instanceof ApiError)) throw e; if (e.code.includes('busy_feed')) blocks = false /* sonst gilt der letzte Stand */ }
+    return busy.slots
+  }
   setPhotoBase(`${url}/storage/v1/object/public/${PHOTOS}/`)
   return {
     demo: false,
     live: async () => Object.fromEntries((await call<{ item_id: string; state: 'held' | 'sold' }[]>('/rest/v1/holds?select=item_id,state')).map(h => [h.item_id, h.state])),
-    slots: async () => (await call<{ slot: string }[]>('/rest/v1/slots?select=slot')).map(s => s.slot),
+    slots: async () => { const [a, b] = await Promise.all([call<{ slot: string }[]>('/rest/v1/slots?select=slot'), taken()]); return [...a.map(s => s.slot), ...b] },
+    busy: async () => { try { return await seller<{ age: number | null; busy: string[]; unread?: number }>(rpc('seller_busy'), {}) } catch (e) { if (e instanceof ApiError && e.code.includes('seller_busy')) return null; throw e } },
     notes: async () => {
       if (shared === false) return null
       try { const n = await call<{ bids: Record<string, number[]>; offers?: Notes['offers']; carts: Notes['carts'] }>(rpc('notes_feed'), { p_bidder: who() }); shared = true
@@ -149,7 +157,7 @@ function rest(url: string, key: string): Api {
     bid: (item, amount) => call<boolean>(rpc('place_bid'), { p_bidder: who(), p_item: item, p_amount: amount }),
     hold: (item, on) => call<boolean | null>(rpc('hold_item'), { p_bidder: who(), p_item: item, p_on: on }),
     extend: ids => call<string[]>(rpc('extend_items'), { p_bidder: who(), p_items: ids }),
-    reserve: r => call<Result>(rpc('reserve'), { p_id: r.id, p_name: r.name, p_phone: r.phone, p_slot: r.slot, p_note: r.note, p_lines: r.lines, ...(shared === false ? {} : { p_bidder: who() }) }),
+    reserve: async r => { const x = await call<Result>(rpc('reserve'), { p_id: r.id, p_name: r.name, p_phone: r.phone, p_slot: r.slot, p_note: r.note, p_lines: r.lines, ...(shared === false ? {} : { p_bidder: who() }) }); if (!x.ok && x.error === 'slot') busy.at = 0; return x },
     cancel: id => call<boolean>(rpc('cancel_order'), { p_id: id }),
     mine: id => call<Mine | null>(rpc('my_order'), { p_id: id }),
     address: async id => { if (!tells) return null; try { return await call<string | null>(rpc('order_address'), { p_id: id }) } catch (e) { if (e instanceof ApiError && e.code.includes('order_address')) { tells = false; return null } throw e } },
@@ -273,6 +281,7 @@ export function demo(): Api {
     mine: async id => { const o = read().orders.find(x => x.id === id); return o ? { state: o.state, slot: o.slot, lines: Object.fromEntries(o.order_lines.map(l => [l.item_id, l.state])) } : null },
     address: async id => { const d = read(), o = d.orders.find(x => x.id === id); return isOpen(o) && o!.order_lines.some(l => l.state === 'held') ? d.address || null : null },
     place: async next => { if (next !== undefined) await act(d => { d.address = next.trim() }); return read().address ?? '' },
+    busy: async () => null,
     orders: async () => read().orders,
     order: (id, a) => act(d => {
       const o = get(d, id, a !== 'undo'), mine = Object.values(d.holds).filter(h => h.order === id)

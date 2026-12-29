@@ -60,7 +60,7 @@ test('Zwei Tabs: Reservierungen gehen nicht verloren', () => {
   expect(mergeOrders([o('a', { unsure: true })], [o('a', { unsure: true })], [o('a')])[0]!.unsure).toBeUndefined()
 })
 test('update.sql enthält genau die Funktionen aus setup.sql', () => {
-  const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), all = read('setup.sql'), parts = read('update.sql').match(/create or replace function[\s\S]*?\n(end )?\$\$;/g)!
+  const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), all = read('setup.sql').split('\n').filter(l => !/^ .*busy_slots where slot = v_slot/.test(l)).join('\n') /* kommt erst mit update-6.sql */, parts = read('update.sql').match(/create or replace function[\s\S]*?\n(end )?\$\$;/g)!
   expect(parts).toHaveLength(16); for (const p of parts) expect(all).toContain(p); expect(read('update.sql')).not.toMatch(/drop |truncate|(into|update|from|table) public\.sellers\s*(\(|set|;)|alter table (?!public\.\w+ (add column if not exists|enable row level security))/i)
 })
 test('update-2.sql steht genauso in setup.sql und ändert nichts Bestehendes', () => {
@@ -80,6 +80,13 @@ test('update-4.sql steht genauso in setup.sql und ändert nichts Bestehendes', (
 test('update-5.sql steht genauso in setup.sql, ändert nichts Bestehendes und enthält keine Adresse', () => {
   const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), five = read('update-5.sql'), block = five.slice(five.indexOf('-- Abholadresse, höchstens'), five.indexOf('notify pgrst'))
   expect(block.length).toBeGreaterThan(1500); expect(read('setup.sql')).toContain(block); expect(five).not.toMatch(/\bdrop |truncate|(insert into|update|delete from|alter table) public\.(sellers|orders|order_lines|holds|slots|carts|bids|calendar_keys|item_photos|item_order)\b/i)
+})
+test('update-6.sql steht genauso in setup.sql und ändert nichts Bestehendes', () => {
+  const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), six = read('update-6.sql'), at = six.indexOf('create or replace function public.reserve('), block = six.slice(six.indexOf('-- Zeiten, zu denen'), six.indexOf('-- Wie bisher, neu ist nur')), fn = six.slice(at, six.indexOf('notify pgrst')).trim()
+  expect(block.length).toBeGreaterThan(2000); expect(read('setup.sql')).toContain(block); expect(fn.length).toBeGreaterThan(4000); expect(read('setup.sql')).toContain(fn)
+  // reserve() unterscheidet sich von der bisherigen Fassung nur in der einen Prüfung.
+  expect(read('update.sql')).toContain(fn.split('\n').filter(l => !l.includes('busy_slots')).join('\n'))
+  expect(six.replace(fn, '').replace('drop function if exists public.busy_set(text, text[]);', '')).not.toMatch(/\bdrop |truncate|(insert into|update|delete from|alter table) public\.(sellers|orders|order_lines|holds|slots|carts|bids|calendar_keys|item_photos|item_order|pickup_address)\b/i)
 })
 const TODAY = '2027-01-02'
 describe('Letzter Verkaufstag', () => {
