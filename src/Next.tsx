@@ -48,7 +48,7 @@ export function freeHeight(W: number, H: number, pill: { w: number; h: number },
 /** Kleine Pille am rechten Rand: weiter in den nächsten Raum, am Ende zur Liste. */
 export function Next({ to, show, top, go, close, picked, list, all }: { to: { name: string; n: number } | null; show: boolean; /** Höhe der Mitte in Bildpunkten, passend zur halben Größe der Pille. */ top: (pill: { w: number; h: number }) => number; go: (byKey: boolean) => void; close: () => void; /** Etwas auf der eigenen Liste. */ picked: boolean; list: () => void; all: () => void }) {
   const [y, setY] = useState<number | null>(null), box = useRef<HTMLDivElement>(null); useLayoutEffect(() => { const b = box.current; if (show && b) setY(top({ w: b.offsetWidth / 2, h: b.offsetHeight / 2 })) }, [show, to?.name]) // eslint-disable-line react-hooks/exhaustive-deps
-  return <div className="next" role="status" style={y === null ? undefined : { top: y }}>{show && <div className="pill" ref={box}>
+  return <div className="ahead" role="status" style={y === null ? undefined : { top: y }}>{show && <div className="pill" ref={box}>
     {to ? <button type="button" className="on" onClick={e => go(e.detail === 0)}><b>Next: {to.name} <span aria-hidden="true">→</span></b><small>{to.n} {to.n === 1 ? 'item' : 'items'}</small></button>
       : <div className="on"><b>You’ve seen every room</b><button type="button" className="link" onClick={picked ? list : all}>{picked ? 'See my list' : 'All items'}</button></div>}
     <button type="button" className="nx" aria-label="Hide this hint" onClick={close}>×</button></div>}</div>

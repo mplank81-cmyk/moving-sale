@@ -52,6 +52,7 @@ try {
     is('Weg ist weg, Rest bleibt reservierbar', await l.locator('.mine li', { hasText: 'Reserved by someone else' }).count() === 1); await l.screenshot({ path: 'tests/output/reserve-taken.png' }); await send(l); is('Rest reserviert', await won(l) === 1); void w
   }
   { const t = await a.locator('dialog .order').first().textContent(); is('Bestätigung sagt, wie es weitergeht, Käufer muss nichts senden', /Code [0-9A-F]{5}/.test(t) && /Nothing to send/.test(t) && /We text you at \(\d{3}\) \d{3}-\d{4}/.test(t) && !(await a.locator('dialog .order .send').count()), t) }
+  { const r = await a.locator('dialog .order').first().evaluate(o => { const n = o.querySelector('.next').getBoundingClientRect(), b = o.getBoundingClientRect(); return n.top >= b.top && n.bottom <= b.bottom && n.left >= b.left && n.right <= b.right && getComputedStyle(o.querySelector('.next')).position === 'static' }); is('„You’re all set“ steht im Kasten, nicht darüber', r) }
   await a.screenshot({ path: `tests/output/reserved-${mode}.png` })
   await a.reload(); await a.waitForSelector('h1'); await a.click('header .btn.note'); is('Reservierung bleibt nach Neuladen', await won(a) === 1); await a.click('dialog [aria-label=Close]')
 
