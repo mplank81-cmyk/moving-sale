@@ -1,3 +1,4 @@
+import { freeHeight, nextRoom } from './Next'
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { GROUPS, PER_SHELF, groupOf, route } from './tour'
@@ -28,4 +29,13 @@ describe('Führung', () => {
     const items = (JSON.parse(readFileSync('public/data/items.json', 'utf8')) as Item[]).filter(i => !(i as { credit?: string }).credit).map(i => ({ ...i, ...plan.items?.[i.id] })), s = route(plan.rooms, items, [])
     for (const r of new Set(items.filter(i => i.status === 'available').map(i => i.room))) expect(s.some(x => x.kind === 'room' && x.room === r), r).toBe(true)
   })
+})
+it('Nächster Raum: Reihenfolge der Tour, vom jetzigen aus weiter, leere und besuchte übersprungen', () => {
+  const R = (id: string, x: number, type = 'living') => ({ id, name: id, type, x, z: 0, w: 2, d: 2 }) as Plan['rooms'][number], rooms = [R('entry', 0, 'hall'), R('a', 2), R('b', 4), R('c', 6), R('leer', 8), R('g', 1, 'garage')]
+  const I = (room: string, status = 'available') => ({ id: room, title: room, room, place: 'floor', price: 5, status, h: 1, ar: 1, mode: 'cutout' }) as Item, items = [I('c'), I('a'), I('g'), I('b'), I('leer', 'sold')]
+  expect(nextRoom(rooms, items, 'a', ['a'])).toEqual({ all: ['a', 'b', 'c', 'g'], next: 'b' }); expect(nextRoom(rooms, items, 'b', ['b', 'c']).next).toBe('g'); expect(nextRoom(rooms, items, 'g', ['g', 'b']).next).toBe('a')
+  expect(nextRoom(rooms, items, 'leer', []).next).toBe('a'); expect(nextRoom(rooms, items, 'a', ['b', 'c', 'g']).next).toBeNull()
+})
+it('Die Pille weicht Preisschildern am rechten Rand aus', () => {
+  expect(freeHeight([], 390, 600)).toBe(.5); expect(freeHeight([{ x: 50, y: 300 }], 390, 600)).toBe(.5); expect(freeHeight([{ x: 350, y: 300 }], 390, 600)).not.toBe(.5); expect(freeHeight([.5, .42, .58, .34, .66, .26].map(k => ({ x: 350, y: 600 * k })), 390, 600)).toBeGreaterThan(0)
 })

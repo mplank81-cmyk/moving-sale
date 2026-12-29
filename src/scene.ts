@@ -619,6 +619,8 @@ export class Scene {
     if (n.price?.material === m) return
     n.price?.removeFromParent(); n.price = new THREE.Sprite(m); n.price.renderOrder = 4; n.price.visible = false; this.scene.add(n.price)
   }
+  /** Wo gerade Preisschilder und „Open“-Schilder im Bild sind. */
+  tags() { return [...[...this.nodes.values()].map(n => n.price), ...this.hints.map(h => h.s)].flatMap(s => (s?.visible ? [this.project(s.getWorldPosition(new THREE.Vector3()))] : [])) }
   /** Wie viel steckt wo? Schlüssel: Raum und Bereich, getrennt mit |. */
   setStash(stash: Record<string, number>) {
     for (const h of this.hints) { h.s.removeFromParent(); h.s.material.map?.dispose(); h.s.material.dispose() }

@@ -18,7 +18,10 @@ function start() {
   // Die Handschrift der Post-its muss vor dem ersten Zeichnen geladen sein.
   const font = Promise.race([document.fonts.load('700 40px Kalam'), new Promise(r => setTimeout(r, 1500))]).catch(() => null)
   Promise.all([get<Sale>('sale'), get<Item[]>('items'), get<Plan>('plan'), font])
-    .then(async ([sale, raw, plan]) => { const items = withPlaces(raw, plan), api = connect(sale.backend); if (location.hash !== '#seller') api?.visit()
+    .then(async ([sale, raw, given]) => {
+      // So heißt der Raum für Besucher. Die Kennung bleibt.
+      const plan: Plan = { ...given, rooms: given.rooms.map(r => (r.id === 'bedroom2' ? { ...r, name: 'Kids’ room' } : r)) }
+      const items = withPlaces(raw, plan), api = connect(sale.backend); if (location.hash !== '#seller') api?.visit()
       // Vor dem ersten Bild wissen, was gelöscht ist. Höchstens zwei Sekunden warten, danach kommt es von selbst nach.
       const edits = await Promise.race([api?.photos().catch(() => null), new Promise<null>(r => setTimeout(() => r(null), 2000))]) ?? [], off = removed(edits)
       root.render(<Safe sale={sale} items={items.filter(i => !off.has(i.id))}><App first={edits as Edit[]} sale={sale} items={items} plan={plan} api={api} /></Safe>) })

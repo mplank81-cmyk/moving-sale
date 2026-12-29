@@ -1,4 +1,5 @@
 import { LOGIN } from './keys'
+import { Next, freeHeight, nextRoom, useNext } from './Next'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Item, Plan, Sale } from './types'
 import { arrange, ordered, type Placed } from './placement'
@@ -135,6 +136,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
     setMine(m => { const hit = m.orders.filter(o => o.unsure && states[o.id]), ids = new Set(hit.flatMap(o => o.lines.map(l => l.id))); return { ...m, slot: hit.some(o => o.slot && o.slot === m.slot) ? '' : m.slot, picks: m.picks.filter(p => !ids.has(p.id)), orders: m.orders.flatMap(o => (!o.unsure ? [o] : states[o.id] ? [{ ...o, unsure: undefined }] : lostOrder(o) ? [] : [o])) } })
   }, [states, mine.orders]) // eslint-disable-line react-hooks/exhaustive-deps
   const own = useMemo(() => new Set(mine.orders.flatMap(o => { const s = states[o.id]; if (o.unsure && !s) return []; return o.lines.filter(l => (s === undefined || s === false ? !l.offer : s?.lines[l.id] === 'held')).map(l => l.id) })), [mine.orders, states])
+  const toItems = () => listTop.current?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth' })
   const openList = () => { void sync(); dialog.current?.showModal(); setListOpen(true) }
   const [toast, say] = useState<Toast | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => say(null), toast.ms); return () => clearTimeout(t) }, [toast])
@@ -255,7 +257,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
     <header>
       <a className="brand" href="https://roombye.com/" aria-label="Roombye, our homepage" title="roombye.com"><svg viewBox="0 0 540 182" fill="none" stroke="currentColor" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><g transform="rotate(-4 270 91)"><path d="M12 87C-1 42 138 -2 123 47C116 70 75 81 52 81M76 33Q55 73 36 124M52 81C94 76 67 155 117 103" /><path d="M144 76C128 55 98 125 125 121C153 117 157 63 144 76Q141 93 174 78C148 102 158 136 182 114C202 95 194 62 182 75Q178 94 216 73L201 119C223 76 250 49 234 96L226 119C246 83 273 49 257 99C242 148 294 98 314 41C329 -5 302 8 284 81C264 169 325 101 319 79C315 62 302 90 342 75C318 139 353 129 379 74C365 134 336 187 318 162C302 139 392 112 408 96C442 59 400 65 394 100C388 141 455 118 513 67" /></g></svg></a>
       <div><h1>{sale.title}</h1><p>{!items.length ? '' : left < 0 ? 'This sale has ended.' : left === 0 ? 'Last day today.' : `${left} ${left === 1 ? 'day' : 'days'} left.`}<span className="wide"> Local pickup, pay when you collect.</span></p>{!!sale.home?.length && <ul className="home">{sale.home.map(h => <li key={h}>{h}</li>)}</ul>}</div>
-      <button className="btn all" onClick={() => listTop.current?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth' })}>All items <span>{items.length}</span></button>
+      <button className="btn all" onClick={toItems}>All items <span>{items.length}</span></button>
       <button className="btn note" onClick={openList}>My list <b>{open.length}</b>{soon && <span className="timer">{soon.text}</span>}</button>
       {(api || down) && <a className="login" href={LOGIN ?? '#seller'} aria-label="Seller login" title="Seller login"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" /></svg><span>Seller login</span></a>}
     </header>
@@ -263,7 +265,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
     {gone.some(g => g.id !== item?.id) && <p className="sample" role="status">{ranOut(gone.filter(g => g.id !== item?.id), items)} <button className="link" onClick={() => setGone([])}>OK</button></p>}
     {hash.startsWith('item-') && !item && <p className="sample" role="status">This item is no longer available. Have a look around, there is more to find. <button className="link" onClick={() => go('')}>OK</button></p>}
     <div className={`view ${item ? 'has-item' : ''}`} ref={top}>
-      <Stage others={crowd.others} lastDay={sale.lastDay} plan={plan} items={items} room={room} item={item} notes={notes} go={go} names={names} offers={offers} takeSet={takeSet} />
+      <Stage others={crowd.others} lastDay={sale.lastDay} plan={plan} items={items} room={room} item={item} notes={notes} go={go} names={names} offers={offers} takeSet={takeSet} picked={picks.length > 0} openList={openList} showAll={toItems} />
       {item && <Detail key={item.id} item={item} pick={picks.find(p => p.id === item.id)} set={p => setPick(item.id, p)} close={() => go(item.room)} openList={openList} roomName={names[item.room] ?? ''} reserve={!!api} mine={own.has(item.id)} sale={sale} cart={cart(item.id)} bids={bidsOn(item)} time={clockOf(endOf(picks.find(p => p.id === item.id) ?? { id: '' }))} gone={gone.find(x => x.id === item.id)?.offer} timed={!!shared?.timed} over={left < 0} shared={!!shared} offers={offers.filter(o => o.ids.includes(item.id))} takeSet={takeSet} />}
     </div>
     </div>
@@ -308,7 +310,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
   </>
 }
 
-function Stage({ others, lastDay, plan: given, items, room, item, notes, go, names, offers, takeSet }: { /** Andere Besucher, die gerade da sind. */ others: Stroller[]; lastDay: string; offers: Offered[]; takeSet: (o: Offered) => Promise<string>; plan: Plan; items: Item[]; room: string | null; item: Item | null; notes: Record<string, string | null>; go: (h: string) => void; names: Record<string, string> }) {
+function Stage({ picked, openList, showAll, others, lastDay, plan: given, items, room, item, notes, go, names, offers, takeSet }: { picked: boolean; openList: () => void; showAll: () => void; /** Andere Besucher, die gerade da sind. */ others: Stroller[]; lastDay: string; offers: Offered[]; takeSet: (o: Offered) => Promise<string>; plan: Plan; items: Item[]; room: string | null; item: Item | null; notes: Record<string, string | null>; go: (h: string) => void; names: Record<string, string> }) {
   const [narrow] = useState(() => window.matchMedia('(max-width: 640px) and (orientation: portrait)').matches), plan = useMemo(() => (narrow ? { rooms: given.rooms.map(r => (r.narrow ? { ...r, ...r.narrow } : r)) } : given), [given, narrow])
   const host = useRef<HTMLDivElement>(null), scene = useRef<Scene | null>(null)
   const [gl] = useState(webgl), [closets, setClosets] = useState<Record<string, boolean>>({}), [zoneAt, setZoneAt] = useState<Record<string, string | undefined>>({}), [pages, setPages] = useState<Record<string, number>>({})
@@ -363,7 +365,7 @@ function Stage({ others, lastDay, plan: given, items, room, item, notes, go, nam
   const lead = (t: Playing | null) => { sent.current = ''; if (!t || t.stops[t.at]!.kind === 'end') { setClosets({}); scene.current?.focusItem(null) } if (item && t?.on) go(item.room); setTour(t) }
   const begin = (want: Group[]) => {
     wish.current = want; const t: Playing = { stops: route(plan.rooms, items, want, ordered, i => { const r = plan.rooms.find(x => x.id === i.room), side = layouts[i.room]?.findIndex(l => l.some(x => x.item.id === i.id)) ?? 0, p = layouts[i.room]?.[side]?.find(x => x.item.id === i.id); return r && p ? { x: r.x + p.spot.x + side * 50, z: r.z + p.spot.z } : null }), at: 0, on: true }; if (!t.stops.length) return
-    setClosets({}); sent.current = ''; const s = scene.current; s?.tour(true)
+    clearInterval(hopping.current); setClosets({}); sent.current = ''; const s = scene.current; s?.tour(true)
     if (room || !s) return setTour(t)
     setWalking(true); void s.welcome().then(ok => { setWalking(false); if (ok) setTour(t); else s.tour(false) })
   }
@@ -414,8 +416,18 @@ function Stage({ others, lastDay, plan: given, items, room, item, notes, go, nam
   // Rundgang: erst zur Eingangstür, dann in den ersten Raum.
   const [walking, setWalking] = useState(false)
   const enter = (id: string) => { const s = scene.current; if (!s) return go(id); setWalking(true); void s.welcome().then(ok => { setWalking(false); if (ok) act.current.go(id) }) }
+  // Weiter zum nächsten Raum: dieselbe ruhige Fahrt wie in der Tour. Wer selbst eingreift, übernimmt sofort.
+  const onward = useNext(scene, room, !!item || reel || !!tour || walking || asking || !!(room && closets[room])), { all, next } = useMemo(() => nextRoom(plan.rooms, items, room, onward.seen), [plan, items, room, onward.seen]), hopping = useRef(0)
+  const land = () => { if (!hopping.current) return; clearInterval(hopping.current); hopping.current = 0; scene.current?.tour(false) }
+  const hop = (id: string, byKey: boolean) => {
+    const s = scene.current; if (byKey) host.current?.querySelector('canvas')?.focus({ preventScroll: true })
+    if (s && !calm) { clearInterval(hopping.current); s.tour(true); const t0 = performance.now(); hopping.current = window.setInterval(() => { const t = performance.now() - t0; if (t > 12000 || (t > 500 && s.rest < .02)) land() }, 100) }
+    go(id)
+  }
+  useEffect(() => () => clearInterval(hopping.current), [])
+  const pinch = useRef(0), wide = (e: React.TouchEvent) => Math.hypot(e.touches[0]!.clientX - e.touches[1]!.clientX, e.touches[0]!.clientY - e.touches[1]!.clientY)
   const tabs = useRef<HTMLElement>(null)
-  useEffect(() => { const t = tabs.current, b = t?.querySelector<HTMLElement>('[aria-pressed=true]'); if (t && b) t.scrollLeft = b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2 }, [room])
+  useEffect(() => { const t = tabs.current, b = t?.querySelector<HTMLElement>('[aria-pressed=true]'); if (t && b) t.scrollTo({ left: b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2, behavior: calm ? 'auto' : 'smooth' }) }, [room, calm])
   const store = (id: string | null) => {
     const r = plan.rooms.find(x => x.id === id), name = r?.theme === 'kids' ? 'shelves' : r?.type === 'kitchen' ? 'cabinet' : r && spotsOf(r).spots.some(s => s.kind === 'closet') ? 'closet' : 'shelf'
     return { name, doored: name !== 'shelves' && fixturesOf(r ?? plan.rooms[0]!).some(f => f.kind === 'closet' && !f.bare) }
@@ -425,19 +437,21 @@ function Stage({ others, lastDay, plan: given, items, room, item, notes, go, nam
     <nav className="rooms" ref={tabs} aria-label="Rooms">
       <button aria-pressed={!room} onClick={() => free('')}>Whole apartment</button>
       {gl && !tour && !walking && !!items.length && <button className="playtour" onClick={() => { if (item) go(item.room); setAsking(true) }}>▶ Tour</button>}
-      {shown.map(r => <button key={r.id} aria-pressed={room === r.id} onClick={() => free(r.id)}>{r.name}{count(r.id) > 0 && <> <span>{count(r.id)}</span></>}</button>)}
+      {shown.map(r => <button key={r.id} aria-pressed={room === r.id} onClick={() => free(r.id)}>{r.name}{count(r.id) > 0 && <> <span>{count(r.id)}</span></>}{onward.seen.includes(r.id) && room !== r.id && <i role="img" aria-label="visited">✓</i>}</button>)}
     </nav>
-    {gl ? <div className={`canvas guided ${tour?.on && stop?.kind === 'close' ? 'leaving' : ''}`} ref={host} onPointerDownCapture={() => { pause(); if (tour) scene.current?.reveal(null) }} onWheelCapture={pause} onKeyDownCapture={pause} onPointerUp={e => { if (room && e.target instanceof HTMLCanvasElement) setMoved(true) }}>
+    {gl ? <div className={`canvas guided ${tour?.on && stop?.kind === 'close' ? 'leaving' : ''}`} ref={host} onPointerDownCapture={() => { land(); pause(); if (tour) scene.current?.reveal(null) }} onWheelCapture={e => { land(); pause(); if (e.deltaY > 0) onward.early() }} onKeyDownCapture={() => { land(); pause() }}
+      onTouchStartCapture={e => { pinch.current = e.touches.length === 2 ? wide(e) : 0 }} onTouchMoveCapture={e => { if (pinch.current && e.touches.length === 2 && pinch.current - wide(e) > 30) { pinch.current = 0; onward.early() } }} onPointerUp={e => { if (room && e.target instanceof HTMLCanvasElement) setMoved(true) }}>
       {room && !item && !moved && !reel && !tour && <p className="tip">Drag to look around. Tap the floor to walk.</p>}
       {!room && !walking && shown.map(r => labels[r.id] && <button key={r.id} className="label" style={{ transform: `translate(-50%,-50%) translate(${labels[r.id]!.x}px,${labels[r.id]!.y}px)` }} onClick={() => free(r.id)}>{names[r.id]} <span>{count(r.id)}</span></button>)}
       {reel && <Carousel key={`${room}-${zoneAt[room!] ?? ''}`} zone={zoneAt[room!]} flow={reeled ? { on: !!tour?.on && !item && stop?.kind === 'reel', at: id => setTour(t => { const k = t ? t.stops.findIndex(x => x.kind === 'reel' && x.id === id) : -1; return t && k >= 0 && t.on ? { ...t, at: k } : t }), end: jump } : null} items={stash} at={item?.id ?? (stop?.kind === 'reel' && stop.room === room ? stop.id : null)} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? `./photos/${i.id}.webp` : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} offers={offers} takeSet={takeSet} />}
+      <Next to={next ? { name: names[next] ?? '', n: count(next) } : null} show={onward.show && all.length > 1} top={() => { const s = scene.current, h = host.current; return s && h ? freeHeight(s.tags(), h.clientWidth, h.clientHeight) : .5 }} go={k => next && hop(next, k)} close={onward.close} picked={picked} list={openList} all={showAll} />
       <div className="over">
         {!!closet && !item && !reel && !tour?.on && <button className="btn" onClick={() => toggle(room!)}>{doored ? `Open ${what} (${closet} inside)` : `Browse ${what} (${closet})`}</button>}
         {room && !item && !tour?.on && layouts[room]!.length > 1 && <button className="btn" onClick={() => setPages(p => ({ ...p, [room]: (page + 1) % layouts[room]!.length }))}>More items ({page + 1} of {layouts[room]!.length})</button>}
       </div>
-      <Suspense><Guide scene={scene} rooms={plan.rooms} room={room} open={asking} setOpen={setAsking} play={begin} busy={!!item || reel || !!tour} walking={walking} enter={enter} lastDay={lastDay} items={items} seen={room ? (layouts[room]![page] ?? []).filter(p => p.spot.kind !== 'closet' && p.item.status === 'available').map(p => p.item) : []} closet={{ n: stash.filter(i => i.status === 'available').length, what: doored ? what === 'shelf' ? 'closet' : what : what, doored, open: !!room && isOpen(room) }} go={go} toggle={toggle} /></Suspense>
+      <Suspense><Guide more={!!next} scene={scene} rooms={plan.rooms} room={room} open={asking} setOpen={setAsking} play={begin} busy={!!item || reel || !!tour} walking={walking} enter={enter} lastDay={lastDay} items={items} seen={room ? (layouts[room]![page] ?? []).filter(p => p.spot.kind !== 'closet' && p.item.status === 'available').map(p => p.item) : []} closet={{ n: stash.filter(i => i.status === 'available').length, what: doored ? what === 'shelf' ? 'closet' : what : what, doored, open: !!room && isOpen(room) }} go={go} toggle={toggle} /></Suspense>
       {others.length > 0 && !item && !reel && <p className="here">{others.length === 1 ? '1 other person is' : `${others.length} other people are`} looking around</p>}
-      {!reel && !walking && <div className="zoom"><button aria-label={room ? 'Step forward' : 'Zoom in'} onClick={() => scene.current?.zoom(.75)}>+</button><button aria-label={room ? 'Step back' : 'Zoom out'} onClick={() => scene.current?.zoom(1.33)}>−</button></div>}
+      {!reel && !walking && <div className="zoom"><button aria-label={room ? 'Step forward' : 'Zoom in'} onClick={() => scene.current?.zoom(.75)}>+</button><button aria-label={room ? 'Step back' : 'Zoom out'} onClick={() => { scene.current?.zoom(1.33); onward.early() }}>−</button></div>}
     </div> : <p className="nogl">Your browser cannot show the 3D view. All items are in the list below.</p>}
     {tour && !item && <Suspense><TourBar real={real} tour={tour} set={lead} rooms={plan.rooms} items={items} what={store} show={id => { scene.current?.tour(false); go(`item-${id}`) }} again={() => { setTour(null); begin(wish.current) }} /></Suspense>}
   </div>
