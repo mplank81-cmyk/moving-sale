@@ -1,5 +1,5 @@
 import { LOGIN } from './keys'
-import { Next, freeHeight, nextRoom, useNext } from './Next'
+import { Next, apart, freeHeight, nextRoom, useNext } from './Next'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Item, Plan, Sale } from './types'
 import { arrange, ordered, type Placed } from './placement'
@@ -434,9 +434,8 @@ function Stage({ picked, openList, showAll, others, lastDay, plan: given, items,
   const shown = plan.rooms.filter(r => r.id === room || items.some(i => i.room === r.id))
   // Hinweis zur Bedienung, bis man sich einmal bewegt hat.
   const [moved, setMoved] = useState(false)
-  // Rundgang: erst zur Eingangstür, dann in den ersten Raum.
+  // Tour von der Übersicht aus: erst zur Eingangstür, dann in den ersten Raum.
   const [walking, setWalking] = useState(false)
-  const enter = (id: string) => { const s = scene.current; if (!s) return go(id); setWalking(true); void s.welcome().then(ok => { setWalking(false); if (ok) act.current.go(id) }) }
   // Weiter zum nächsten Raum: dieselbe ruhige Fahrt wie in der Tour. Wer selbst eingreift, übernimmt sofort.
   const onward = useNext(scene, room, !!item || reel || !!tour || walking || asking || !!(room && closets[room])), { all, next } = useMemo(() => nextRoom(plan.rooms, items, room, onward.seen), [plan, items, room, onward.seen]), hopping = useRef(0)
   const land = () => { if (!hopping.current) return; clearInterval(hopping.current); hopping.current = 0; scene.current?.tour(false) }
@@ -463,7 +462,7 @@ function Stage({ picked, openList, showAll, others, lastDay, plan: given, items,
     {gl ? <div className={`canvas guided ${tour?.on && stop?.kind === 'close' ? 'leaving' : ''}`} ref={host} onPointerDownCapture={() => { land(); pause(); if (tour) scene.current?.reveal(null) }} onWheelCapture={e => { land(); pause(); if (e.deltaY > 0) onward.early() }} onKeyDownCapture={() => { land(); pause() }}
       onTouchStartCapture={e => { pinch.current = e.touches.length === 2 ? wide(e) : 0 }} onTouchMoveCapture={e => { if (pinch.current && e.touches.length === 2 && pinch.current - wide(e) > 30) { pinch.current = 0; onward.early() } }} onPointerUp={e => { if (room && e.target instanceof HTMLCanvasElement) setMoved(true) }}>
       {room && !item && !moved && !reel && !tour && <p className="tip">Drag to look around. Tap the floor to walk.</p>}
-      {!room && !walking && shown.map(r => labels[r.id] && <button key={r.id} className="label" style={{ transform: `translate(-50%,-50%) translate(${labels[r.id]!.x}px,${labels[r.id]!.y}px)` }} onClick={() => free(r.id)}>{names[r.id]} <span>{count(r.id)}</span></button>)}
+      {!room && !walking && apart(shown.flatMap(r => { const l = labels[r.id], n = `${names[r.id]} ${count(r.id)}`; return l ? [{ ...l, r, w: narrow ? n.length * 6.1 + 26 : n.length * 7.6 + 32 }] : [] }), narrow ? 33 : 37).map(({ r, x, y }) => <button key={r.id} className="label" style={{ transform: `translate(-50%,-50%) translate(${x}px,${y}px)` }} onClick={() => free(r.id)}>{names[r.id]} <span>{count(r.id)}</span></button>)}
       {reel && <Carousel key={`${room}-${zoneAt[room!] ?? ''}`} zone={zoneAt[room!]} flow={reeled ? { on: !!tour?.on && !item && stop?.kind === 'reel', at: id => setTour(t => { const k = t ? t.stops.findIndex(x => x.kind === 'reel' && x.id === id) : -1; return t && k >= 0 && t.on ? { ...t, at: k } : t }), end: jump } : null} items={stash} at={item?.id ?? (stop?.kind === 'reel' && stop.room === room ? stop.id : null)} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? `./photos/${i.id}.webp` : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} offers={offers} takeSet={takeSet} />}
       <Next to={next ? { name: names[next] ?? '', n: count(next) } : null} show={onward.show && all.length > 1} top={pill => {
         const s = scene.current, h = host.current; if (!s || !h) return 0
@@ -474,7 +473,7 @@ function Stage({ picked, openList, showAll, others, lastDay, plan: given, items,
         {!!closet && !item && !reel && !tour?.on && <button className="btn" onClick={() => toggle(room!)}>{doored ? `Open ${what} (${closet} inside)` : `Browse ${what} (${closet})`}</button>}
         {room && !item && !tour?.on && layouts[room]!.length > 1 && <button className="btn" onClick={() => setPages(p => ({ ...p, [room]: (page + 1) % layouts[room]!.length }))}>More items ({page + 1} of {layouts[room]!.length})</button>}
       </div>
-      <Suspense><Guide more={!!next} scene={scene} rooms={plan.rooms} room={room} open={asking} setOpen={setAsking} play={begin} busy={!!item || reel || !!tour} walking={walking} enter={enter} lastDay={lastDay} items={items} seen={room ? (layouts[room]![page] ?? []).filter(p => p.spot.kind !== 'closet' && p.item.status === 'available').map(p => p.item) : []} closet={{ n: stash.filter(i => i.status === 'available').length, what: doored ? what === 'shelf' ? 'closet' : what : what, doored, open: !!room && isOpen(room) }} go={go} toggle={toggle} /></Suspense>
+      <Suspense><Guide more={!!next} scene={scene} rooms={plan.rooms} room={room} open={asking} setOpen={setAsking} play={begin} busy={!!item || reel || !!tour} walking={walking} lastDay={lastDay} items={items} seen={room ? (layouts[room]![page] ?? []).filter(p => p.spot.kind !== 'closet' && p.item.status === 'available').map(p => p.item) : []} closet={{ n: stash.filter(i => i.status === 'available').length, what: doored ? what === 'shelf' ? 'closet' : what : what, doored, open: !!room && isOpen(room) }} go={go} toggle={toggle} /></Suspense>
       {others.length > 0 && !item && !reel && <p className="here">{others.length === 1 ? '1 other person is' : `${others.length} other people are`} looking around</p>}
       {!reel && !walking && <div className="zoom"><button aria-label={room ? 'Step forward' : 'Zoom in'} onClick={() => scene.current?.zoom(.75)}>+</button><button aria-label={room ? 'Step back' : 'Zoom out'} onClick={() => { scene.current?.zoom(1.33); onward.early() }}>−</button></div>}
     </div> : <p className="nogl">Your browser cannot show the 3D view. All items are in the list below.</p>}

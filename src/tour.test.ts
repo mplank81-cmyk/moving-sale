@@ -1,4 +1,4 @@
-import { freeHeight, nextRoom, type Box } from './Next'
+import { apart, freeHeight, nextRoom, type Box } from './Next'
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { GROUPS, PER_SHELF, groupOf, route, shown } from './tour'
@@ -44,4 +44,8 @@ it('Die Pille weicht Artikeln, Preisschildern und Knöpfen aus', () => {
 it('Der Plan für Besucher ändert nur den Namen, nichts geht verloren', () => {
   const s = shown(plan); expect(s.rooms.find(r => r.id === 'bedroom2')!.name).toBe('Kids’ room'); expect(Object.keys(plan.items ?? {}).length).toBeGreaterThan(0)
   expect({ ...s, rooms: s.rooms.map((r, k) => ({ ...r, name: plan.rooms[k]!.name })) }).toEqual(plan)
+})
+it('Raumschilder überdecken sich nicht, freie bleiben, wo sie sind', () => {
+  const l = (x: number, y: number) => ({ x, y, w: 100 }); expect(apart([l(50, 50), l(300, 50)], 30)).toEqual([l(50, 50), l(300, 50)])
+  const r = apart([l(80, 60), l(50, 50), l(60, 72)], 30).sort((a, b) => a.y - b.y); expect(r[1]!.y - r[0]!.y).toBeGreaterThanOrEqual(30); expect(r[0]!.y).toBe(50)
 })

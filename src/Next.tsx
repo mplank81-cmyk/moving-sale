@@ -45,6 +45,17 @@ export function freeHeight(W: number, H: number, pill: { w: number; h: number },
   return best
 }
 
+/** Raumschilder in der Übersicht, die sich überdecken, rücken etwas nach oben oder unten, damit man jedes antippen kann. w: geschätzte Breite, h: Höhe, beides in Bildpunkten. */
+export function apart<T extends { x: number; y: number; w: number }>(labels: T[], h: number): T[] {
+  const out: T[] = []
+  for (const l of [...labels].sort((a, b) => a.y - b.y)) {
+    const clear = (y: number) => !out.some(o => Math.abs(o.x - l.x) < (o.w + l.w) / 2 && Math.abs(o.y - y) < h - .5)
+    const y = [l.y, ...out.flatMap(o => [o.y - h, o.y + h])].filter(y => clear(y) && Math.abs(y - l.y) < h * 1.3).sort((a, b) => Math.abs(a - l.y) - Math.abs(b - l.y))[0] ?? l.y
+    out.push({ ...l, y })
+  }
+  return out
+}
+
 /** Kleine Pille am rechten Rand: weiter in den nächsten Raum, am Ende zur Liste. */
 export function Next({ to, show, top, go, close, picked, list, all }: { to: { name: string; n: number } | null; show: boolean; /** Höhe der Mitte in Bildpunkten, passend zur halben Größe der Pille. */ top: (pill: { w: number; h: number }) => number; go: (byKey: boolean) => void; close: () => void; /** Etwas auf der eigenen Liste. */ picked: boolean; list: () => void; all: () => void }) {
   const [y, setY] = useState<number | null>(null), box = useRef<HTMLDivElement>(null); useLayoutEffect(() => { const b = box.current; if (show && b) setY(top({ w: b.offsetWidth / 2, h: b.offsetHeight / 2 })) }, [show, to?.name]) // eslint-disable-line react-hooks/exhaustive-deps
