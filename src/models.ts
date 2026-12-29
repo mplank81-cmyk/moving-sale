@@ -5,7 +5,7 @@ import type { Kit } from './decor'
  * Maße in Metern. Ursprung: Mitte der Standfläche auf dem Boden. Die Vorderseite zeigt nach +z.
  * Ein Modell zeigt nur, was zum Artikel gehört, und nie einen besseren Zustand als das Foto.
  */
-export interface Model { w: number; d: number; h: number; /** Steht frei im Raum, man geht darum herum. Alles andere hat eine Rückseite und steht gerade vor einer Wand. */ free?: boolean; /** Liegt flach, die Höhe am Artikel meint dann die Länge. */ lies?: boolean; build(k: Kit): void }
+export interface Model { w: number; d: number; h: number; /** Steht frei im Raum, man geht darum herum. Alles andere hat eine Rückseite und steht gerade vor einer Wand. */ free?: boolean; /** Liegt flach, die Höhe am Artikel meint dann die Länge. */ lies?: boolean; /** Höhe der Fläche, auf der etwas liegen kann, wenn sie unter der Gesamthöhe liegt: beim Bett die Matratze. */ seat?: number; build(k: Kit): void }
 
 const BLACK = '#2a2c2f', STEEL = '#b9bec3'
 type P3 = readonly [number, number, number]
@@ -415,6 +415,24 @@ export const MODELS: Record<string, Model> = {
     for (const [x, y] of [[-.1, .35], [.08, .5], [-.05, .68], [.1, .82], [-.1, .98], [.06, .24], [.05, 1.08]] as const) for (const s of [-1, 1]) k.ball(.02, x + s * .015, y, .016, '#eef1ea', 1.3, .8, .15, 1)
     for (const s of [-1, 1]) k.rod([s * .1, .02, -.045], [s * .14, 1.3, -.045], .011, '#d6d9dc')
     k.box(.26, .2, .03, 0, 1.19, -.02, '#e4e4e0', .01); k.tube([[.08, 1.2, .02], [-.05, 1, .024], [.05, .8, .024], [.02, .6, .024]], .005, '#f2f2ee')
+  } },
+
+  /** 290: King-Size-Bettgestell aus schwarzem Metallrohr, Kopfteil mit zwei Querstreben, niedriges Fußteil. Matratze und Kissen in Weiß sind nur Kulisse und gehören nicht dazu. */
+  kingbed: { w: 1.95, d: 2.06, h: 1.1, seat: .56, build(k) {
+    const X = .95, Z = 1.0
+    for (const s of [-1, 1]) { k.box(.045, 1.1, .045, s * X, 0, -Z, BLACK, .004); k.box(.045, .44, .045, s * X, 0, Z, BLACK, .004); k.box(.04, .3, .04, s * X, 0, 0, BLACK, .004); k.box(.035, .09, 2 * Z, s * X, .26, 0, BLACK, .003) }
+    for (const y of [.26, .8, 1.04]) k.box(2 * X, y < .5 ? .09 : .04, .035, 0, y, -Z, BLACK, .003)
+    k.box(2 * X, .09, .035, 0, .26, Z, BLACK, .003); k.box(.04, .3, .04, 0, 0, Z, BLACK, .004); k.box(.035, .05, 2 * Z, 0, .27, 0, BLACK, .003)
+    // Kulisse: Matratze und zwei Kissen
+    k.box(1.86, .24, 1.96, 0, .32, 0, '#f7f5f1', .05); for (const s of [-1, 1]) k.box(.62, .12, .38, s * .43, .54, -.72, '#fbfaf7', .05)
+  } },
+
+  /** 291: schmale Kommode mit schwarzem Metallrahmen, brauner Platte und vier Stoffschubladen in dunklem Braun. */
+  fabricdresser: { w: .46, d: .3, h: .95, build(k) {
+    const brown = '#6b4630'
+    for (const x of [-.215, .215]) for (const z of [-.135, .135]) k.box(.022, .92, .022, x, 0, z, BLACK, .003)
+    k.box(.44, .82, .27, 0, .08, -.005, '#2e2a28', .004); k.box(.47, .025, .31, 0, .925, 0, '#7a5236', .004)
+    for (let i = 0; i < 4; i++) { const y = .1 + i * .2; k.box(.4, .185, .014, 0, y, .135, brown, .006); k.box(.12, .012, .014, 0, y + .11, .146, '#1f2022', .004) }
   } },
 }
 

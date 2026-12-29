@@ -50,7 +50,7 @@ export function fixedSpots(items: readonly Item[], room: RoomSpots): Map<string,
   for (const i of mine) {
     const s = out.get(i.id)!; if (s.y > 0) continue
     const under = mine.find(o => { const m = modelOf(o), t = out.get(o.id)!; return o !== i && !!m && !m.free && m.h < 1.3 && t.y === 0 && Math.abs(s.x - t.x) < t.maxW / 2 && Math.abs(s.z - t.z) < (t.deep ?? t.maxW) / 2 })
-    if (under) out.set(i.id, { ...s, y: modelOf(under)!.h, kind: 'surface' })
+    if (under) { const m = modelOf(under)!; out.set(i.id, { ...s, y: m.seat ?? m.h, kind: 'surface' }) }
   }
   return out
 }

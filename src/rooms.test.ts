@@ -14,7 +14,7 @@ interface Box { x0: number; x1: number; z0: number; z1: number; y0: number; y1: 
 const cross = (a: Box, b: Box, gap = 0) => a.x0 < b.x1 - gap && b.x0 < a.x1 - gap && a.z0 < b.z1 - gap && b.z0 < a.z1 - gap && a.y0 < b.y1 - .01 && b.y0 < a.y1 - .01
 /** Standfläche und Höhe eines Artikels mit festem Platz. */
 const spotOf = (i: Item) => fixedSpots(all.filter(o => o.room === i.room), spotsOf(room(i.room))).get(i.id)!
-function boxOf(i: Item): Box { const s = spotOf(i), side = !s.deep && !!((i.at!.r ?? 0) % 180), d0 = s.deep ?? Math.min(s.maxW, .12), w = side ? d0 : s.maxW, d = side ? s.maxW : d0; return { x0: s.x - w / 2, x1: s.x + w / 2, z0: s.z - d / 2, z1: s.z + d / 2, y0: s.y, y1: s.y + s.maxH, name: `#${i.id} ${i.title}` } }
+function boxOf(i: Item): Box { const s = spotOf(i), side = !s.deep && !!((i.at!.r ?? 0) % 180), d0 = s.deep ?? Math.min(s.maxW, .12), w = side ? d0 : s.maxW, d = side ? s.maxW : d0; return { x0: s.x - w / 2, x1: s.x + w / 2, z0: s.z - d / 2, z1: s.z + d / 2, y0: s.y, y1: s.y + (modelOf(i)?.seat ?? s.maxH), name: `#${i.id} ${i.title}` } }
 /** Der Raum samt Nischen, die zu ihm gehören. */
 const parts = (r: RoomDef) => [r, ...plan.rooms.filter(x => x.partOf === r.id)]
 const fixed = all.filter(i => i.at)

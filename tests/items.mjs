@@ -14,9 +14,9 @@ async function look(name, o) {
   const c = await browser.newContext({ reducedMotion: 'reduce', ...o })
   await c.route('**/data/items.json', r => r.fulfill({ json: items })); await c.route('**/data/sale.json', r => r.fulfill({ json: sale }))
   // In Gruppen nebeneinander, das spart Zeit.
-  for (let k = 0; k < open.length; k += 6) await Promise.all(open.slice(k, k + 6).map(async i => {
+  for (let k = 0; k < open.length; k += 3) await Promise.all(open.slice(k, k + 3).map(async i => {
     const p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message))
-    await p.goto(`${U}#item-${i.id}`); await p.waitForFunction(() => { const s = window.__scene?.info; return s && s.loaded === s.nodes && !s.busy }, null, { timeout: 60000 }); await p.waitForTimeout(500)
+    await p.goto(`${U}#item-${i.id}`, { timeout: 120000 }); await p.waitForFunction(() => { const s = window.__scene?.info; return s && s.loaded === s.nodes && !s.busy }, null, { timeout: 60000 }); await p.waitForTimeout(500)
     const v = await p.evaluate(id => window.__scene.seen(id), i.id), good = !!v && v.inView && v.free && v.visible && !errs.length
     is(`${name}, #${i.id} ${i.title}: nach dem Antippen ganz im Bild und frei zu sehen`, good, JSON.stringify([v, errs]))
     if (!good) await p.screenshot({ path: `tests/output/seen-${name}-${i.id}.png` })

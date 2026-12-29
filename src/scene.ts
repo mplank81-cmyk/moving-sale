@@ -353,7 +353,7 @@ export class Scene {
   private askew(n: Node3): Pose | null {
     const c = this.center(n), s = n.solid!, big = Math.max(s.w, s.d, n.size.y), asp = this.cam.aspect, tv = Math.tan(THREE.MathUtils.degToRad(25)), dist = Math.max(.75, big * 1.45 / 2 / tv / Math.min(1, asp * 1.1))
     const walls = this.solids.filter(w => !(c.x > w.x0 && c.x < w.x1 && c.z > w.z0 && c.z < w.z1)), up = n.flat ? .75 : .32
-    for (const k of [1, .85, .7]) for (const a of [.5, -.5, .3, -.3]) {
+    for (const k of [1, .85, .7, .55, .45]) for (const a of [.5, -.5, .3, -.3, .8, -.8]) {
       const d = dist * k, x = c.x + Math.sin(s.r + a) * d, z = c.z + Math.cos(s.r + a) * d
       if (!this.standable(x, z) || this.inFurniture(x, z) || walls.some(w => crosses(w, c.x, c.z, x, z)) || this.between(n, x, z).length) continue
       const p = new THREE.Vector3(x, Math.min(2.2, c.y + d * up + .1), z)
