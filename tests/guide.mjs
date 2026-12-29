@@ -15,7 +15,7 @@ async function run(name, o, many = true) {
   await c.route('**/data/items.json', r => r.fulfill({ json: many ? items.concat(more) : items })); await c.route('**/data/sale.json', r => r.fulfill({ json: sale })); await c.route(/\/(photos|cut|full)\//, r => r.fulfill({ path: `public/cut/${pic}` }))
   const p = await c.newPage(), t = (n, v, i) => is(`${name}: ${n}`, v, i); p.on('pageerror', e => errs.push(e.message)); await p.goto(U)
   await p.waitForSelector('.gme'); await p.waitForTimeout(1800)
-  t('sauberer Start ohne Auswahlfenster', !(await p.locator('.guides').count()) && /January 10.*tap me/is.test(await p.locator('.gsay').innerText()))
+  t('sauberer Start ohne Auswahlfenster', !(await p.locator('.guides').count()) && /I am Roomby.*January 10.*show you around/is.test(await p.locator('.gsay').innerText()))
   t('Figur steht unten links', await p.evaluate(() => { const a = document.querySelector('.gme').getBoundingClientRect(), b = document.querySelector('.canvas').getBoundingClientRect(); return a.left - b.left < 40 && b.bottom - a.bottom < 40 }))
   await p.locator('.gme').click(); await p.waitForSelector('.guides'); t('sieben Figuren', await p.locator('.guides li').count() === 7)
   const inside = s => p.evaluate(q => { const a = document.querySelector(q)?.getBoundingClientRect(), b = document.querySelector('.canvas').getBoundingClientRect(); return !!a && a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom }, s)
@@ -53,12 +53,12 @@ async function run(name, o, many = true) {
   }
   t('Jubel am Ende', /all the stars/.test(await p.locator('.gsay').innerText())); await p.screenshot({ path: `tests/output/guide-${name}.png` })
   await p.goto(`${U}#item-g0`); await p.reload(); await p.waitForSelector('.detail'); t('macht der Artikelkarte Platz', !(await p.locator('.guide').count()))
-  await p.goto(U); await p.reload(); await p.waitForSelector('.gme'); t('Figur gemerkt', /Honey/.test(await p.locator('.gsay').innerText()))
+  await p.goto(U); await p.reload(); await p.waitForSelector('.gme'); t('Roomby begrüßt immer', /I am Roomby/.test(await p.locator('.gsay').innerText())); t('zwei Wege: Tour oder überspringen', (await p.locator('.gsay div button').allInnerTexts()).join('|') === '▶ Start the tour|Skip and explore'); await p.locator('.gsay .btn', { hasText: 'Start the tour' }).click(); t('Figur gemerkt', /Honey/.test(await p.locator('.guides li [aria-pressed=true]').innerText())); await p.locator('.guides .gx').click(); await p.locator('.gsay .link', { hasText: 'Skip' }).click(); await p.waitForFunction(r => location.hash === `#${r}`, rooms[0]); t('Überspringen: gleich im Raum, ohne Auswahl', !(await p.locator('.guides').count())); await p.waitForTimeout(600); t('und die Figur bleibt still', !(await p.locator('.gsay').isVisible())); t('geführt von der gewählten Figur', /Honey/.test(await p.locator('.gme').getAttribute('aria-label'))); await p.goto(U); await p.reload(); await p.waitForSelector('.gsay')
   // Unterwegs etwas anderes antippen: Der Rundgang drängt sich nicht vor.
   if (!o.reducedMotion) { await p.locator('.gme').click(); await p.locator('.guides .link', { hasText: 'on my own' }).click(); await p.waitForTimeout(500); await p.locator('.rooms button', { hasText: 'Kitchen' }).click(); await p.waitForTimeout(6000); t('eigene Wahl gewinnt', await p.evaluate(() => location.hash) === `#${rooms[1]}`) } else await p.locator('.rooms button', { hasText: 'Kitchen' }).click()
   t('Sterne gemerkt', (await p.locator('.gcount').innerText()).includes(`${total}/${total}`))
   await p.reload(); await p.waitForSelector('.gme'); t('neu geladen beginnt es vorn', await p.evaluate(() => !location.hash.slice(1)))
-  await p.locator('.gsay .link', { hasText: 'Tour' }).click(); await p.locator('.guides .link', { hasText: 'Turn the guide off' }).click(); t('ausschaltbar', !(await p.locator('.guide').count()) && await p.locator('.getguide').isVisible())
+  await p.locator('.gsay .btn', { hasText: 'Start the tour' }).click(); await p.locator('.guides .link', { hasText: 'Turn the guide off' }).click(); t('ausschaltbar', !(await p.locator('.guide').count()) && await p.locator('.getguide').isVisible())
   await p.reload(); await p.waitForSelector('.getguide'); t('bleibt aus', !(await p.locator('.guides').count())); t('Aus heißt aus, keine Einladung', !(await p.locator('.gsay').count())); t('keine Fehler', !errs.length, errs.join()); await c.close()
 }
 /** Leerer Schrank geht auf, sagt ehrlich, dass nichts drin ist. Voller Schrank öffnet sich über die Figur. */

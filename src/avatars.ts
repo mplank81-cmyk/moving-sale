@@ -54,7 +54,7 @@ const ART: Record<string, (u: string) => string> = {
 }
 export interface Guide { id: string; name: string; what: string; move: string; hi: string }
 export const GUIDES: Guide[] = [
-  { id: 'cozy', name: 'Cozy', what: 'little house', move: 'wobble', hi: 'Welcome! I am Cozy. Shall I show you around?' },
+  { id: 'cozy', name: 'Roomby', what: 'little house', move: 'wobble', hi: 'Welcome! I am Roomby. Shall I show you around?' },
   { id: 'clover', name: 'Clover', what: 'bunny', move: 'hop', hi: 'Hi, I am Clover! Hop along, I will show you around.' },
   { id: 'honey', name: 'Honey', what: 'bear', move: 'wobble', hi: 'Hello, I am Honey. Come on in and look around with me!' },
   { id: 'fig', name: 'Fig', what: 'baby dragon', move: 'fly', hi: 'Hi, I am Fig! I am small, but I know every corner.' },

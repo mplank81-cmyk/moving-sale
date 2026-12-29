@@ -25,23 +25,23 @@ const starRooms = (rooms: Plan['rooms'], items: Item[]) => { const rank = ['livi
 export function Guide({ scene, rooms, room, busy, walking, enter, items, seen, closet, lastDay, go, toggle, open, setOpen, play: tourOn }: { /** Auswahl offen: Was suchst du, und wer führt? */ open: boolean; setOpen: (o: boolean) => void; play: (want: Group[]) => void; scene: RefObject<Scene | null>; rooms: Plan['rooms']; room: string | null; /** Artikel oder Schrank offen: Platz machen. */ busy: boolean; /** Läuft gerade von der Übersicht zur Eingangstür. */ walking: boolean; /** Zur Eingangstür und dann in diesen Raum. */ enter: (room: string) => void; items: Item[]; /** Artikel, die gerade frei im Raum stehen. */ seen: Item[]; closet: { n: number; what: string; /** Hat Türen, lässt sich also auch leer öffnen. */ doored: boolean; open: boolean }; lastDay: string; go: (h: string) => void; toggle: (room: string) => boolean }) {
   const [me, setMe] = useState(load), [want, setWant] = useState<Group[]>([]), [step, setStep] = useState(0), [note, setNote] = useState<string | null>(null), [quiet, setQuiet] = useState(false), [greeted, setGreeted] = useState(false), [full, setFull] = useState(false)
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(me)) } catch { /* nur Komfort */ } }, [me])
-  // Vor der Auswahl winkt die erste Figur.
-  const fresh = me.id === undefined, g = GUIDES.find(x => x.id === me.id) ?? (fresh && !room ? GUIDES[0] : undefined), game = !!me.game
+  // Am Eingang begrüßt immer die Hauptfigur Roomby (GUIDES[0]), danach führt die gewählte Figur.
+  const fresh = me.id === undefined, invite = !room && !greeted && !walking, g = me.id === null ? undefined : !room && (fresh || invite) ? GUIDES[0] : GUIDES.find(x => x.id === me.id), game = !!me.game
   const stars = useMemo(() => starRooms(rooms, items), [rooms, items]), found = stars.filter(s => me.stars.includes(s)).length, hidden = game && !!room && stars.includes(room) && !me.stars.includes(room)
   const visited = useRef(new Set<string>()); if (room) visited.current.add(room)
   // Rundgang: erst die wichtigsten Räume.
   const tour = [...stars.map(s => rooms.find(r => r.id === s)!), ...rooms.filter(r => !stars.includes(r.id))]
   const next = tour.find(r => r.name && r.id !== room && !visited.current.has(r.id) && items.some(i => i.room === r.id && i.status === 'available')) ?? (game ? tour.find(r => r.id !== room && stars.includes(r.id) && !me.stars.includes(r.id)) : undefined)
-  const onward: Tip = next ? { say: room ? `Next stop: ${next.name}!` : `Tap any room to walk right in. Shall we start in the ${next.name.toLowerCase()}?`, act: { label: 'Let’s go', run: () => go(next.id) } }
+  const onward: Tip = next ? { say: room ? `Next stop: ${next.name}!` : `Tap any room to walk right in. Shall we start in the ${next.name.toLowerCase()}?`, act: { label: 'Take me there', run: () => go(next.id) } }
     : { say: game ? 'You have seen it all! Did you like something? Show it to a grown-up.' : 'You have seen it all! Tap anything you like for a closer look.', ...(room && { act: { label: 'Whole apartment', run: () => go('') } }) }
   const play = (yes: boolean) => { setMe(m => ({ ...m, game: yes })); setOpen(false); setStep(0); setQuiet(false); setNote(yes ? `Yay! I hid ${stars.length === 1 ? 'a star' : `${stars.length} stars`} in these rooms. Look around and tap them!` : null) }
   const ask: Tip[] = me.game === undefined && stars.length ? [{ say: 'For kids: do you want to play a game? Find the hidden stars!', act: { label: 'Yes, let’s play', run: () => play(true) }, no: { label: 'No, just looking', run: () => play(false) } }] : []
   const tips: Tip[] = !g ? [] : !room ? [onward, { say: 'You can open closets and cabinets, too. Tap them and peek inside!' }, ...(game && found < stars.length ? [{ say: `${stars.length - found} of my stars ${stars.length - found === 1 ? 'is' : 'are'} still hiding. Can you help me look?` }] : [])]
     : [...ask, ...(closet.n && !closet.open ? [{ say: closet.doored ? `Let’s open the ${closet.what}! ${closet.n} ${closet.n === 1 ? 'thing' : 'things'} inside.` : `Let’s look through the ${closet.what}! ${closet.n} ${closet.n === 1 ? 'thing' : 'things'} here.`, at: { closet: room }, act: { label: closet.doored ? 'Open it' : 'Show me', run: () => void toggle(room) } }] : []), ...seen.slice(0, 1).map(look), ...(hidden ? [{ say: 'A star is hiding in this room. Drag to look around!', at: { star: room } }] : []), ...seen.slice(1, 5).map((i, k) => look(i, k + 1)), ...(!closet.n && closet.doored && !closet.open ? [{ say: `This ${closet.what} opens, too. Try it!`, at: { closet: room }, act: { label: 'Open it', run: () => { toggle(room); setNote('Nothing in here yet. We are still adding things!') } } }] : []), onward]
   function look(i: Item, k: number): Tip { return { say: `${LOOK[k % LOOK.length]} ${short(i.title)}`, at: { item: i.id }, act: { label: 'Show me', run: () => go(`item-${i.id}`) } } }
-  const invite = !room && !greeted && !walking, start = () => setOpen(true)
+  const start = () => setOpen(true), skipped = useRef(false)
   const tip = tips[step % (tips.length || 1)], at = note || !room ? undefined : tip?.at
-  useEffect(() => { setStep(0); setNote(null); setQuiet(false); setFull(false); if (room) setGreeted(true) }, [room])
+  useEffect(() => { setStep(0); setNote(null); setQuiet(skipped.current); setFull(false); if (room) { setGreeted(true); skipped.current = false } }, [room])
   // Nach dem Schließen eines Artikels geht es mit dem nächsten Hinweis weiter.
   const was = useRef(false)
   useEffect(() => { if (was.current && !busy) { setQuiet(false); setNote('Nice, right? There is more to see!') } was.current = busy }, [busy])
@@ -87,30 +87,32 @@ export function Guide({ scene, rooms, room, busy, walking, enter, items, seen, c
   const pick = (id: string | null) => { setMe(m => ({ ...m, id })); if (id === null) setOpen(false); setQuiet(false); setNote(null); setStep(0) }
   // Ohne Auswahl führt die erste Figur.
   const own = () => { setMe(m => ({ ...m, id: m.id ?? GUIDES[0]!.id })); setOpen(false) }, alone = () => { own(); if (!room && !greeted) enter(next?.id ?? stars[0] ?? rooms[0]!.id) }
+  /** Ohne Tour und ohne Weg zur Haustür gleich in den ersten Raum. Die Figur bleibt still, bis man sie antippt. */
+  const skip = () => { own(); skipped.current = true; go(next?.id ?? stars[0] ?? rooms[0]!.id) }
   const groups = GROUPS.map(x => ({ ...x, n: items.filter(i => i.status === 'available' && groupOf(i) === x.id).length })).filter(x => x.n), wish = want.filter(w => groups.some(x => x.id === w))
 
   if (open) return <section className="guides" aria-labelledby="guides">
     <button type="button" className="gx" aria-label="Close" onClick={() => setOpen(false)}>×</button>
     <h2 id="guides">What are you looking for?</h2><p>Pick as many as you like, or none to see it all.</p>
     <div className="cats">{groups.map(x => <button type="button" key={x.id} aria-pressed={wish.includes(x.id)} onClick={() => setWant(w => (w.includes(x.id) ? w.filter(y => y !== x.id) : [...w, x.id]))}><i aria-hidden="true">{x.icon}</i> {x.name} <span>{x.n}</span></button>)}</div>
-    <div className="goes"><button type="button" className="btn note play" disabled={!groups.length} onClick={() => { own(); tourOn(wish) }}>▶ Play the tour <small>about {minutes(route(rooms, items, wish))} min</small></button>
-      <button type="button" className="link" onClick={alone}>Look around on my own</button></div>
     <h3>Who shows you around?</h3>
     <ul>{GUIDES.map((x, k) => <li key={x.id}><button type="button" className={x.move} aria-pressed={me.id ? me.id === x.id : !k} onClick={() => pick(x.id)}><Art id={x.id} /><b>{x.name}</b></button></li>)}</ul>
     {!fresh && !!stars.length && <button type="button" className="link" onClick={() => play(!game)}>{game ? 'Stop the star game' : 'For kids: play the star game'}</button>}
     {me.id !== null && <button type="button" className="link" onClick={() => pick(null)}>{g && !fresh ? 'Turn the guide off' : 'No guide, thanks'}</button>}
+    <div className="goes"><button type="button" className="btn note play" disabled={!groups.length} onClick={() => { own(); tourOn(wish) }}>▶ Play the tour <small>about {minutes(route(rooms, items, wish))} min</small></button>
+      <button type="button" className="link" onClick={alone}>Look around on my own</button></div>
   </section>
   if (busy) return null
   if (!g) return <button type="button" className="getguide" aria-label="Pick a guide who shows you around" onClick={() => setOpen(true)}><Art id="cozy" /></button>
-  const day = until(lastDay), text = walking ? (fresh ? 'Follow me!' : `${g.name} here. Follow me to the front door!`) : invite ? (fresh ? `Hey! ${day ? `Everything has to go by ${day}, so be quick! ` : ''}Tap me and I will show you around.` : `Hey, it is me, ${g.name}! ${day ? `Everything has to go by ${day}. ` : ''}Tap me and I will show you around.`) : note ?? tip?.say
-  const act: Act | undefined = invite ? { label: 'Let’s go', run: start } : note || walking ? undefined : tip?.act, shy = quiet && !invite && !walking
+  const day = until(lastDay), text = walking ? (fresh ? 'Follow me!' : `${g.name} here. Follow me to the front door!`) : invite ? `Hi, I am ${g.name}! ${day ? `Everything has to go by ${day}. ` : ''}Shall I show you around?` : note ?? tip?.say
+  const act: Act | undefined = invite ? { label: '▶ Start the tour', run: start } : note || walking ? undefined : tip?.act, shy = quiet && !invite && !walking
   return <div className={`guide ${room ? 'in' : ''}`} ref={root}>
     {hidden && <button type="button" className="gstar" ref={star} aria-label="A star! Collect it" onClick={collect}><i>★</i></button>}
     <button type="button" className="gme" ref={body} aria-label={invite ? 'Start the tour' : `${g.name}, your guide. Next hint`} disabled={walking} onClick={more}>
       <span className={`turn ${invite ? 'come' : ''}`}><span className={`${g.move} ${invite || walking ? 'hello wave' : note ? 'cheer' : at ? 'point' : quiet ? '' : 'hello'} ${note && game && found === stars.length ? 'dance' : ''}`}><Art id={g.id} /></span></span></button>
     {at && !at.star && <span className="ghand" ref={hand} aria-hidden="true"><i dangerouslySetInnerHTML={{ __html: HAND }} /></span>}
     <div className={`gsay ${invite ? 'come' : walking ? 'going' : ''}`} role="status" ref={say} hidden={shy}>{!shy && <><p>{text}</p>
-      {!walking && <div>{act && <button type="button" className="btn note" onClick={act.run}>{act.label}</button>}{asking && !invite ? <button type="button" className="link" onClick={tip!.no!.run}>{tip!.no!.label}</button> : <>{!invite && (full || !room) && <button type="button" className="link" onClick={more}>Next</button>}{!(invite && fresh) && (full || !room) && <button type="button" className="link" aria-label="Guided tour and change guide" onClick={() => setOpen(true)}>▶ Tour</button>}</>}</div>}
+      {!walking && <div>{act && <button type="button" className="btn note" onClick={act.run}>{act.label}</button>}{asking && !invite ? <button type="button" className="link" onClick={tip!.no!.run}>{tip!.no!.label}</button> : <>{!invite && (full || !room) && <button type="button" className="link" onClick={more}>Next</button>}{invite ? <button type="button" className="link" onClick={skip}>Skip and explore</button> : (full || !room) && <button type="button" className="link" aria-label="Guided tour and change guide" onClick={() => setOpen(true)}>▶ Tour</button>}</>}</div>}
       {!invite && !walking && <button type="button" className="gx" aria-label="Hide this message" onClick={() => { if (asking) play(false); setQuiet(true) }}>×</button>}</>}</div>
     {game && !invite && !walking && <span className="gcount" role="img" aria-label={`${found} of ${stars.length} stars found`}>★ {found}/{stars.length}</span>}
   </div>
