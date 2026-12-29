@@ -1,3 +1,4 @@
+import { LOGIN } from './keys'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Item, Plan, Sale } from './types'
 import { arrange, ordered, type Placed } from './placement'
@@ -74,6 +75,7 @@ export function App({ sale, items: listed, plan, api }: { sale: Sale; items: Ite
   useEffect(() => { if (!api || hash === 'seller') return; const f = () => { if (!document.hidden) void api.photos().then(e => { if (e) setEdits(o => (JSON.stringify(o) === JSON.stringify(e) ? o : e)) }, () => { /* dann die ursprünglichen */ }) }; f(); const t = setInterval(f, 60000); return () => clearInterval(t) }, [api, hash === 'seller']) // eslint-disable-line react-hooks/exhaustive-deps
   const pictured = useMemo(() => edited(listed, edits), [listed, edits])
   const items = useMemo(() => pictured.map(i => { const s = live[i.id]; return !s || i.status === 'sold' ? i : { ...i, status: s === 'sold' ? 'sold' as const : 'pending' as const } }), [pictured, live])
+  if (hash === 'seller' && LOGIN) return <div className="seller"><h1>Anmelden</h1><p>Zur Sicherheit geht das nur auf der anderen Adresse des Verkaufs. <a href={LOGIN}>Zur Anmeldung</a></p><p><button className="link" onClick={() => go('')}>Zur Verkaufsseite</button></p></div>
   if (hash === 'seller' && api) return <Suspense fallback={<p className="boot">…</p>}><Seller api={api} sale={sale} items={listed} rooms={plan.rooms} back={() => { void refresh(); go('') }} /></Suspense>
   return <Shop {...{ sale, items, plan, hash, go, refresh, booked, shared }} api={online ? api : null} down={!!api && !online} />
 }
@@ -255,7 +257,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
       <div><h1>{sale.title}</h1><p>{!items.length ? '' : left < 0 ? 'This sale has ended.' : left === 0 ? 'Last day today.' : `${left} ${left === 1 ? 'day' : 'days'} left.`}<span className="wide"> Local pickup, pay when you collect.</span></p>{!!sale.home?.length && <ul className="home">{sale.home.map(h => <li key={h}>{h}</li>)}</ul>}</div>
       <button className="btn all" onClick={() => listTop.current?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth' })}>All items <span>{items.length}</span></button>
       <button className="btn note" onClick={openList}>My list <b>{open.length}</b>{soon && <span className="timer">{soon.text}</span>}</button>
-      {(api || down) && <a className="login" href="#seller" aria-label="Seller login" title="Seller login"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" /></svg><span>Seller login</span></a>}
+      {(api || down) && <a className="login" href={LOGIN ?? '#seller'} aria-label="Seller login" title="Seller login"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" /></svg><span>Seller login</span></a>}
     </header>
     {down && <p className="sample">Reservations are not available right now. You can still send us your list as a message.</p>}
     {gone.some(g => g.id !== item?.id) && <p className="sample" role="status">{ranOut(gone.filter(g => g.id !== item?.id), items)} <button className="link" onClick={() => setGone([])}>OK</button></p>}

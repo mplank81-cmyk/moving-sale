@@ -1,4 +1,4 @@
-import { keyAt } from './keys'
+import { keyAt, loginAt } from './keys'
 import { edited, picsOf } from './pics'
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
@@ -84,6 +84,9 @@ test('Fotos: gelöschte weg, neue hinten, nie ganz ohne', () => {
 })
 test('Schlüssel im Browser: unter /1001/ mit Nummer, sonst wie bisher', () => {
   expect(keyAt('/1001/', 'x')).toBe('1001:x'); expect(keyAt('/1001/index.html', 'x')).toBe('1001:x'); for (const p of ['', '/', '/bidhouse/', '/1001', '/model/1001/', '/10a/']) expect(keyAt(p, 'x')).toBe('x')
+})
+test('Anmeldung nur auf der eigenen Adresse', () => {
+  for (const h of ['roombye.com', 'www.roombye.com']) expect(loginAt(h)).toBe('https://moving-sale.snipandgo.workers.dev/#seller'); for (const h of ['', 'localhost', 'moving-sale.snipandgo.workers.dev', 'falschroombye.com', 'roombye.com.example']) expect(loginAt(h)).toBeNull()
 })
 test('Suche', () => { const i = it('07', { title: 'Oak desk', tags: ['table', 'office'] }); expect(matches(i, 'desk office')).toBe(true); expect(matches(i, 'desks')).toBe(true); expect(matches(i, 'sofa')).toBe(false); expect(matches(i, '')).toBe(true) })
 describe('Anordnung', () => {
