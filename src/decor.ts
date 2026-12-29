@@ -58,6 +58,8 @@ export class Kit {
 export interface Decor { /** Immer sichtbar. */ always: Kit; /** Nur innen, bei raumhohen Wänden. */ high: Kit; /** Hängelampen einzeln, damit keine direkt vor der Nase hängt. */ lamps: { kit: Kit; x: number; z: number }[] }
 
 /** Wandfarben der Raumarten (wie in scene.ts). Kulisse nimmt diesen Ton auf und ist nur etwas dunkler: So bleibt sie im Hintergrund. */
+/** Gedeckte, warme Töne für die Kulisse: deutlich zu sehen, aber matter als jeder Artikel. */
+const T = { sage: '#9db59a', terra: '#c98a6b', mustard: '#dcc27a', blue: '#8fa5b8', wood: '#c9a877', metal: '#9aa3aa', dark: '#6f7a82', rose: '#d9b0a6' }
 const WALLS: Record<string, string> = { living: '#d9e6ec', kitchen: '#f4ead2', bedroom: '#e3dff0', bath: '#d3e9e6', balcony: '#e9efe2', hall: '#ece7e1', garage: '#e9ebe9' }
 const soft = (r: RoomDef, t: number) => `#${new THREE.Color(WALLS[r.type]).lerp(new THREE.Color('#7f8892'), t).getHexString()}`
 /** Ist dieses Stück Wand frei von Türen, Fenstern und Tor? */
@@ -240,25 +242,39 @@ export function decorate(r: RoomDef): Decor {
 function garage(r: RoomDef, k: Kit, high: Kit) {
   const fx = fixturesOf(r), t = fx.find(f => f.kind === 'table')
   if (t) {
-    // Werkzeugwand über der Werkbank
-    const x0 = t.x, w = t.w, y = t.h + .1, h = .5, z = .072; k.box(w, h, .02, x0 + w / 2, y, z, '#e9e2d6', .004)
-    for (let i = 0; i < Math.floor(w / .08); i++) for (let j = 0; j < 6; j++) k.box(.008, .008, .003, x0 + .045 + i * .08, y + .045 + j * .08, z + .011, '#cfc5b4', 0)
-    // Werkzeug als blasse Umrisse auf der Lochwand: Hammer, Säge, Schraubenschlüssel, Zange. Ein Ton heller oder dunkler als die Wand, mehr nicht.
-    const f = z + .016, top = y + h - .06, X = (n: number) => x0 + w * n, a = '#cdc2ae', b = '#c3cacd'
-    k.box(.026, .27, .008, X(.09), top - .29, f, a, 0); k.box(.12, .042, .01, X(.09), top - .035, f, b, 0)
-    k.box(.36, .075, .005, X(.33), top - .075, f, b, 0, 0, -.06); k.box(.1, .12, .008, X(.33) - .2, top - .1, f, a, 0)
-    for (let i = 0; i < 5; i++) { const x = X(.62) + i * .055, l = .28 - i * .034; k.box(.015, l, .006, x, top - l, f, b, 0); k.cyl(.02, .02, .006, x, top - .005, f, b, Math.PI / 2, 0, 10) }
-    k.box(.014, .15, .006, X(.93) - .012, top - .2, f, b, 0, 0, .13); k.box(.014, .15, .006, X(.93) + .012, top - .2, f, b, 0, 0, -.13); k.box(.03, .06, .006, X(.93), top - .07, f, a, 0)
-    // Unter der Werkbank eine Werkzeugkiste und ein Karton, beide im Ton des Bodens
-    k.box(.44, .2, .24, x0 + .34, 0, t.z + .26, '#d3d7d8', .02); k.box(.45, .03, .25, x0 + .34, .2, t.z + .26, '#c6cbcd', .01); k.box(.4, .3, .34, x0 + w - .32, 0, t.z + .26, '#ddd5c6', .006)
-    // Schlauchrolle links an der Wand
-    if (x0 > 1.2 && wallFree(r, 'back', .3, 1.1)) { k.torus(.2, .035, .7, 1.25, .11, '#d5dbd4'); k.torus(.14, .03, .7, 1.25, .12, '#dbe0da'); k.box(.08, .1, .06, .7, 1.2, .09, '#cfd3d4', .01) }
+    // Werkzeugwand über der Werkbank, breiter als die Bank. Werkzeug mit Holzgriffen und grauem Metall, auf den ersten Blick zu erkennen.
+    const w = t.w + .4, x0 = t.x - .2, y = t.h + .08, h = .64, z = .072; k.box(w, h, .02, x0 + w / 2, y, z, '#e4d8c2', .004); k.box(w + .04, .03, .03, x0 + w / 2, y - .03, z + .005, T.wood, 0)
+    for (let i = 0; i < Math.floor(w / .1); i++) for (let j = 0; j < 6; j++) k.box(.01, .01, .003, x0 + .05 + i * .1, y + .05 + j * .1, z + .011, '#c9bb9f', 0)
+    const f = z + .02, top = y + h - .07, X = (n: number) => x0 + w * n
+    // Hammer
+    k.box(.034, .36, .022, X(.07), top - .38, f, T.wood, .008); k.box(.16, .055, .04, X(.07), top - .05, f, T.metal, .008)
+    // Säge
+    k.box(.46, .1, .008, X(.27), top - .1, f, T.metal, 0, 0, -.06); k.box(.12, .15, .026, X(.27) - .25, top - .13, f, T.wood, .02)
+    // Schraubendreher mit farbigen Griffen
+    for (let i = 0; i < 4; i++) { const x = X(.46) + i * .07; k.cyl(.017, .014, .11, x, top - .055, f, [T.terra, T.blue, T.mustard, T.sage][i]!, 0, 0, 8); k.cyl(.005, .005, .13 + i * .015, x, top - .175, f, T.dark, 0, 0, 5) }
+    // Schraubenschlüssel nach Größe
+    for (let i = 0; i < 5; i++) { const x = X(.66) + i * .065, l = .36 - i * .04; k.box(.02, l, .01, x, top - l, f, T.metal, 0); k.cyl(.026, .026, .011, x, top - l, f, T.metal, Math.PI / 2, 0, 10); k.cyl(.028, .028, .011, x, top - .005, f, T.metal, Math.PI / 2, 0, 10) }
+    // Zange, Maßband und Klebeband
+    k.box(.018, .19, .014, X(.94) - .016, top - .25, f, T.terra, .005, 0, .13); k.box(.018, .19, .014, X(.94) + .016, top - .25, f, T.terra, .005, 0, -.13); k.box(.04, .08, .014, X(.94), top - .09, f, T.metal, .006)
+    k.cyl(.055, .055, .035, X(.2), y + .12, f, T.mustard, Math.PI / 2, 0, 14); k.cyl(.05, .05, .03, X(.33), y + .12, f, '#e6ddd2', Math.PI / 2, 0, 14); k.cyl(.026, .026, .032, X(.33), y + .12, f, '#e4d8c2', Math.PI / 2, 0, 10)
+    // Unter der Werkbank: Werkzeugkiste, Farbdosen, Kiste
+    k.box(.44, .2, .24, t.x + .34, 0, t.z + .26, T.blue, .02); k.box(.45, .03, .25, t.x + .34, .2, t.z + .26, T.dark, .01); k.box(.2, .02, .03, t.x + .34, .25, t.z + .26, T.dark, .008)
+    for (const [a, b, c] of [[.74, 0, T.terra], [.94, 0, T.sage], [.84, .2, T.mustard]] as const) { k.cyl(.09, .09, .18, t.x + a, b + .09, t.z + .25, '#c9cfd2', 0, 0, 14); k.cyl(.093, .093, .016, t.x + a, b + .186, t.z + .25, c, 0, 0, 14) }
+    k.box(.42, .32, .34, t.x + t.w - .3, 0, t.z + .26, '#d9c4a3', .006)
+    // Links an der Rückwand: Harke und Spaten an Haken, daneben die Schlauchrolle
+    if (x0 > 1.3 && wallFree(r, 'back', .2, 1.3)) {
+      k.box(1.0, .03, .03, .68, 1.34, .08, T.wood, 0)
+      k.rod([.3, .2, .1], [.3, 1.42, .1], .016, T.wood, 6); k.box(.3, .02, .03, .3, .2, .1, T.metal, 0); for (let i = 0; i < 6; i++) k.box(.012, .09, .012, .17 + i * .052, .11, .1, T.metal, 0)
+      k.rod([.58, .42, .1], [.58, 1.42, .1], .016, T.wood, 6); k.box(.17, .26, .014, .58, .16, .1, T.metal, .02); k.box(.1, .03, .03, .58, 1.4, .1, T.wood, .008)
+      k.torus(.19, .04, 1.0, 1.0, .12, T.sage); k.torus(.12, .035, 1.0, 1.0, .13, '#8ea88b'); k.box(.08, .1, .06, 1.0, .95, .09, T.dark, .01)
+    }
   }
-  // Wandregal über den Fahrrädern, nur von innen zu sehen
+  // Wandregal über den Fahrrädern, nur von innen zu sehen: farbige Kisten, Farbdosen, Gießkanne, Blumentöpfe
   { const z0 = r.d * .3, z1 = r.d * .92, x = r.w - .2; high.box(.32, .03, z1 - z0, x, 1.86, (z0 + z1) / 2, C.wood, .004); for (const z of [z0 + .2, (z0 + z1) / 2, z1 - .2]) { high.box(.26, .02, .025, x + .02, 1.84, z, C.dark, .003); high.box(.02, .2, .025, r.w - .075, 1.66, z, C.dark, .003) }
-    // Kisten, Dosen und eine Gießkanne auf dem Wandregal, blass wie die Wand
-    high.box(.28, .24, .4, x, 1.89, z0 + .3, '#ddd5c6', .006); high.box(.28, .18, .36, x, 1.89, z0 + .85, '#d3d7d8', .02); for (const [dz, c] of [[1.3, '#d9dcdc'], [1.5, '#e0dcd2']] as const) high.cyl(.07, .07, .16, x, 1.97, z0 + dz, c, 0, 0, 12)
-    high.cyl(.09, .1, .2, x, 1.99, z1 - .5, '#d5dbd4', 0, 0, 12); high.rod([x, 2.02, z1 - .42], [x, 2.12, z1 - .25], .014, '#d5dbd4', 6); high.box(.28, .2, .34, x, 1.89, z1 - .2, '#ddd5c6', .006)
+    high.box(.28, .24, .4, x, 1.89, z0 + .3, T.sage, .01); high.box(.3, .03, .42, x, 2.13, z0 + .3, '#8ea88b', .008); high.box(.28, .18, .36, x, 1.89, z0 + .82, T.blue, .02); high.box(.3, .03, .38, x, 2.07, z0 + .82, T.dark, .008)
+    for (const [dz, c] of [[1.25, T.terra], [1.45, T.mustard]] as const) { high.cyl(.075, .075, .16, x, 1.97, z0 + dz, '#c9cfd2', 0, 0, 12); high.cyl(.078, .078, .016, x, 2.055, z0 + dz, c, 0, 0, 12) }
+    high.cyl(.09, .1, .2, x, 1.99, z1 - .62, T.sage, 0, 0, 12); high.rod([x, 2.02, z1 - .54], [x, 2.13, z1 - .36], .016, T.sage, 6)
+    for (const [dz, q] of [[.28, 1], [.1, .8]] as const) high.cyl(.08 * q, .06 * q, .13 * q, x, 1.89 + .065 * q, z1 - dz, T.terra, 0, 0, 12)
  }
   // Gummimatte auf dem Boden, Lichtleiste an der Decke
   k.box(2.5, .008, 1.7, r.w * .5, .002, r.d * .62, '#c5cacd', .003); k.box(2.42, .009, 1.62, r.w * .5, .002, r.d * .62, '#ced3d5', .003)
