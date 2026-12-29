@@ -98,6 +98,10 @@ describe('Platzregeln', () => {
       if (i.place === 'closet' && room(i.room).type === 'kitchen') expect(s.kind, `#${i.id} ${i.title} gehört in den Küchenschrank`).toBe('closet')
     }
   })
+  test('nichts steht mehr als flacher Fotoausschnitt frei im Raum: Jeder veröffentlichte Artikel auf Boden oder Fläche hat ein Modell oder hängt an der Wand', () => {
+    const flat = real.filter(i => !(i as Item & { draft?: boolean }).draft && (i.place === 'floor' || i.place === 'surface') && !i.model && i.at?.hang === undefined)
+    expect(flat.map(i => `#${i.id} ${i.title}`)).toEqual([])
+  })
   test('was in echt liegt, liegt flach: Schalen, Tablett und Kuchenformen stehen nicht aufrecht', () => {
     for (const id of ['151', '152', '153', '154']) { const i = real.find(x => x.id === id)!; expect(i.model === 'flat' || modelOf(i)?.lies, `#${id} ${i.title}`).toBeTruthy(); expect(i.at, `#${id}`).toBeDefined() }
   })
@@ -117,7 +121,7 @@ describe('Platzregeln', () => {
     const top = ordered([{ id: 'a', price: 5 }, { id: 'b', price: 50, group: 'g' }, { id: 'c', price: 20 }, { id: 'd', price: 1, group: 'g' }]).map(i => i.id); expect(top).toEqual(['b', 'd', 'c', 'a'])
     const r = room('kitchen'), mine = real.filter(i => i.room === 'kitchen'), shown = (list: Item[]) => arrange(list, spotsOf(r))[0]!.filter(p => p.spot.kind === 'closet').map(p => p.item.id)
     const before = shown(mine), sold = before[0]!, after = shown(mine.map(i => (i.id === sold ? { ...i, status: 'sold' as const } : i)))
-    expect(after).not.toContain(sold); expect(after.length).toBe(Math.min(before.length, mine.filter(i => i.place === 'closet' && i.show !== false).length - 1))
+    expect(after).not.toContain(sold); expect(after.length).toBe(Math.min(before.length, mine.filter(i => i.place === 'closet' && i.show !== false && !(i.mode === 'card' && !i.model && i.kind !== 'clothes')).length - 1))
   })
   test('Kinderzimmer: jeder Artikel hat einen Bereich. Ist ein Regal voll, steht der Rest nur im Rondell', () => {
     const r = room('bedroom2'), mine = real.filter(i => i.room === 'bedroom2'), spots = spotsOf(r).spots, placed = arrange(mine, spotsOf(r))

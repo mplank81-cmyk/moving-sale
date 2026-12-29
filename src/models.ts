@@ -493,6 +493,52 @@ export const MODELS: Record<string, Model> = {
     for (const x of [-.4, .4]) { k.box(.03, .3, .02, x, 1.12, -.09, '#4a5560', 0); for (const y of [1.2, 1.38]) k.box(.03, .02, .16, x, y, -.02, '#4a5560', 0) }
     for (const [y, z] of [[1.22, .0], [1.4, -.02]] as const) { k.box(1.2, .03, .07, 0, y, z, '#c3c8cc', .012); for (const s of [-1, 1]) k.box(.08, .06, .08, s * .57, y - .015, z, '#232528', .012) }
   } },
+
+  /** 241: Spannungswandler, weißer Kasten mit schwarzer Anzeige und grünem Aufkleber, vier Füße. */
+  converter: { w: .27, d: .16, h: .3, free: true, build(k) {
+    k.box(.27, .28, .16, 0, .02, 0, '#f1f1ee', .02); for (const x of [-.1, .1]) for (const z of [-.05, .05]) k.box(.03, .02, .03, x, 0, z, '#3a3d41', 0)
+    k.box(.15, .05, .006, 0, .2, .081, '#17181a', .008); k.box(.03, .012, .004, -.035, .22, .085, '#7fd0a0', 0); k.box(.03, .012, .004, .03, .22, .085, '#e2b45a', 0)
+    k.cyl(.04, .04, .005, 0, .1, .081, '#2f7d5b', Math.PI / 2, 0, 6); k.box(.05, .01, .004, 0, .095, .085, '#f1f1ee', 0)
+  } },
+
+  /** 306: runde Grill- und Kühltasche, grau mit schwarzem Unterteil, Grillrost oben, silberner Deckel aufgeklappt. */
+  bbqtote: { w: .4, d: .44, h: .42, free: true, build(k) {
+    k.cyl(.19, .185, .08, 0, .04, 0, '#232528', 0, 0, 24); k.cyl(.195, .19, .15, 0, .155, 0, '#a9adb1', 0, 0, 24); k.torus(.195, .008, 0, .23, 0, '#232528', Math.PI / 2)
+    k.cyl(.18, .18, .006, 0, .225, 0, '#4a4e52', 0, 0, 24); for (let i = -4; i <= 4; i++) k.box(.012, .008, 2 * Math.sqrt(.17 ** 2 - (i * .038) ** 2), i * .038, .228, 0, '#c9cdd0', 0)
+    k.cyl(.19, .19, .03, 0, .33, -.2, '#c3c8cc', Math.PI / 2 - .25, 0, 24); k.torus(.19, .008, 0, .33, -.2, '#232528', -.25)
+  } },
+
+  /** 307: Gartenschlauch, grau, aufgerollt an einem Wandhalter, grüne Spritzdüse. Der Halter ist Kulisse. */
+  hosecoil: { w: .38, d: .14, h: 1.35, lies: true, build(k) {
+    k.box(.06, .16, .1, 0, 1.2, -.02, '#4a5560', .01)
+    for (let i = 0; i < 4; i++) k.torus(.15 - (i % 2) * .012, .018, 0, 1.13, -.03 + i * .022, i % 2 ? '#5a5f64' : '#4a4e52')
+    k.rod([.1, 1.02, .05], [.17, .9, .06], .014, '#4a4e52', 6); k.box(.035, .09, .035, .18, .8, .06, '#3f9a6b', .01); k.box(.03, .03, .08, .18, .87, .09, '#3f9a6b', .008)
+  } },
+
+  /** 184: Schneekugel als rotes Geschenk mit goldener Schleife, in der Mitte der klare Block mit Tanne. */
+  snowglobe: { w: .16, d: .12, h: .23, free: true, build(k) {
+    k.box(.16, .05, .12, 0, 0, 0, '#c8352b', .006); k.box(.14, .09, .1, 0, .05, 0, '#dcecf0', .004); k.box(.16, .05, .12, 0, .14, 0, '#c8352b', .006)
+    k.box(.03, .19, .124, 0, 0, 0, '#c9a548', 0); for (const s of [-1, 1]) k.torus(.025, .008, s * .028, .21, 0, '#c9a548', 0, 0, Math.PI * 2, 0)
+    k.cyl(.001, .02, .05, .03, .085, .052, '#2f6b47', 0, 0, 8); k.ball(.012, -.03, .07, .052, '#c8352b')
+  } },
+
+  /** 185: Lebkuchendorf in einer weißen Schneehöhle auf rotem Sockel: braunes Haus, Schneemann, Tanne. */
+  gingerbread: { w: .18, d: .15, h: .25, free: true, build(k) {
+    k.cyl(.075, .08, .06, 0, .03, 0, '#c8352b', 0, 0, 18); k.ball(.09, 0, .15, -.01, '#f4f1ea', 1.15, 1, .8); k.cyl(.065, .065, .01, 0, .15, .055, '#9fc9d6', Math.PI / 2, 0, 18)
+    k.box(.05, .06, .02, .005, .12, .06, '#6b4630', 0); k.box(.06, .015, .024, .005, .18, .06, '#f4f1ea', 0, 0, .3); k.ball(.016, -.035, .1, .068, '#ffffff'); k.ball(.011, -.035, .123, .068, '#ffffff'); k.cyl(.001, .014, .04, .04, .105, .068, '#2f6b47', 0, 0, 8)
+  } },
+
+  /** 130: Echo Dot, Kugel mit Regenbogenstoff auf schwarzem Fuß. */
+  echodot: { w: .1, d: .1, h: .095, free: true, build(k) {
+    k.cyl(.035, .038, .012, 0, .006, 0, '#17181a', 0, 0, 16); k.ball(.047, 0, .05, 0, '#e0a23b')
+    for (const [y, c] of [[.022, '#7d5aa6'], [.034, '#3f7fc0'], [.046, '#3f9a6b'], [.058, '#e2c23b'], [.07, '#e0723b'], [.08, '#c8352b']] as const) k.torus(Math.sqrt(Math.max(.0001, .0475 ** 2 - (y - .05) ** 2)), .0065, 0, y, 0, c, Math.PI / 2)
+  } },
+
+  /** 223: Munddusche, weißes Gerät mit klarem Wassertank, Handstück an der Seite, Schlauch. */
+  waterpik: { w: .2, d: .14, h: .25, free: true, build(k) {
+    k.box(.14, .11, .13, -.02, 0, 0, '#f4f4f1', .02); k.box(.13, .11, .12, -.02, .11, 0, '#dfeaee', .015); k.box(.14, .02, .13, -.02, .22, 0, '#f4f4f1', .008); k.cyl(.02, .02, .01, -.05, .05, .067, '#c9cdd0', Math.PI / 2, 0, 12)
+    k.cyl(.014, .016, .13, .075, .085, .02, '#f4f4f1', 0, 0, 8); k.rod([.075, .15, .02], [.085, .21, .02], .004, '#c9cdd0', 4); k.tube([[.075, .03, .02], [.09, .0, .05], [.03, .0, .075], [.0, .03, .066]], .005, '#e6e6e2')
+  } },
 }
 
 /** Standfläche nach der Drehung um r (Bogenmaß): Breite in x und Tiefe in z. */

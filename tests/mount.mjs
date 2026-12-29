@@ -12,8 +12,8 @@ const browser = noGuide(await chromium.launch({ args: ['--use-gl=angle', '--use-
 async function look(name, o, change = {}, photo) {
   const c = await browser.newContext({ reducedMotion: 'reduce', ...o }), items = all.map(i => (i.id === bike.id ? { ...i, ...change } : i)), errs = []
   await c.route('**/data/items.json', r => r.fulfill({ json: items })); await c.route('**/data/sale.json', r => r.fulfill({ json: sale }))
-  // Ohne feste Plätze und Modelle aus dem Grundriss: Hier geht es um die Halterung für Fotos.
-  await c.route('**/data/plan.json', r => r.fulfill({ json: { rooms: plan.rooms } }))
+  // Ohne feste Plätze, Modelle und festen Startblick aus dem Grundriss: Hier geht es um die Halterung für Fotos.
+  await c.route('**/data/plan.json', r => r.fulfill({ json: { rooms: plan.rooms.map(({ view, ...r }) => r) } }))
   if (photo) await c.route(`**/cut/${bike.id}.webp`, r => r.fulfill({ contentType: 'image/svg+xml', body: photo }))
   const p = await c.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(`${U}#${bike.room}`)
   const ready = () => p.waitForFunction(() => { const i = window.__scene?.info; return i && i.nodes > 0 && i.loaded === i.nodes }, null, { timeout: 20000 }).then(() => p.waitForTimeout(400))

@@ -88,7 +88,8 @@ function fillAt(items: Item[], room: RoomSpots, k: number): [Placed[], Item[]] {
     free = free.filter(s => s.kind === 'wall' || Math.abs(s.y - spot.y) > .2 || Math.abs(s.x - spot.x) > (s.maxW * .7 + spot.maxW) / 2 || Math.abs(s.z - spot.z) > (spot.deep ?? spot.maxW) / 2 + .15)
   }
   // Sichtbare Plätze gehen an die wertvollsten Teile. Mit show: false bleibt ein Teil im Rondell.
-  items = ordered(items.filter(i => !i.at && !(i.show === false && i.place === 'closet')))
+  // Ein rechteckiges Foto ohne Quader stünde als Karte mit weißem Rand im Regal: Es bleibt im Rondell. Kleidung an der Stange ausgenommen.
+  items = ordered(items.filter(i => !i.at && !(i.place === 'closet' && (i.show === false || (i.mode === 'card' && !i.model && i.kind !== 'clothes')))))
   room = { ...room, runs: clear(room, out.filter(p => p.spot.kind === 'floor').map(p => p.spot)) }
   const take = (kind: Place, hang?: boolean) => { const n = free.findIndex(s => !s.zone && s.kind === kind && (hang === undefined || (s.top !== undefined) === hang)); return n < 0 ? undefined : free.splice(n, 1)[0] }
   // Bereiche: Jeder Artikel kommt in ein Regal seines Bereichs, Hohes zuerst und nach oben. Was nicht hineinpasst, bleibt im Rondell.

@@ -155,7 +155,7 @@ export function fillers(r: RoomDef, taken: Spot[]): Kit {
   // Offenes Regal ohne Stange (Schuhschrank): auf dem obersten und untersten Boden je ein blasser Karton, wenn dort nichts steht.
   if (r.type === 'hall') for (const f of fx) if (f.kind === 'closet' && f.bare && !f.rail && f.levels.length > 2) {
     const mine = free.filter(s => s.top === undefined && home(s) === f), ys = [...new Set(mine.map(s => s.y))].sort((a, b) => a - b)
-    for (const y of [ys[0], ys.at(-1)]) { const row = all.filter(s => s.top === undefined && home(s) === f && Math.abs(s.y - y!) < .01), s = mine.find(q => Math.abs(q.y - y!) < .01); if (s && row.every(q => mine.includes(q))) k.box(.34, .16, .24, s.x, s.y, s.z - .02, '#e6dfd3', .008) }
+    for (const y of new Set([ys[0], ys.at(-1)])) { const row = all.filter(s => s.top === undefined && home(s) === f && Math.abs(s.y - y!) < .01), s = mine.find(q => Math.abs(q.y - y!) < .01); if (s && row.every(q => mine.includes(q))) { const c = y === ys[0] ? T.sage : T.terra; k.box(.34, .16, .24, s.x, s.y, s.z - .02, c, .008); k.box(.36, .03, .26, s.x, s.y + .15, s.z - .02, '#f4efe6', .006); if (row[1]) k.box(.3, .13, .22, row[1].x, row[1].y, row[1].z - .02, T.blue, .008) } }
   }
   return k
 }
