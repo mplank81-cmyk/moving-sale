@@ -1,6 +1,6 @@
 import { keyAt, loginAt } from './keys'
-import { edited, picsOf } from './pics'
-import { readFileSync } from 'node:fs'
+import { GONE, edited, picsOf, removed } from './pics'
+import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import { compose, dayParts, daysLeft, links, matches, parseOffer, pickupDays, slotText } from './message'
 import { arrange, displaySize, type RoomSpots } from './placement'
@@ -87,6 +87,13 @@ test('Schlüssel im Browser: unter /1001/ mit Nummer, sonst wie bisher', () => {
 })
 test('Anmeldung nur auf der eigenen Adresse', () => {
   for (const h of ['roombye.com', 'www.roombye.com']) expect(loginAt(h)).toBe('https://moving-sale.snipandgo.workers.dev/#seller'); for (const h of ['', 'localhost', 'moving-sale.snipandgo.workers.dev', 'falschroombye.com', 'roombye.com.example']) expect(loginAt(h)).toBeNull()
+})
+test('Die Markierung für gelöschte Artikel gilt nie als Foto', () => {
+  const i = it('7', { more: ['7b'] }), m = { item_id: '7', photo: GONE, state: 'hidden' as const }
+  expect([...removed([m, { item_id: '8', photo: '8', state: 'hidden' }])]).toEqual(['7']); expect(removed(null).size).toBe(0)
+  expect(edited([i], [m])[0]).toBe(i); expect(picsOf(edited([i], [m, { item_id: '7', photo: `${GONE},7b,7`, state: 'order' }])[0]!)).toEqual(['7b', '7'])
+  const hints = new URL('../tools/hints.sh', import.meta.url) // fehlt in der öffentlichen Kopie
+  if (existsSync(hints)) expect(readFileSync(hints, 'utf8')).toContain(`photo=eq.${GONE}'`)
 })
 test('Suche', () => { const i = it('07', { title: 'Oak desk', tags: ['table', 'office'] }); expect(matches(i, 'desk office')).toBe(true); expect(matches(i, 'desks')).toBe(true); expect(matches(i, 'sofa')).toBe(false); expect(matches(i, '')).toBe(true) })
 describe('Anordnung', () => {

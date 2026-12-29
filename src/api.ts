@@ -1,5 +1,5 @@
 import { storeKey } from './keys'
-import { setPhotoBase, type Edit } from './pics'
+import { GONE, setPhotoBase, type Edit } from './pics'
 import type { Stroller } from './crowd'
 import type { Sale } from './types'
 import { parsePhone } from './phone'
@@ -187,7 +187,9 @@ function rest(url: string, key: string): Api {
     photos: async () => {
       if (pics === false) return null
       const order = sorts === false ? [] : call<{ item_id: string; photos: string[] }[]>('/rest/v1/item_order?select=item_id,photos&limit=1000').then(r => { sorts = true; return r.map((x): Edit => ({ item_id: x.item_id, photo: x.photos.join(), state: 'order' })) }, e => { if (e instanceof ApiError && e.code.includes('item_order')) { sorts = false; return [] } throw e })
-      try { const [r, o] = await Promise.all([call<Edit[]>('/rest/v1/item_photos?select=item_id,photo,state&order=at&limit=1000'), order]); pics = true; return [...r, ...o] } catch (e) { if (e instanceof ApiError && e.code.includes('item_photos')) { pics = false; return null } throw e }
+      // Die Datenbank gibt höchstens 1000 Zeilen auf einmal heraus. Fehlten die letzten, wären gerade gelöschte Artikel wieder da.
+      const rows = async (from = 0): Promise<Edit[]> => { const r = await call<Edit[]>(`/rest/v1/item_photos?select=item_id,photo,state&order=at,item_id,photo&limit=1000&offset=${from}`); return r.length < 1000 ? r : [...r, ...await rows(from + 1000)] }
+      try { const [r, o] = await Promise.all([rows(), order]); pics = true; return [...r, ...o] } catch (e) { if (e instanceof ApiError && e.code.includes('item_photos')) { pics = false; return null } throw e }
     },
     canSort: () => sorts === true,
     sortPhotos: (item, photos) => seller<void>(rpc('seller_order'), { p_item: item, p_photos: photos }),
@@ -219,7 +221,7 @@ function rest(url: string, key: string): Api {
 /* ---------- Testmodus: gleiche Regeln, aber nur auf diesem Gerät ---------- */
 export function demo(): Api {
   const K = storeKey('moving-sale-demo-v1')
-  interface Db { orders: Order[]; holds: Record<string, { state: 'held' | 'sold'; order: string | null }>; notes?: Record<string, { n: number; until: number }>; carts?: Record<string, number>; /** Schon verlängert. */ longer?: Record<string, boolean>; hints?: Hint[]; request?: Board['request'] }
+  interface Db { orders: Order[]; holds: Record<string, { state: 'held' | 'sold'; order: string | null }>; notes?: Record<string, { n: number; until: number }>; carts?: Record<string, number>; /** Schon verlängert. */ longer?: Record<string, boolean>; gone?: string[]; hints?: Hint[]; request?: Board['request'] }
   let mem: Db = { orders: [], holds: {} }
   const read = (): Db => { try { const v = JSON.parse(store.get(K) ?? '') as Db; if (Array.isArray(v.orders)) mem = v } catch { /* Speicher leer oder gesperrt */ } return mem }
   const write = (d: Db) => { mem = d; store.set(K, JSON.stringify(d)) }
@@ -278,7 +280,7 @@ export function demo(): Api {
     move: (id, slot) => act(d => { const o = get(d, id); if (slot && booked(d, id).includes(slot)) throw new ApiError('slot'); o.slot = slot }),
     item: (id, st) => act(d => { const h = d.holds[id]; if (h?.order && isOpen(d.orders.find(o => o.id === h.order))) throw new ApiError('in_order'); if (st === 'available') delete d.holds[id]; else d.holds[id] = { state: st, order: null }; if (st === 'sold') sold(d, [id]) }),
     board: async () => ({ hints: read().hints ?? [], cards: [], request: read().request ?? null }),
-    visit: () => {}, visits: async () => null, stroll: async () => null, photos: async () => null, editPhoto: async () => { throw new ApiError('state') }, addPhoto: async () => { throw new ApiError('state') }, canSort: () => false, sortPhotos: async () => { throw new ApiError('state') },
+    visit: () => {}, visits: async () => null, stroll: async () => null, photos: async () => (read().gone ?? []).map((item_id): Edit => ({ item_id, photo: GONE, state: 'hidden' })), editPhoto: (id, p, a) => act(d => { if (p !== GONE) throw new ApiError('state'); d.gone = [...(d.gone ?? []).filter(x => x !== id), ...(a === 'hide' ? [id] : [])] }), addPhoto: async () => { throw new ApiError('state') }, canSort: () => false, sortPhotos: async () => { throw new ApiError('state') },
     answer: async () => { throw new ApiError('state') }, photo: async () => { throw new ApiError('state') }, password: async () => { throw new ApiError('state') },
     request: () => act(d => { d.request = { requested_at: new Date().toISOString(), handled_at: null, message: '' } }),
     hint: (id, item, text) => act(d => { d.hints = [{ id, item_id: item, body: text, created_at: new Date().toISOString(), done_at: null, answer: '' }, ...(d.hints ?? []).filter(h => h.id !== id)] }),

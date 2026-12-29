@@ -6,7 +6,7 @@ import { fixturesOf, spotsOf } from './fixtures'
 import { countdown, compose, daysLeft, dimsText, links, matches, dayParts, money, parseOffer, pickupDays, priceOf, saleTime, slotLabel, slotText, type Pick } from './message'
 import { HOLD_SECONDS, type Api, type Live, type Mine } from './api'
 import { Scene, webgl } from './scene'
-import { edited, large, photo, picsOf, type Edit } from './pics'
+import { edited, removed, large, photo, picsOf, type Edit } from './pics'
 import { useStroll } from './stroll'
 import type { Stroller } from './crowd'
 import { Zoom } from './Zoom'
@@ -38,7 +38,7 @@ function useHash() {
 }
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export function App({ sale, items: listed, plan, api }: { sale: Sale; items: Item[]; plan: Plan; api: Api | null }) {
+export function App({ sale, items: listed, plan, api, first }: { /** Schon geladene Änderungen an Fotos und Artikeln. */ first: Edit[]; sale: Sale; items: Item[]; plan: Plan; api: Api | null }) {
   useState(() => restart(plan.rooms))
   const [hash, go] = useHash()
   const [live, setLive] = useState<Live>({}), [booked, setBooked] = useState<string[]>([]), [online, setOnline] = useState(!!api), [shared, setShared] = useState<Shared | null>(null)
@@ -70,10 +70,10 @@ export function App({ sale, items: listed, plan, api }: { sale: Sale; items: Ite
     const t = setInterval(f, 6000); document.addEventListener('visibilitychange', f); addEventListener('focus', f)
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', f); removeEventListener('focus', f) }
   }, [refresh])
-  // Gelöschte und neue Fotos der Verkäufer: beim Öffnen und danach jede Minute.
-  const [edits, setEdits] = useState<Edit[]>([])
-  useEffect(() => { if (!api || hash === 'seller') return; const f = () => { if (!document.hidden) void api.photos().then(e => { if (e) setEdits(o => (JSON.stringify(o) === JSON.stringify(e) ? o : e)) }, () => { /* dann die ursprünglichen */ }) }; f(); const t = setInterval(f, 60000); return () => clearInterval(t) }, [api, hash === 'seller']) // eslint-disable-line react-hooks/exhaustive-deps
-  const pictured = useMemo(() => edited(listed, edits), [listed, edits])
+  // Gelöschte Artikel, gelöschte und neue Fotos: beim Öffnen, jede Minute und sobald sich ein Status ändert.
+  const [edits, setEdits] = useState(first), marks = Object.entries(live).join()
+  useEffect(() => { if (!api || hash === 'seller') return; const f = () => { if (!document.hidden) void api.photos().then(e => { if (e) setEdits(o => (JSON.stringify(o) === JSON.stringify(e) ? o : e)) }, () => { /* dann die ursprünglichen */ }) }; f(); const t = setInterval(f, 60000); return () => clearInterval(t) }, [api, hash === 'seller', marks]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pictured = useMemo(() => { const off = removed(edits); return edited(listed.filter(i => !off.has(i.id)), edits) }, [listed, edits])
   const items = useMemo(() => pictured.map(i => { const s = live[i.id]; return !s || i.status === 'sold' ? i : { ...i, status: s === 'sold' ? 'sold' as const : 'pending' as const } }), [pictured, live])
   if (hash === 'seller' && LOGIN) return <div className="seller"><h1>Anmelden</h1><p>Zur Sicherheit geht das nur auf der anderen Adresse des Verkaufs. <a href={LOGIN}>Zur Anmeldung</a></p><p><button className="link" onClick={() => go('')}>Zur Verkaufsseite</button></p></div>
   if (hash === 'seller' && api) return <Suspense fallback={<p className="boot">…</p>}><Seller api={api} sale={sale} items={listed} rooms={plan.rooms} back={() => { void refresh(); go('') }} /></Suspense>
@@ -261,6 +261,7 @@ function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared 
     </header>
     {down && <p className="sample">Reservations are not available right now. You can still send us your list as a message.</p>}
     {gone.some(g => g.id !== item?.id) && <p className="sample" role="status">{ranOut(gone.filter(g => g.id !== item?.id), items)} <button className="link" onClick={() => setGone([])}>OK</button></p>}
+    {hash.startsWith('item-') && !item && <p className="sample" role="status">This item is no longer available. Have a look around, there is more to find. <button className="link" onClick={() => go('')}>OK</button></p>}
     <div className={`view ${item ? 'has-item' : ''}`} ref={top}>
       <Stage others={crowd.others} lastDay={sale.lastDay} plan={plan} items={items} room={room} item={item} notes={notes} go={go} names={names} offers={offers} takeSet={takeSet} />
       {item && <Detail key={item.id} item={item} pick={picks.find(p => p.id === item.id)} set={p => setPick(item.id, p)} close={() => go(item.room)} openList={openList} roomName={names[item.room] ?? ''} reserve={!!api} mine={own.has(item.id)} sale={sale} cart={cart(item.id)} bids={bidsOn(item)} time={clockOf(endOf(picks.find(p => p.id === item.id) ?? { id: '' }))} gone={gone.find(x => x.id === item.id)?.offer} timed={!!shared?.timed} over={left < 0} shared={!!shared} offers={offers.filter(o => o.ids.includes(item.id))} takeSet={takeSet} />}
@@ -602,7 +603,7 @@ function Reserved({ o, now, api, sale, items, refresh, drop }: { o: Own; now: Mi
   const cancel = async () => { try { await api!.cancel(o.id); await refresh(); drop() } catch { setErr('No connection. Please try again.') } }
   return <section className={`order ${state}`} aria-label={`Reservation ${o.code}`}>
     <div className="row"><h3>{state === 'new' ? (offers ? 'Offer sent' : 'Reserved for you') : state === 'confirmed' ? 'Confirmed' : state === 'done' ? 'Completed' : state === 'closed' ? 'Closed' : 'Released'}</h3><small>Code {o.code}</small></div>
-    <ul>{groups.map((g, k) => <li key={k}><span>{g.deal!.title}<small>{g.ids.map(id => items.find(x => x.id === id)?.title).join(', ')}</small></span><b>{money(g.amount)}</b></li>)}{o.lines.filter(l => !grouped.has(l.id)).map(l => { const i = items.find(x => x.id === l.id), s = now?.lines[l.id]; return i && <li key={l.id}><span>{i.title}{active && (l.offer ? (s === 'held' ? ' (offer accepted)' : s === 'released' ? ' (offer declined)' : ' (waiting for our answer)') : s === 'released' ? ' (released)' : '')}</span><b>{money(priceOf(l, i))}</b></li> })}</ul>
+    <ul>{groups.map((g, k) => <li key={k}><span>{g.deal!.title}<small>{g.ids.map(id => items.find(x => x.id === id)?.title).join(', ')}</small></span><b>{money(g.amount)}</b></li>)}{o.lines.filter(l => !grouped.has(l.id)).map(l => { const i = items.find(x => x.id === l.id), s = now?.lines[l.id]; return <li key={l.id}><span>{i?.title ?? `Item #${l.id}`}{active && (l.offer ? (s === 'held' ? ' (offer accepted)' : s === 'released' ? ' (offer declined)' : ' (waiting for our answer)') : s === 'released' ? ' (released)' : '')}</span><b>{money(i ? priceOf(l, i) : l.offer ?? l.price ?? 0)}</b></li> })}</ul>
     {fixed.length > 1 && <p className="total"><span>Total</span><b>{money(fixed.reduce((n, l) => n + l.price, 0)).replace('Free', '$0')}</b></p>}
     <p>{state === 'cancelled' ? 'This reservation has been released. The items may be available again.' : state === 'closed' ? 'This reservation is closed. We have deleted its details.' : when ? `Pickup: ${slotLabel(when)}` : 'Pickup: we will text you to find a time.'}</p>
     {state === 'new' && <div className="next"><p><strong>You’re all set. Nothing to send.</strong></p><ol>

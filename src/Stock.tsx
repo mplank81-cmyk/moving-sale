@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { Item, RoomDef } from './types'
 import type { Api, Board, Live, Notes, Order } from './api'
 import { matches, money, slotLabel } from './message'
-import { photo, picsOf, shrink, type Edit } from './pics'
+import { GONE, photo, picsOf, removed, shrink, type Edit } from './pics'
 import { ApiError } from './api'
 import { Camera, isNew } from './Camera'
 
@@ -23,10 +23,12 @@ function look(i: Item, d: Data) {
 const risk = (i: Item, d: Data) => { const x = look(i, d); return [x.st, x.order?.id, !!x.cart, x.sent].join() }
 
 /** Alle Artikel für die Verkäufer: Fotos, Verkauft-Knopf, Hinweise an Claude. */
-export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load, open, draft, setDraft, edits }: { /** null: Fotos lassen sich noch nicht ändern. */ edits: Edit[] | null; api: Api; /** Ohne den Stand der Datenbank, der steht in data. */ items: Item[]; rooms: RoomDef[]; data: Data; busy: boolean; err: string; clearErr: () => void; run: (f: () => Promise<unknown>) => Promise<void>; load: () => Promise<Data | null>; /** Zur Reservierung springen. */ open: (order: string) => void; /** Angefangene Hinweise. Sie bleiben auch beim Filtern und Wechseln stehen. */ draft: Drafts; setDraft: React.Dispatch<React.SetStateAction<Drafts>> }) {
+export function Stock({ api, items: all, rooms, data, busy, err, clearErr, run, load, open, draft, setDraft, edits: marks }: { /** null: Fotos und Artikel lassen sich noch nicht löschen. */ edits: Edit[] | null; api: Api; /** Ohne den Stand der Datenbank, der steht in data. */ items: Item[]; rooms: RoomDef[]; data: Data; busy: boolean; err: string; clearErr: () => void; run: (f: () => Promise<unknown>) => Promise<void>; load: () => Promise<Data | null>; /** Zur Reservierung springen. */ open: (order: string) => void; /** Angefangene Hinweise. Sie bleiben auch beim Filtern und Wechseln stehen. */ draft: Drafts; setDraft: React.Dispatch<React.SetStateAction<Drafts>> }) {
+  // Im Testmodus lassen sich Artikel löschen, aber keine Fotos ändern.
+  const off = removed(marks), items = all.filter(i => !off.has(i.id)), edits = api.demo ? null : marks
   const [q, setQ] = useState(''), [room, setRoom] = useState(''), [show, setShow] = useState<'' | State | 'hint'>('')
-  const [ask, setAsk] = useState<string | null>(null), [note, setNote] = useState(''), [undo, setUndo] = useState<{ i: Item; back: State } | null>(null)
-  const [cam, setCam] = useState<{ item?: Item; files?: File[] } | null>(null), shut = useCallback(() => { setCam(null); void load() }, [load]), taken = new Set(items.map(i => i.from)), fresh = [...new Set((edits ?? []).filter(e => e.state === 'added' && isNew(e.item_id) && !taken.has(e.item_id)).map(e => e.item_id))].reverse()
+  const [ask, setAsk] = useState<string | null>(null), [note, setNote] = useState(''), [undo, setUndo] = useState<{ title: string; what: string; run: () => Promise<unknown> } | null>(null), [del, setDel] = useState<string | null>(null)
+  const [cam, setCam] = useState<{ item?: Item; files?: File[] } | null>(null), shut = useCallback(() => { setCam(null); void load() }, [load]), taken = new Set(all.map(i => i.from)), shot = [...new Set((edits ?? []).filter(e => e.state === 'added' && isNew(e.item_id) && !taken.has(e.item_id)).map(e => e.item_id))].reverse(), fresh = shot.filter(id => !off.has(id))
   // Daneben losgelassen: Sonst öffnet der Browser das Bild und die Seite ist weg.
   useEffect(() => { const f = (e: Event) => e.preventDefault(); addEventListener('dragover', f); addEventListener('drop', f); return () => { removeEventListener('dragover', f); removeEventListener('drop', f) } }, [])
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 15000); return () => clearTimeout(t) }, [undo])
@@ -34,23 +36,57 @@ export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load,
   const fits = (i: Item, f: typeof show) => !f || (f === 'hint' ? waiting(i.id) : look(i, data).st === f), base = items.filter(i => (!room || i.room === room) && matches(i, q.replace('#', ''))), seen = base.filter(i => fits(i, show))
   const put = (id: string, d: { id: string; text: string } | null) => setDraft(o => { const n = { ...o }; if (d) n[id] = d; else delete n[id]; return n })
   // Vor der Rückfrage und direkt vor dem Eintragen neu nachsehen, damit keine Reservierung übersehen wird.
-  const start = async (i: Item) => { setNote(''); clearErr(); setUndo(null); if (await load()) setAsk(i.id) }
+  const start = async (i: Item) => { setNote(''); clearErr(); setUndo(null); setDel(null); if (await load()) setAsk(i.id) }
   const sell = async (i: Item) => {
     const before = risk(i, data), d = await load(); if (!d) return
     if (risk(i, d) !== before) { setNote('Hier hat sich gerade etwas geändert. Bitte noch einmal ansehen.'); return }
     const { st, order } = look(i, d)
-    await run(async () => { if (order) await api.line(order.id, i.id, 'drop'); await api.item(i.id, 'sold'); setAsk(null); setUndo({ i, back: st === 'held' && !order && d.live[i.id] ? 'held' : 'available' }) })
+    await run(async () => { if (order) await api.line(order.id, i.id, 'drop'); await api.item(i.id, 'sold'); setAsk(null); setUndo({ title: i.title, what: 'als verkauft eingetragen', run: () => api.item(i.id, st === 'held' && !order && d.live[i.id] ? 'held' : 'available') }) })
+  }
+  const askDel = async (id: string) => { setNote(''); clearErr(); setUndo(null); setAsk(null); if (await load()) setDel(id) }
+  /** Markieren. Ging nur die Antwort verloren, ist es trotzdem geschafft. */
+  const mark = async (id: string) => { try { await api.editPhoto(id, GONE, 'hide') } catch (e) { if (!removed(await api.photos().catch(() => null)).has(id)) throw e } }
+  /** Zuerst sperren, damit niemand mehr reserviert, dann markieren. Neu Fotografiertes ist noch nicht im Verkauf und wird nur markiert. */
+  const half = useRef<Record<string, State>>({}) // Stand vor einem Versuch, der nur bis „verkauft“ kam
+  const wipe = async (id: string, i?: Item) => {
+    let was: State = 'available', now: State = was
+    if (i) {
+      const before = risk(i, data), d = await load(); if (!d) return
+      if (risk(i, d) !== before) { setNote('Hier hat sich gerade etwas geändert. Bitte noch einmal ansehen.'); return }
+      const x = look(i, d); now = x.st; was = half.current[id] ?? now; if (x.order && x.st === 'held') return
+    }
+    await run(async () => {
+      if (i && now !== 'sold') await api.item(id, 'sold')
+      // Auch die Fotos, aus denen er entstand: Sonst tauchten sie wieder als „Neu fotografiert“ auf, sobald Claude ihn aus der Liste nimmt.
+      try { if (i?.from) await mark(i.from); await mark(id) } catch (e) { if (!i) throw e; half.current[id] = was; throw new ApiError('del_half') }
+      delete half.current[id]
+      setDel(null); setUndo({ title: i?.title ?? 'Neuer Artikel', what: 'gelöscht', run: () => bring(id, i, was) })
+    })
+  }
+  const bring = async (id: string, i?: Item, to: State = 'available') => { await api.editPhoto(id, GONE, 'show'); if (i?.from) await api.editPhoto(i.from, GONE, 'show'); if (i && to !== 'sold') try { await api.item(id, to) } catch { throw new ApiError('del_back') } }
+  const gone = [...all.filter(i => off.has(i.id)).map(i => ({ id: i.id, i, title: i.title, pic: picsOf(i)[0]! })), ...shot.filter(id => off.has(id)).map(id => ({ id, i: undefined, title: 'Neu fotografiert', pic: marks!.find(e => e.item_id === id && e.state === 'added')!.photo }))]
+  /** Der Löschknopf und seine Rückfrage, ganz unten in der Karte, weit weg von „Verkauft“. */
+  const bin = (id: string, i?: Item) => {
+    if (!marks) return null
+    if (del !== id) return <div className="bin"><button className="link" disabled={busy} onClick={() => void askDel(id)}>Artikel löschen</button></div>
+    const x = i && look(i, data), held = x?.st === 'held' ? x.order : undefined
+    return <div className="asking" role="group" aria-label="Artikel löschen">{note && <p className="warn">{note}</p>}
+      {held ? <><p className="warn">„{i!.title}“ lässt sich gerade nicht löschen.</p><p>{held.name} hat ihn reserviert. Bitte zuerst die Reservierung erledigen oder freigeben, danach könnt ihr ihn löschen.</p></>
+        : <><p><b>„{i?.title ?? 'Neuer Artikel'}“ wirklich löschen?</b></p>{x?.cart && <p className="warn">Achtung: Jemand hält diesen Artikel gerade frei, noch {Math.ceil(x.cart.left / 60)} Min.</p>}{!!x?.sent && <p className="warn">{x.sent === 1 ? 'Ein abgeschicktes Angebot wird' : `${x.sent} abgeschickte Angebote werden`} damit abgelehnt.</p>}<p><small>{i ? 'Käufer sehen ihn dann nirgends mehr. ' : ''}Ihr könnt ihn oben unter „Gelöscht“ wiederherstellen.</small></p></>}
+      <div className="acts">{held ? <button className="btn main" onClick={() => open(held.id)}>Zur Reservierung</button> : <button className="btn danger" disabled={busy} onClick={() => void wipe(id, i)}>Ja, löschen</button>}<button className="btn" onClick={() => setDel(null)}>Abbrechen</button></div></div>
   }
   return <>
     {cam && <Camera api={api} item={cam.item} files={cam.files} hints={!!data.board} close={shut} />}
     {edits && <Drop className="newitem" text="Loslassen: neuer Artikel" take={files => setCam({ files })}><button className="btn main shoot" onClick={() => setCam({})}>Neuen Artikel fotografieren</button><p className="mouse"><small>Oder Fotos eines neuen Artikels hierher ziehen.</small></p></Drop>}
     {fresh.length > 0 && <section className="fresh"><h2>Neu fotografiert ({fresh.length})</h2><small>Noch nicht im Verkauf. Claude sieht sich die Fotos an und trägt den Artikel ein.</small>
-      <ul className="stock">{fresh.map(id => { const own = (edits ?? []).filter(e => e.item_id === id).map(e => e.photo); return <li key={id}>
+      <ul className="stock">{fresh.map(id => { const own = (edits ?? []).filter(e => e.item_id === id && e.state === 'added').map(e => e.photo); return <li key={id}>
         <Photos ids={own} title="Neuer Artikel" />{hintsOf(id).map(h => <p key={h.id}>{h.body}</p>)}<small>{own.length === 1 ? '1 Foto' : `${own.length} Fotos`} · {id}</small>
-        <div className="acts"><Sure label="Löschen" sure="Alle Fotos davon löschen?" disabled={busy} run={() => void run(async () => { for (const h of hintsOf(id)) if (!h.done_at) await api.dropHint(h.id); for (const p of own) await api.editPhoto(id, p, 'drop') })} /></div></li> })}</ul></section>}
+        {bin(id)}</li> })}</ul></section>}
     <div className="find"><input type="search" aria-label="Artikel suchen" placeholder="Suchen: Titel oder Nummer" value={q} onChange={e => setQ(e.target.value)} />
       <select aria-label="Raum" value={room} onChange={e => setRoom(e.target.value)}><option value="">Alle Räume</option>{rooms.filter(r => items.some(i => i.room === r.id)).map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></div>
     <div className="tabs chips">{([['', 'Alle'], ['available', 'Frei'], ['held', 'Reserviert'], ['sold', 'Verkauft'], ...(data.board ? [['hint', 'Offener Hinweis']] : [])] as [typeof show, string][]).map(([k, t]) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{t} {base.filter(i => fits(i, k)).length}</button>)}</div>
+    {gone.length > 0 && <details className="gone"><summary>Gelöscht ({gone.length})</summary><p><small>Nach dem Wiederherstellen ist ein Artikel wieder zu haben, auch wenn er vorher verkauft war.</small></p>
+      <ul>{gone.map(g => <li key={g.id}><img src={photo(g.pic)} alt="" loading="lazy" /><span>{g.title}<br /><small>{g.i ? `#${g.id} · ${money(g.i.price)}` : g.id}</small></span><button className="btn" disabled={busy} onClick={() => { setUndo(null); void run(() => bring(g.id, g.i)) }}>Wiederherstellen</button></li>)}</ul></details>}
     {!data.board && <p className="info">Hinweise und Fragen von Claude sind noch nicht eingeschaltet. Dafür fehlt das Datenbank-Update „update-2.sql“. Alles andere geht schon.</p>}
     {!edits && !api.demo && <p className="info">Fotos löschen und hochladen: startet, sobald „update-3.sql“ in Supabase ausgeführt ist.</p>}
     {edits && !api.canSort() && !api.demo && <p className="info">Fotos sortieren: startet, sobald „update-4.sql“ in Supabase ausgeführt ist.</p>}
@@ -87,8 +123,9 @@ export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load,
             <div className="acts"><button className="btn main" disabled={busy || !d.text.trim()}>Hinweis speichern</button><button type="button" className="btn" onClick={() => put(i.id, null)}>Abbrechen</button></div></form>
             : <button className="link" onClick={() => put(i.id, { id: crypto.randomUUID(), text: '' })}>Hinweis an Claude schreiben</button>}
         </div>}
+        {bin(i.id, i)}
       </li> })}</ul>
-    {(err || undo) && <div className="pops low" role="status">{err ? <div className="pop" onClick={clearErr}>{err}</div> : undo && <div className="pop ask"><p><b>{undo.i.title}</b> ist als verkauft eingetragen.</p><div><button className="btn note" disabled={busy} onClick={() => { const u = undo; setUndo(null); void run(() => api.item(u.i.id, u.back)) }}>Rückgängig</button><button className="link" onClick={() => setUndo(null)}>Schließen</button></div></div>}</div>}
+    {(err || undo) && <div className="pops low" role="status">{err ? <div className="pop" onClick={clearErr}>{err}</div> : undo && <div className="pop ask"><p><b>{undo.title}</b> ist {undo.what}.</p><div><button className="btn note" disabled={busy} onClick={() => { const u = undo; setUndo(null); void run(u.run) }}>Rückgängig</button><button className="link" onClick={() => setUndo(null)}>Schließen</button></div></div>}</div>}
   </>
 }
 
