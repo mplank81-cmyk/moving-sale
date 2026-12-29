@@ -5,7 +5,7 @@ import type { Kit } from './decor'
  * Maße in Metern. Ursprung: Mitte der Standfläche auf dem Boden. Die Vorderseite zeigt nach +z.
  * Ein Modell zeigt nur, was zum Artikel gehört, und nie einen besseren Zustand als das Foto.
  */
-export interface Model { w: number; d: number; h: number; /** Steht frei im Raum, man geht darum herum. Alles andere hat eine Rückseite und steht gerade vor einer Wand. */ free?: boolean; /** Liegt flach, die Höhe am Artikel meint dann die Länge. */ lies?: boolean; /** Höhe der Fläche, auf der etwas liegen kann, wenn sie unter der Gesamthöhe liegt: beim Bett die Matratze. */ seat?: number; build(k: Kit): void }
+export interface Model { w: number; d: number; h: number; /** Steht frei im Raum, man geht darum herum. Alles andere hat eine Rückseite und steht gerade vor einer Wand. */ free?: boolean; /** Liegt flach, die Höhe am Artikel meint dann die Länge. */ lies?: boolean; /** Unterkante des sichtbaren Artikels über dem Boden, wenn er an der Wand hängt (Halterung nicht mitgerechnet). Dort sitzt das Preisschild. */ base?: number; /** Höhe der Fläche, auf der etwas liegen kann, wenn sie unter der Gesamthöhe liegt: beim Bett die Matratze. */ seat?: number; build(k: Kit): void }
 
 const BLACK = '#2a2c2f', STEEL = '#b9bec3'
 type P3 = readonly [number, number, number]
@@ -123,7 +123,7 @@ export const MODELS: Record<string, Model> = {
   } },
 
   /** 102: E-Gravelbike in Pistaziengrün mit Rennlenker und hinterem Schutzblech, hängt an einer Wandhalterung (Holzwand und Arme gehören nicht dazu). */
-  ebike: { w: 1.9, d: .5, h: 1.66, build(k) {
+  ebike: { w: 1.9, d: .5, h: 1.66, base: 0.55, build(k) {
     const H = .9, g = '#b7d2ae', blk = '#232528', R: P3 = [.5, H, 0], F: P3 = [-.53, H, 0], BB: P3 = [.07, H - .07, 0], S: P3 = [.22, H + .42, 0], HT: P3 = [-.38, H + .46, 0], HB: P3 = [-.42, H + .33, 0]
     // Holzwand und zwei Arme, in den ruhigen Farben der Kulisse
     for (let i = 0; i < 6; i++) k.box(1.9, .193, .02, 0, .46 + i * .2, -.238, ['#dcc6a2', '#d3bb95', '#d8c19b'][i * 2 % 3]!, .004)
@@ -456,10 +456,10 @@ export const MODELS: Record<string, Model> = {
   } },
 
   /** 299: Rennrad, weißer Rahmen mit roten Linien, schwarze Laufräder, Rennlenker, zwei Flaschenhalter, Satteltasche. Hängt an einer Wandhalterung. */
-  roadbike: { w: 1.9, d: .5, h: 1.66, build(k) { bikeOnWall(k, { frame: '#f2f2ef', drop: true, line: '#c8352b', bag: true, cages: true, tyre: .016 }) } },
+  roadbike: { w: 1.9, d: .5, h: 1.66, base: 0.55, build(k) { bikeOnWall(k, { frame: '#f2f2ef', drop: true, line: '#c8352b', bag: true, cages: true, tyre: .016 }) } },
 
   /** 300: gelbes Mountainbike mit geradem Lenker und Hörnchen, schwarzes Schutzblech hinten. Hängt an einer Wandhalterung. */
-  mtb: { w: 1.9, d: .56, h: 1.66, build(k) { bikeOnWall(k, { frame: '#e9c81f', fender: true, ends: true, tyre: .028 }) } },
+  mtb: { w: 1.9, d: .56, h: 1.66, base: 0.55, build(k) { bikeOnWall(k, { frame: '#e9c81f', fender: true, ends: true, tyre: .028 }) } },
 
   /** 301: Kinderroller in Mintgrün in Vespa-Form mit drei weißen Rädern, schwarzem Sitz und gelber Ente am Lenker. */
   scooter: { w: .34, d: .78, h: .52, free: true, build(k) {
@@ -489,7 +489,7 @@ export const MODELS: Record<string, Model> = {
   } },
 
   /** 304: zwei Dachträger-Stangen in Silber mit schwarzen Füßen, liegen auf zwei Wandhaltern. Die Halter sind Kulisse. */
-  roofrack: { w: 1.3, d: .2, h: 1.5, lies: true, build(k) {
+  roofrack: { w: 1.3, d: .2, h: 1.5, base: 1.18, lies: true, build(k) {
     for (const x of [-.4, .4]) { k.box(.03, .3, .02, x, 1.12, -.09, '#4a5560', 0); for (const y of [1.2, 1.38]) k.box(.03, .02, .16, x, y, -.02, '#4a5560', 0) }
     for (const [y, z] of [[1.22, .0], [1.4, -.02]] as const) { k.box(1.2, .03, .07, 0, y, z, '#c3c8cc', .012); for (const s of [-1, 1]) k.box(.08, .06, .08, s * .57, y - .015, z, '#232528', .012) }
   } },
@@ -502,14 +502,20 @@ export const MODELS: Record<string, Model> = {
   } },
 
   /** 306: runde Grill- und Kühltasche, grau mit schwarzem Unterteil, Grillrost oben, silberner Deckel aufgeklappt. */
-  bbqtote: { w: .4, d: .44, h: .42, free: true, build(k) {
-    k.cyl(.19, .185, .08, 0, .04, 0, '#232528', 0, 0, 24); k.cyl(.195, .19, .15, 0, .155, 0, '#a9adb1', 0, 0, 24); k.torus(.195, .008, 0, .23, 0, '#232528', Math.PI / 2)
-    k.cyl(.18, .18, .006, 0, .225, 0, '#4a4e52', 0, 0, 24); for (let i = -4; i <= 4; i++) k.box(.012, .008, 2 * Math.sqrt(.17 ** 2 - (i * .038) ** 2), i * .038, .228, 0, '#c9cdd0', 0)
-    k.cyl(.19, .19, .03, 0, .33, -.2, '#c3c8cc', Math.PI / 2 - .25, 0, 24); k.torus(.19, .008, 0, .33, -.2, '#232528', -.25)
+  bbqtote: { w: .46, d: .46, h: .44, free: true, build(k) {
+    const blk = '#232528', X = 1.18
+    k.lathe([[0, 0], [.175, 0], [.185, .09], [.19, .09], [.195, .24], [.18, .24], [.175, .1], [0, .1]], 0, 0, 0, '#a9adb1', 24, X); k.lathe([[.176, 0], [.186, .09], [.191, .09], [.192, .0]], 0, 0, 0, blk, 24, X * 1.004, 1.004)
+    k.lathe([[.178, .12], [.182, .236]], 0, 0, 0, '#d5d9dc', 24, X * .99, .99)
+    // Runder schwarzer Rost mit dünnen gekreuzten Stäben, leicht nach vorn geneigt
+    k.cyl(.165, .165, .008, 0, .2, .0, blk, .16, 0, 24); k.torus(.165, .007, 0, .2, 0, '#8d9399', Math.PI / 2 + .16)
+    for (let i = -4; i <= 4; i++) { const l = 2 * Math.sqrt(.16 ** 2 - (i * .036) ** 2); k.box(.005, .005, l, i * .036, .205, 0, '#b9bec3', 0, 0, 0, .16); k.box(l, .005, .005, 0, .205 - i * .036 * Math.sin(.16), i * .036 * Math.cos(.16), '#b9bec3', 0) }
+    // Weicher silberner Deckel nach hinten geklappt, Trageband an der Seite
+    k.cyl(.2, .2, .035, 0, .36, -.215, '#c9cdd0', Math.PI / 2 - .3, 0, 24); k.torus(.2, .009, 0, .36, -.215, blk, -.3)
+    k.tube([[.225, .2, -.06], [.27, .15, 0], [.225, .2, .06]], .01, blk)
   } },
 
   /** 307: Gartenschlauch, grau, aufgerollt an einem Wandhalter, grüne Spritzdüse. Der Halter ist Kulisse. */
-  hosecoil: { w: .38, d: .14, h: 1.35, lies: true, build(k) {
+  hosecoil: { w: .38, d: .14, h: 1.35, base: 0.76, lies: true, build(k) {
     k.box(.06, .16, .1, 0, 1.2, -.02, '#4a5560', .01)
     for (let i = 0; i < 4; i++) k.torus(.15 - (i % 2) * .012, .018, 0, 1.13, -.03 + i * .022, i % 2 ? '#5a5f64' : '#4a4e52')
     k.rod([.1, 1.02, .05], [.17, .9, .06], .014, '#4a4e52', 6); k.box(.035, .09, .035, .18, .8, .06, '#3f9a6b', .01); k.box(.03, .03, .08, .18, .87, .09, '#3f9a6b', .008)

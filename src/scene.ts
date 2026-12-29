@@ -12,7 +12,7 @@ import { SHADE_LOW, SHADE_SIDE, SHADE_TOP, badgeCanvas, castCanvas, grips, loadI
 
 export interface SceneItem { item: Item; url: string; note: string | null }
 export interface Callbacks { onItem(id: string): void; onRoom(id: string): void; /** false: Hier gibt es nichts zu öffnen. */ onCloset(room: string, zone?: string): boolean; onLabels(p: Record<string, { x: number; y: number }>): void }
-interface Node3 { id: string; room: string; placed: Placed; group: THREE.Group; face: THREE.Group; mesh?: THREE.Mesh; /** 3D-Modell statt Foto: Breite und Tiefe der Standfläche, Drehung. */ solid?: { w: number; d: number; r: number }; /** Liegt flach. */ flat?: boolean; sticker?: Sticker; sharp?: boolean; /** Standplatz im Raum. */ home: THREE.Vector3; shade?: THREE.Mesh; size: THREE.Vector2; dead?: boolean; /** Preisschild. */ price?: THREE.Sprite; last: SceneItem }
+interface Node3 { id: string; room: string; placed: Placed; group: THREE.Group; face: THREE.Group; mesh?: THREE.Mesh; /** 3D-Modell statt Foto: Breite und Tiefe der Standfläche, Drehung. */ solid?: { w: number; d: number; r: number; /** Unterkante des sichtbaren Teils über dem Standpunkt, wenn das Modell an der Wand hängt. */ base?: number }; /** Liegt flach. */ flat?: boolean; sticker?: Sticker; sharp?: boolean; /** Standplatz im Raum. */ home: THREE.Vector3; shade?: THREE.Mesh; size: THREE.Vector2; dead?: boolean; /** Preisschild. */ price?: THREE.Sprite; last: SceneItem }
 /** Jede Wand gibt es zweimal: raumhoch für innen und auf Modellhöhe geschnitten für die Übersicht. Keine blendet sich je nach Blickwinkel aus. */
 interface Wall { full: THREE.Group; low: THREE.Group }
 interface Furniture { room: string; box: Solid; g: THREE.Group; c: THREE.Vector3; w: number; h: number; closet: boolean; /** Bereich des Regals. */ zone?: string; /** Blickrichtung der Vorderseite. */ n?: number }
@@ -537,7 +537,7 @@ export class Scene {
       // Echtes Modell: steht fest, dreht sich nicht mit und wirft Schatten. Nur das Schild dreht sich zum Betrachter.
       const kit = new Kit(), r = p.spot.r ?? p.spot.n ?? 0; model.build(kit)
       const m = kit.mesh()!; m.rotation.y = r; group.add(m)
-      n.mesh = m; n.solid = { w: model.w, d: model.d, r }; n.size.set(p.spot.fixed ? p.spot.maxW : Math.max(model.w, model.d), model.h)
+      n.mesh = m; n.solid = { w: model.w, d: model.d, r, base: model.base }; n.size.set(p.spot.fixed ? p.spot.maxW : Math.max(model.w, model.d), model.h)
       this.r.shadowMap.needsUpdate = true; this.tag(n, d); this.wake()
       // Gibt es eine gerade Vorderansicht, liegt sie als Bild auf der Vorderseite des Modells.
       if (p.item.front) void loadImage(`./front/${p.item.id}.webp`).then(img => {
@@ -648,7 +648,8 @@ export class Scene {
       const c = this.center(n), d = cam.distanceTo(c), ar = p.material.userData.ar as number, h = Math.min(24 * per * d, Math.max(.05, n.size.y * .45), Math.max(.045, n.size.x * 1.05 / ar))
       // An der unteren Kante, knapp vor dem Artikel, wie ein Preisschild am Regal.
       // Auf der Sichtlinie nach vorn gerückt und passend verkleinert, damit es nie im Modell steckt.
-      const at = new THREE.Vector3(c.x, c.y - n.size.y / 2 + h * .6, c.z), k = Math.min(.6, ((n.solid ? Math.hypot(n.solid.w, n.solid.d) / 2 : 0) + .04) / d)
+      // Hängt das Modell an der Wand, sitzt der Zettel an der Unterkante des sichtbaren Teils, nicht am Boden.
+      const at = new THREE.Vector3(c.x, (n.solid?.base !== undefined ? n.home.y + n.solid.base : c.y - n.size.y / 2) + h * .6, c.z), k = Math.min(.6, ((n.solid ? Math.hypot(n.solid.w, n.solid.d) / 2 : 0) + .04) / d)
       p.scale.set(h * ar * (1 - k), h * (1 - k), 1); p.position.copy(at.lerp(cam, k))
     }
     for (const { f, s, ar } of this.hints) {
@@ -906,7 +907,7 @@ export class Scene {
   /** Für Tests und Bilder: an einen Punkt stellen und in eine Richtung schauen. */
   peek(x: number, z: number, yaw: number, pitch = -.15) { this.fly(this.stance(x, z, yaw, pitch), 0) }
   /** Für Bilder: schräg von der Seite auf einen Artikel schauen, a im Bogenmaß um ihn herum. */
-  around(id: string, a: number) { const n = [...this.nodes.values()].find(x => x.id === id); if (!n) return; const c = this.center(n), d = Math.max(1.1, Math.max(n.size.x, n.size.y) * 1.5), b = (n.solid?.r ?? n.placed.spot.n ?? 0) + a; this.fly(look(new THREE.Vector3(c.x + Math.sin(b) * d, c.y + d * .45, c.z + Math.cos(b) * d), c, 50), 0) }
+  around(id: string, a: number) { const n = [...this.nodes.values()].find(x => x.id === id); if (!n) return; const c = this.center(n), d = Math.max(1.1, Math.max(n.size.x, n.size.y) * 1.5), room = this.roomAt(c.x, c.z); let b = 0, x = 0, z = 0; for (const q of [a, a / 2, 0]) { b = (n.solid?.r ?? n.placed.spot.n ?? 0) + q; x = c.x + Math.sin(b) * d; z = c.z + Math.cos(b) * d; if (this.roomAt(x, z) === room) break } this.fly(look(new THREE.Vector3(x, c.y + d * .45, z), c, 50), 0) }
   get flying() { return !!this.tween || (!!this.glide && this.glide.rest > .1) }
   get heading() { return new THREE.Euler().setFromQuaternion(this.cam.quaternion, 'YXZ').y }
   /** Eingangstür: Schwelle, und ob sie aufgeht. */

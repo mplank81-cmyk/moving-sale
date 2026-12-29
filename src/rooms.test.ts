@@ -5,6 +5,7 @@ import { ZONES } from './types'
 import { arrange, fixedSpots, modelOf, ordered, withPlaces } from './placement'
 import { fixturesOf, spotsOf, WALL_T } from './fixtures'
 import { MODELS } from './models'
+import { Kit } from './decor'
 
 /** Platzregeln, geprüft an den echten Daten: Grundriss und Artikel, so wie sie veröffentlicht werden. */
 const read = <T,>(f: string) => JSON.parse(readFileSync(new URL(`../public/data/${f}.json`, import.meta.url), 'utf8')) as T
@@ -101,6 +102,13 @@ describe('Platzregeln', () => {
   test('nichts steht mehr als flacher Fotoausschnitt frei im Raum: Jeder veröffentlichte Artikel auf Boden oder Fläche hat ein Modell oder hängt an der Wand', () => {
     const flat = real.filter(i => !(i as Item & { draft?: boolean }).draft && (i.place === 'floor' || i.place === 'surface') && !i.model && i.at?.hang === undefined)
     expect(flat.map(i => `#${i.id} ${i.title}`)).toEqual([])
+  })
+  test('Preisschild am Artikel: Es sitzt an der Unterkante des Modells, höchstens 15 cm unter dem, was man sieht', () => {
+    // Das Schild hängt bei base (sonst am Boden des Modells). Gemessen wird die wirkliche Unterkante der gebauten Geometrie.
+    for (const [name, m] of Object.entries(MODELS)) {
+      const k = new Kit(); m.build(k); const g = k.mesh()!.geometry; g.computeBoundingBox()
+      expect(g.boundingBox!.min.y - (m.base ?? 0), `${name}: Schild säße ${Math.round((g.boundingBox!.min.y - (m.base ?? 0)) * 100)} cm unter dem Modell`).toBeLessThanOrEqual(.15)
+    }
   })
   test('was in echt liegt, liegt flach: Schalen, Tablett und Kuchenformen stehen nicht aufrecht', () => {
     for (const id of ['151', '152', '153', '154']) { const i = real.find(x => x.id === id)!; expect(i.model === 'flat' || modelOf(i)?.lies, `#${id} ${i.title}`).toBeTruthy(); expect(i.at, `#${id}`).toBeDefined() }
