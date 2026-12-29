@@ -406,9 +406,9 @@ export class Scene {
    */
   private entrance(r: RoomDef): Pose {
     // Begehbarer Schrank: gerade davor stehen, das ganze Regal im Blick.
+    if (r.view) { const v = this.cam.aspect < 1 && r.view.tall ? r.view.tall : r.view; return this.stance(r.x + v.x, r.z + v.z, THREE.MathUtils.degToRad(v.yaw), THREE.MathUtils.degToRad(v.pitch ?? -9)) }
     const niche = r.type === 'hall' && this.furniture.find(f => f.room === r.id && f.closet)
     if (niche) return this.view(niche.c, niche.w, niche.h, false, undefined, undefined, 2, 1.2)
-    if (r.view) { const v = this.cam.aspect < 1 && r.view.tall ? r.view.tall : r.view; return this.stance(r.x + v.x, r.z + v.z, THREE.MathUtils.degToRad(v.yaw), THREE.MathUtils.degToRad(v.pitch ?? -9)) }
     interface Thing { x: number; y: number; z: number; w: number; h: number; /** Blickrichtung, falls es nicht frei steht. */ n: number | null; k: number; floor: boolean; /** Möbel. */ prop?: boolean; /** So weit dreht es sich zum Betrachter. */ lim: number }
     const own = [...this.nodes.values()].filter(n => n.room === r.id && n.placed.spot.kind !== 'closet'), star = own.find(n => n.placed.item.mount && n.placed.spot.kind === 'wall')
     const things: Thing[] = own.map(n => {
