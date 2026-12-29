@@ -621,6 +621,14 @@ export class Scene {
   }
   /** Wo gerade Preisschilder und „Open“-Schilder im Bild sind. */
   tags() { return [...[...this.nodes.values()].map(n => n.price), ...this.hints.map(h => h.s)].flatMap(s => (s?.visible ? [this.project(s.getWorldPosition(new THREE.Vector3()))] : [])) }
+  /** Rechtecke der Artikel, die gerade im Raum zu sehen sind, in Bildpunkten: Mitte und halbe Größe. */
+  boxes() {
+    const eye = this.cam.position, up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.cam.quaternion)
+    return [...this.nodes.values()].flatMap(n => {
+      const c = this.center(n); if (n.dead || !n.group.visible || n.room !== this.room?.id || c.clone().applyMatrix4(this.cam.matrixWorldInverse).z > -.1 || c.distanceTo(eye) > 12) return []
+      const p = this.project(c.clone()), q = this.project(c.clone().addScaledVector(up, n.size.y / 2)), h = Math.hypot(q.x - p.x, q.y - p.y); return [{ ...p, w: h * n.size.x / n.size.y, h }]
+    })
+  }
   /** Wie viel steckt wo? Schlüssel: Raum und Bereich, getrennt mit |. */
   setStash(stash: Record<string, number>) {
     for (const h of this.hints) { h.s.removeFromParent(); h.s.material.map?.dispose(); h.s.material.dispose() }
@@ -749,6 +757,8 @@ export class Scene {
   }
   /** Meter bis zum Ziel der Fahrt, 0 wenn sie steht. */
   get rest() { return this.tween ? 9 : this.glide ? this.glide.rest : 0 }
+  /** Steht still am Ziel, auch wenn die Tour-Fahrt noch sanft weiterzieht. */
+  get landed() { return !this.tween && (!this.glide || this.glide.done) }
   private glideTo(b: Pose) {
     const at = this.cam.position, e = new THREE.Euler().setFromQuaternion(this.cam.quaternion, 'YXZ'), n = this.focus ? [...this.nodes.values()].find(x => x.id === this.focus) : undefined
     this.tween = null; this.glide ??= new Glide(at, e.y, e.x, this.cam.fov)
@@ -850,7 +860,13 @@ export class Scene {
       const a = Math.atan2(cam.x - n.group.position.x, cam.z - n.group.position.z) - base
       n.face.rotation.y = base + THREE.MathUtils.clamp(Math.atan2(Math.sin(a), Math.cos(a)), -lim, lim); n.face.updateWorldMatrix(true, false); this.ground(n)
     }
-    this.crowd?.draw(cam, this.grow); this.signs(); this.r.render(this.scene, this.cam)
+    this.crowd?.draw(cam, this.grow); this.signs()
+    // In einem geschlossenen Raum ohne Türen (Garage) sieht man nichts von nebenan: Dessen Artikel werden gar nicht erst gezeichnet. Das hält das Handy flüssig.
+    const rm = this.room, alone = this.inside && !this.tween && rm && !rm.doors?.length && !rm.open?.length && !this.plan.rooms.some(x => x.partOf === rm.id)
+    const off = alone ? [...this.nodes.values()].filter(n => n.group.visible && this.main(n.room) !== rm.id) : []
+    for (const n of off) n.group.visible = false
+    this.r.render(this.scene, this.cam)
+    for (const n of off) n.group.visible = true
     if (!this.room) { this.tagZ ??= this.labelSpots(); const l = Object.fromEntries(this.plan.rooms.map(x => [x.id, this.project(new THREE.Vector3(x.x + x.w / 2, 0, x.z + x.d - (this.tagZ!.get(x.id) ?? .28)))])), k = JSON.stringify(l); if (k !== this.labelled) { this.labelled = k; this.calls.onLabels(l) } } // Bewegt sich nur eine Figur, bleiben die Namen stehen.
   }
   /** Abstand der Raumnamen vom vorderen Rand, einmal je Belegung: möglichst weit vorn, aber nicht auf Artikeln oder anderen Namen. */

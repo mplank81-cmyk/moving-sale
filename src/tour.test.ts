@@ -1,7 +1,7 @@
-import { freeHeight, nextRoom } from './Next'
+import { freeHeight, nextRoom, type Box } from './Next'
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { GROUPS, PER_SHELF, groupOf, route } from './tour'
+import { GROUPS, PER_SHELF, groupOf, route, shown } from './tour'
 import type { Item, Plan } from './types'
 
 const plan = JSON.parse(readFileSync('public/data/plan.json', 'utf8')) as Plan
@@ -36,6 +36,12 @@ it('Nächster Raum: Reihenfolge der Tour, vom jetzigen aus weiter, leere und bes
   expect(nextRoom(rooms, items, 'a', ['a'])).toEqual({ all: ['a', 'b', 'c', 'g'], next: 'b' }); expect(nextRoom(rooms, items, 'b', ['b', 'c']).next).toBe('g'); expect(nextRoom(rooms, items, 'g', ['g', 'b']).next).toBe('a')
   expect(nextRoom(rooms, items, 'leer', []).next).toBe('a'); expect(nextRoom(rooms, items, 'a', ['b', 'c', 'g']).next).toBeNull()
 })
-it('Die Pille weicht Preisschildern am rechten Rand aus', () => {
-  expect(freeHeight([], 390, 600)).toBe(.5); expect(freeHeight([{ x: 50, y: 300 }], 390, 600)).toBe(.5); expect(freeHeight([{ x: 350, y: 300 }], 390, 600)).not.toBe(.5); expect(freeHeight([.5, .42, .58, .34, .66, .26].map(k => ({ x: 350, y: 600 * k })), 390, 600)).toBeGreaterThan(0)
+it('Die Pille weicht Artikeln, Preisschildern und Knöpfen aus', () => {
+  const p = { w: 80, h: 26 }, f = (items: Box[], tags: { x: number; y: number }[] = [], solid: Box[] = []) => freeHeight(390, 600, p, items, tags, solid), clear = (y: number, b: Box) => Math.abs(y - b.y) >= p.h + b.h - 4
+  expect(f([])).toBe(300); expect(f([{ x: 60, y: 300, w: 50, h: 50 }])).toBe(300); const b = { x: 330, y: 300, w: 60, h: 90 }; expect(clear(f([b]), b)).toBe(true)
+  expect(Math.abs(f([], [{ x: 330, y: 300 }]) - 300)).toBeGreaterThanOrEqual(38); const all = { x: 200, y: 300, w: 300, h: 400 }, k = { x: 330, y: 300, w: 60, h: 40 }; expect(f([all])).toBe(300); expect(clear(f([all], [], [k]), k)).toBe(true)
+})
+it('Der Plan für Besucher ändert nur den Namen, nichts geht verloren', () => {
+  const s = shown(plan); expect(s.rooms.find(r => r.id === 'bedroom2')!.name).toBe('Kids’ room'); expect(Object.keys(plan.items ?? {}).length).toBeGreaterThan(0)
+  expect({ ...s, rooms: s.rooms.map((r, k) => ({ ...r, name: plan.rooms[k]!.name })) }).toEqual(plan)
 })

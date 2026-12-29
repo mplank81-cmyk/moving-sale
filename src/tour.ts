@@ -49,3 +49,6 @@ function nearest(items: Item[], from: readonly [number, number], spot?: (i: Item
   return out
 }
 export const minutes = (stops: Stop[]) => Math.max(1, Math.round(stops.reduce((t, s) => t + STAY[s.kind], 0) / 60000))
+
+/** Der Plan, wie Besucher ihn sehen: nur der Name eines Raums ist anders, alles andere bleibt, auch die festen Plätze der Artikel. */
+export const shown = (plan: Plan): Plan => ({ ...plan, rooms: plan.rooms.map(r => (r.id === 'bedroom2' ? { ...r, name: 'Kids’ room' } : r)) })

@@ -65,6 +65,8 @@ export class Glide {
   get end() { return this.goal }
   /** Strecke bis zum Ziel in Metern. */
   get rest() { return Math.max(this.len - this.s, 0) + (this.len - this.s < .6 ? this.at.distanceTo(this.goal) : 0) }
+  /** Angekommen und ruhig. Das langsame Vorbeiziehen am Ziel zählt nicht mehr als Fahrt, deshalb taugt rest dafür nicht: Es bleibt über null. */
+  get done() { return this.len - this.s < .01 && Math.hypot(this.px.v, this.pz.v) < .12 && Math.abs(this.yaw.v) < .04 }
   /** dist: So weit vor der Kamera liegt das, was man am Ende ansieht. */
   go(way: { x: number; z: number }[], to: { p: THREE.Vector3; q: THREE.Quaternion; f: number }, dist: number, lift = 0) {
     const from = this.at, n = way.length - 1, dir = new THREE.Vector3(0, 0, -1).applyQuaternion(to.q)

@@ -22,7 +22,7 @@ async function look(name, o) {
     // Weitere Blicke: aus den vorderen Ecken und von hinten in den Raum.
     // VIEWS="x,z,drehung,neigung;…" in Metern im Raum ersetzt die vier üblichen Blicke.
     const own = process.env.VIEWS?.split(';').map(v => v.split(',').map(Number)), views = own ?? [[.15, .92, -.6, -.2], [.85, .92, .6, -.2], [.5, .3, Math.PI, -.25], [.5, .6, 0, -.3]].map(([u, v, a, b]) => [u * r.w, v * r.d, a, b])
-    for (const [n, [u, v, yaw, pitch]] of views.entries()) { await p.evaluate(([x, z, yaw, pitch]) => window.__scene.peek(x, z, yaw, pitch), [r.x + u, r.z + v, yaw, pitch]); await p.waitForTimeout(250); await p.screenshot({ path: `tests/output/room-${name}-${r.id}-${n + 1}.png` }) }
+    for (const [n, [u, v, yaw, pitch]] of views.entries()) { await p.evaluate(([x, z, yaw, pitch]) => window.__scene.peek(x, z, yaw, pitch), [(o.isMobile && r.narrow ? r.narrow.x : r.x) + u, (o.isMobile && r.narrow ? r.narrow.z : r.z) + v, yaw, pitch]); await p.waitForTimeout(250); await p.screenshot({ path: `tests/output/room-${name}-${r.id}-${n + 1}.png` }) }
     if (errs.length) { bad++; console.log('FEHL', name, r.id, errs.slice(0, 3)) }
     const i = await p.evaluate(() => window.__scene.info); console.log(name, r.id, 'Dreiecke', i.tris, 'Aufrufe', i.calls)
     await p.close()

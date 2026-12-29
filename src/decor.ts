@@ -280,13 +280,12 @@ function garage(r: RoomDef, k: Kit, high: Kit) {
     k.box(.44, .2, .24, t.x + .34, 0, t.z + .26, T.blue, .02); k.box(.45, .03, .25, t.x + .34, .2, t.z + .26, T.dark, .01); k.box(.2, .02, .03, t.x + .34, .25, t.z + .26, T.dark, .008)
     for (const [a, b, c] of [[.74, 0, T.terra], [.94, 0, T.sage], [.84, .2, T.mustard]] as const) { k.cyl(.09, .09, .18, t.x + a, b + .09, t.z + .25, '#c9cfd2', 0, 0, 14); k.cyl(.093, .093, .016, t.x + a, b + .186, t.z + .25, c, 0, 0, 14) }
     k.box(.42, .32, .34, t.x + t.w - .3, 0, t.z + .26, '#d9c4a3', .006)
-    // Links an der Rückwand: Harke und Spaten an Haken, daneben die Schlauchrolle
-    if (x0 > 1.3 && wallFree(r, 'back', .2, 1.3)) {
-      k.box(1.0, .03, .03, .68, 1.34, .08, T.wood, 0)
-      k.rod([.3, .2, .1], [.3, 1.42, .1], .016, T.wood, 6); k.box(.3, .02, .03, .3, .2, .1, T.metal, 0); for (let i = 0; i < 6; i++) k.box(.012, .09, .012, .17 + i * .052, .11, .1, T.metal, 0)
-      k.rod([.58, .42, .1], [.58, 1.42, .1], .016, T.wood, 6); k.box(.17, .26, .014, .58, .16, .1, T.metal, .02); k.box(.1, .03, .03, .58, 1.4, .1, T.wood, .008)
-      k.torus(.19, .04, 1.0, 1.0, .12, T.sage); k.torus(.12, .035, 1.0, 1.0, .13, '#8ea88b'); k.box(.08, .1, .06, 1.0, .95, .09, T.dark, .01)
-    }
+    // Links neben der Lochwand: Harke und Spaten an einer Leiste. Kein Schlauch, den gibt es als Artikel.
+    { const gx = x0 - .5; if (gx > .6 && wallFree(r, 'back', gx - .35, gx + .35)) {
+      k.box(.7, .03, .03, gx, 1.34, .08, T.wood, 0)
+      k.rod([gx - .15, .2, .1], [gx - .15, 1.42, .1], .016, T.wood, 6); k.box(.3, .02, .03, gx - .15, .2, .1, T.metal, 0); for (let i = 0; i < 6; i++) k.box(.012, .09, .012, gx - .28 + i * .052, .11, .1, T.metal, 0)
+      k.rod([gx + .15, .42, .1], [gx + .15, 1.42, .1], .016, T.wood, 6); k.box(.17, .26, .014, gx + .15, .16, .1, T.metal, .02); k.box(.1, .03, .03, gx + .15, 1.4, .1, T.wood, .008)
+    } }
   }
   // Wandregal über den Fahrrädern, nur von innen zu sehen: farbige Kisten, Farbdosen, Gießkanne, Blumentöpfe
   { const z0 = r.d * .3, z1 = r.d * .92, x = r.w - .2; high.box(.32, .03, z1 - z0, x, 1.86, (z0 + z1) / 2, C.wood, .004); for (const z of [z0 + .2, (z0 + z1) / 2, z1 - .2]) { high.box(.26, .02, .025, x + .02, 1.84, z, C.dark, .003); high.box(.02, .2, .025, r.w - .075, 1.66, z, C.dark, .003) }

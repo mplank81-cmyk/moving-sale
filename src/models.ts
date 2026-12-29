@@ -25,6 +25,26 @@ function fluted(k: Kit, h: number, n: number) {
   }
 }
 
+/** Fahrrad von der Seite an einer Holzwand mit zwei Armen (Wand und Arme sind Kulisse). Vorderrad links. */
+function bikeOnWall(k: Kit, o: { frame: string; drop?: boolean; fender?: boolean; line?: string; bag?: boolean; cages?: boolean; ends?: boolean; tyre?: number }) {
+  const H = .9, g = o.frame, blk = '#232528', R: P3 = [.5, H, 0], F: P3 = [-.53, H, 0], BB: P3 = [.07, H - .07, 0], S: P3 = [.22, H + .42, 0], HT: P3 = [-.38, H + .46, 0], HB: P3 = [-.42, H + .33, 0], t = o.tyre ?? .021
+  for (let i = 0; i < 6; i++) k.box(1.9, .193, .02, 0, .46 + i * .2, -.238, ['#dcc6a2', '#d3bb95', '#d8c19b'][i * 2 % 3]!, .004)
+  for (const x of [-.2, .1]) { const y = H + .435 - (x + .38) / .6 * .04; k.box(.03, .03, .3, x, y - .05, -.09, '#4a5560', .006); k.box(.05, .16, .016, x, y - .16, -.222, '#4a5560', .004) }
+  for (const [x] of [R, F]) { k.torus(.335, t, x, H, 0, blk); k.torus(.31, .01, x, H, 0, '#2f3236'); k.cyl(.02, .02, .09, x, H, 0, '#8d9399', Math.PI / 2)
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 8; k.rod([x + Math.cos(a) * .31, H + Math.sin(a) * .31, 0], [x - Math.cos(a) * .31, H - Math.sin(a) * .31, 0], .002, '#9aa0a5', 4) } }
+  k.rod(BB, S, .017, g); k.rod(S, HT, .017, g); k.rod(BB, HB, .022, g, 8); k.rod(HB, HT, .021, g); k.rod(BB, R, .012, g); k.rod(S, R, .01, g); k.rod(HB, F, .014, o.line ? blk : g)
+  if (o.line) { k.rod([BB[0] - .1, BB[1] + .08, .024], [HB[0] + .12, HB[1] - .1, .024], .006, o.line, 4); k.rod([S[0] - .1, S[1] + .008, .019], [HT[0] + .12, HT[1] - .006, .019], .005, o.line, 4) }
+  k.rod(S, [.25, H + .57, 0], .012, blk); k.box(.25, .03, .13, .27, H + .565, 0, blk, .014)
+  if (o.bag) k.box(.14, .07, .08, .33, H + .49, 0, blk, .02)
+  if (o.cages) { k.box(.02, .16, .07, -.12, H + .12, 0, blk, 0, 0, .75); k.box(.02, .15, .07, .15, H + .12, 0, blk, 0, 0, -.3) }
+  k.rod(HT, [-.48, H + .5, 0], .013, blk); k.rod([-.48, H + .5, -.2], [-.48, H + .5, .2], .012, o.drop ? blk : '#8d9399')
+  if (o.drop) for (const z of [-.2, .2]) k.tube([[-.48, H + .5, z], [-.58, H + .5, z], [-.62, H + .43, z], [-.57, H + .36, z], [-.5, H + .36, z]], .012, blk)
+  else for (const z of [-.25, .25]) { k.rod([-.48, H + .5, z * .8], [-.48, H + .5, z], .016, blk, 6); if (o.ends) k.rod([-.48, H + .5, z], [-.6, H + .56, z], .011, '#8d9399', 5) }
+  k.cyl(.09, .09, .008, BB[0], BB[1], .05, blk, Math.PI / 2); k.rod([BB[0], BB[1], .06], [BB[0] + .12, BB[1] - .12, .07], .009, blk); k.rod([BB[0], BB[1], -.06], [BB[0] - .12, BB[1] + .12, -.07], .009, blk)
+  k.cyl(.05, .05, .03, R[0], H, .03, '#55595e', Math.PI / 2)
+  if (o.fender) k.torus(.375, .016, R[0], H, 0, blk, 0, 0, 1.9, .5)
+}
+
 export const MODELS: Record<string, Model> = {
   /** 161: schwarze Heißluftfritteuse, zwei Körbe übereinander mit hellen Griffen, Bedienleiste rechts. */
   ninja: { w: 0.29, d: 0.49, h: 0.38, build(k) {
@@ -433,6 +453,45 @@ export const MODELS: Record<string, Model> = {
     for (const x of [-.215, .215]) for (const z of [-.135, .135]) k.box(.022, .92, .022, x, 0, z, BLACK, .003)
     k.box(.44, .82, .27, 0, .08, -.005, '#2e2a28', .004); k.box(.47, .025, .31, 0, .925, 0, '#7a5236', .004)
     for (let i = 0; i < 4; i++) { const y = .1 + i * .2; k.box(.4, .185, .014, 0, y, .135, brown, .006); k.box(.12, .012, .014, 0, y + .11, .146, '#1f2022', .004) }
+  } },
+
+  /** 299: Rennrad, weißer Rahmen mit roten Linien, schwarze Laufräder, Rennlenker, zwei Flaschenhalter, Satteltasche. Hängt an einer Wandhalterung. */
+  roadbike: { w: 1.9, d: .5, h: 1.66, build(k) { bikeOnWall(k, { frame: '#f2f2ef', drop: true, line: '#c8352b', bag: true, cages: true, tyre: .016 }) } },
+
+  /** 300: gelbes Mountainbike mit geradem Lenker und Hörnchen, schwarzes Schutzblech hinten. Hängt an einer Wandhalterung. */
+  mtb: { w: 1.9, d: .56, h: 1.66, build(k) { bikeOnWall(k, { frame: '#e9c81f', fender: true, ends: true, tyre: .028 }) } },
+
+  /** 301: Kinderroller in Mintgrün in Vespa-Form mit drei weißen Rädern, schwarzem Sitz und gelber Ente am Lenker. */
+  scooter: { w: .34, d: .78, h: .52, free: true, build(k) {
+    const m = '#7fcfc6', blk = '#232528'
+    k.box(.27, .2, .36, 0, .09, -.17, m, .07); k.box(.2, .035, .28, 0, .09, .09, m, .012); k.box(.24, .3, .05, 0, .1, .25, m, .03, 0, 0, -.25); k.box(.2, .05, .28, 0, .29, -.17, blk, .02)
+    k.rod([0, .1, .3], [0, .47, .2], .016, m, 6); k.rod([-.15, .47, .2], [.15, .47, .2], .013, '#b9bec3', 6); for (const s of [-1, 1]) k.rod([s * .1, .47, .2], [s * .16, .47, .2], .017, blk, 6)
+    k.ball(.035, .04, .51, .2, '#f2cf3a'); k.ball(.02, .04, .55, .215, '#f2cf3a')
+    for (const [x, z] of [[0, .33], [-.11, -.22], [.11, -.22]] as const) { k.cyl(.075, .075, .05, x, .075, z, blk, 0, Math.PI / 2, 14); k.cyl(.05, .05, .054, x, .075, z, '#f2f2ef', 0, Math.PI / 2, 12) }
+  } },
+
+  /** 302: Dreirad mit rosa Rahmen, schwarzem Sitz und Reifen, lange Schiebestange aus Chrom. */
+  trike: { w: .5, d: 1.0, h: .85, free: true, build(k) {
+    const p = '#d9567f', blk = '#232528', ch = '#c3c8cc'
+    k.cyl(.13, .13, .045, 0, .13, .32, blk, 0, Math.PI / 2, 16); k.cyl(.05, .05, .05, 0, .13, .32, ch, 0, Math.PI / 2, 10)
+    for (const s of [-1, 1]) { k.cyl(.1, .1, .045, s * .21, .1, -.12, blk, 0, Math.PI / 2, 14); k.cyl(.04, .04, .05, s * .21, .1, -.12, ch, 0, Math.PI / 2, 10); k.rod([s * .03, .13, .32], [s * .03, .36, .27], .012, p, 5) }
+    k.rod([-.21, .1, -.12], [.21, .1, -.12], .012, p, 5); k.rod([0, .36, .27], [0, .12, -.12], .018, p, 6); k.rod([0, .36, .27], [0, .52, .24], .014, p, 6); k.rod([-.2, .52, .24], [.2, .52, .24], .013, p, 6); for (const s of [-1, 1]) k.rod([s * .14, .52, .24], [s * .21, .52, .24], .018, blk, 6)
+    k.box(.2, .04, .2, 0, .25, -.05, blk, .015); k.box(.2, .13, .03, 0, .28, -.16, blk, .012)
+    k.rod([0, .12, -.14], [0, .84, -.47], .011, ch, 6); k.rod([-.07, .84, -.47], [.07, .84, -.47], .013, blk, 6)
+  } },
+
+  /** 303: rotes Bobby Car mit weißem Lenkrad und schwarzen Reifen. */
+  bobbycar: { w: .31, d: .6, h: .38, free: true, build(k) {
+    const r = '#d9261c', blk = '#232528'
+    k.box(.28, .14, .58, 0, .06, 0, r, .06); k.box(.24, .08, .22, 0, .17, .16, r, .04); k.box(.24, .07, .14, 0, .17, -.2, r, .035)
+    k.rod([0, .2, .12], [0, .31, .06], .014, blk, 6); k.torus(.075, .014, 0, .32, .055, '#f4f4f0', -1.05); k.cyl(.025, .025, .02, 0, .32, .055, r, .52, 0, 10)
+    for (const x of [-.135, .135]) for (const z of [-.19, .19]) { k.cyl(.065, .065, .05, x, .065, z, blk, 0, Math.PI / 2, 14); k.cyl(.04, .04, .054, x, .065, z, '#f4f4f0', 0, Math.PI / 2, 12); k.cyl(.02, .02, .058, x, .065, z, r, 0, Math.PI / 2, 8) }
+  } },
+
+  /** 304: zwei Dachträger-Stangen in Silber mit schwarzen Füßen, liegen auf zwei Wandhaltern. Die Halter sind Kulisse. */
+  roofrack: { w: 1.3, d: .2, h: 1.5, lies: true, build(k) {
+    for (const x of [-.4, .4]) { k.box(.03, .3, .02, x, 1.12, -.09, '#4a5560', 0); for (const y of [1.2, 1.38]) k.box(.03, .02, .16, x, y, -.02, '#4a5560', 0) }
+    for (const [y, z] of [[1.22, .0], [1.4, -.02]] as const) { k.box(1.2, .03, .07, 0, y, z, '#c3c8cc', .012); for (const s of [-1, 1]) k.box(.08, .06, .08, s * .57, y - .015, z, '#232528', .012) }
   } },
 }
 

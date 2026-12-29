@@ -40,6 +40,7 @@ export function shown(i: Item, s: Spot) { return modelOf(i) ? { w: s.maxW, h: s.
 export function fixedSpot(i: Item, room: RoomSpots): Spot {
   const a = i.at!, m = modelOf(i) ?? (i.model === 'flat' ? { w: i.h * i.ar, d: i.h, h: i.deep ?? .03 } : undefined), r = (a.r ?? 0) * Math.PI / 180, top = (room.tops ?? []).find(t => a.x > t.x0 && a.x < t.x1 && a.z > t.z0 && a.z < t.z1)
   const y = top ? top.ys[a.level === undefined ? top.ys.length - 1 : Math.min(a.level, top.ys.length - 1)]! : 0, f = m ? footprint(m, r) : null, s = m ? null : displaySize(i)
+  if (a.hang !== undefined && !m) return { x: a.x, y: a.hang, z: a.z, maxW: s!.w, maxH: s!.h, kind: 'wall', fixed: true, n: r }
   return { x: a.x, y, z: a.z, maxW: f?.w ?? s!.w, maxH: m?.h ?? s!.h, kind: top ? 'surface' : 'floor', fixed: true, ...(m ? { r, deep: f!.d } : a.r !== undefined ? { n: r } : {}) }
 }
 

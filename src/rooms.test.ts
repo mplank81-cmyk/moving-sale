@@ -14,7 +14,7 @@ interface Box { x0: number; x1: number; z0: number; z1: number; y0: number; y1: 
 const cross = (a: Box, b: Box, gap = 0) => a.x0 < b.x1 - gap && b.x0 < a.x1 - gap && a.z0 < b.z1 - gap && b.z0 < a.z1 - gap && a.y0 < b.y1 - .01 && b.y0 < a.y1 - .01
 /** Standfläche und Höhe eines Artikels mit festem Platz. */
 const spotOf = (i: Item) => fixedSpots(all.filter(o => o.room === i.room), spotsOf(room(i.room))).get(i.id)!
-function boxOf(i: Item): Box { const s = spotOf(i), side = !s.deep && !!((i.at!.r ?? 0) % 180), d0 = s.deep ?? Math.min(s.maxW, .12), w = side ? d0 : s.maxW, d = side ? s.maxW : d0; return { x0: s.x - w / 2, x1: s.x + w / 2, z0: s.z - d / 2, z1: s.z + d / 2, y0: s.y, y1: s.y + (modelOf(i)?.seat ?? s.maxH), name: `#${i.id} ${i.title}` } }
+function boxOf(i: Item): Box { const s = spotOf(i), side = !s.deep && !!((i.at!.r ?? 0) % 180), d0 = s.deep ?? Math.min(s.maxW, .12), w = side ? d0 : s.maxW, d = side ? s.maxW : d0; return { x0: s.x - w / 2, x1: s.x + w / 2, z0: s.z - d / 2, z1: s.z + d / 2, y0: s.kind === 'wall' ? s.y - s.maxH / 2 : s.y, y1: s.kind === 'wall' ? s.y + s.maxH / 2 : s.y + (modelOf(i)?.seat ?? s.maxH), name: `#${i.id} ${i.title}` } }
 /** Der Raum samt Nischen, die zu ihm gehören. */
 const parts = (r: RoomDef) => [r, ...plan.rooms.filter(x => x.partOf === r.id)]
 const fixed = all.filter(i => i.at)
@@ -27,6 +27,7 @@ describe('Platzregeln', () => {
   test('Schwerkraft: nichts schwebt, alles steht auf dem Boden oder ganz auf einem Möbel', () => {
     for (const i of fixed) {
       const b = boxOf(i), tops = spotsOf(room(i.room)).tops ?? []
+      if (i.at!.hang !== undefined) { const r = room(i.room), ps = parts(r), near = (x: number, z: number) => !ps.some(q => x > q.x - r.x + .2 && x < q.x - r.x + q.w - .2 && z > q.z - r.z + .2 && z < q.z - r.z + q.d - .2); expect(near(i.at!.x, i.at!.z), `${b.name} hängt frei in der Luft statt an einer Wand`).toBe(true); continue }
       if (b.y0 === 0) continue
       // Entweder auf einem Möbel oder auf einem anderen Artikel, etwa dem Sideboard.
       const on = fixed.filter(o => o !== i && o.room === i.room).map(boxOf).find(o => Math.abs(o.y1 - b.y0) < .001 && b.x0 >= o.x0 - .02 && b.x1 <= o.x1 + .02 && b.z0 >= o.z0 - .02 && b.z1 <= o.z1 + .02); if (on) continue
@@ -80,7 +81,7 @@ describe('Platzregeln', () => {
     for (const r of plan.rooms) for (const f of r.fixtures ?? []) if (f.kind === 'rack') check(`Regal ${f.zone} in ${r.id}`, r, f.x + f.w / 2, f.z + f.d / 2, f.turn ?? 0, (f.turn ?? 0) % 180 ? f.w : f.d)
   })
   test('echte Größe: Modelle sind so hoch wie der Artikel', () => {
-    for (const i of all) { const m = modelOf(i); if (!m || m.lies || i.model === 'ebike') continue; expect(m.h / i.h, `#${i.id} ${i.title}: Modell ${m.h} m, Artikel ${i.h} m`).toBeGreaterThan(.7); expect(m.h / i.h, `#${i.id} ${i.title}: Modell ${m.h} m, Artikel ${i.h} m`).toBeLessThan(1.45) }
+    for (const i of all) { const m = modelOf(i); if (!m || m.lies || ['ebike', 'roadbike', 'mtb'].includes(i.model!)) continue; expect(m.h / i.h, `#${i.id} ${i.title}: Modell ${m.h} m, Artikel ${i.h} m`).toBeGreaterThan(.7); expect(m.h / i.h, `#${i.id} ${i.title}: Modell ${m.h} m, Artikel ${i.h} m`).toBeLessThan(1.45) }
   })
   test('Großes steht fest: Jeder echte Bodenartikel hat einen festen Platz und ein Modell', () => {
     for (const i of real) if (i.place === 'floor' || i.mount) { expect(i.at, `#${i.id} ${i.title} braucht einen festen Platz`).toBeDefined(); expect(modelOf(i) ?? (i.model === 'flat' || undefined), `#${i.id} ${i.title} braucht ein Modell`).toBeDefined() }

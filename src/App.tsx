@@ -421,8 +421,8 @@ function Stage({ picked, openList, showAll, others, lastDay, plan: given, items,
   const land = () => { if (!hopping.current) return; clearInterval(hopping.current); hopping.current = 0; scene.current?.tour(false) }
   const hop = (id: string, byKey: boolean) => {
     const s = scene.current; if (byKey) host.current?.querySelector('canvas')?.focus({ preventScroll: true })
-    if (s && !calm) { clearInterval(hopping.current); s.tour(true); const t0 = performance.now(); hopping.current = window.setInterval(() => { const t = performance.now() - t0; if (t > 12000 || (t > 500 && s.rest < .02)) land() }, 100) }
-    go(id)
+    if (s && !calm) { clearInterval(hopping.current); s.tour(true); const t0 = performance.now(); let off = false; hopping.current = window.setInterval(() => { const t = performance.now() - t0; if (!s.landed) off = true; if (t > 15000 || (s.landed && (off || t > 3000))) land() }, 60) }
+    onward.done(); go(id)
   }
   useEffect(() => () => clearInterval(hopping.current), [])
   const pinch = useRef(0), wide = (e: React.TouchEvent) => Math.hypot(e.touches[0]!.clientX - e.touches[1]!.clientX, e.touches[0]!.clientY - e.touches[1]!.clientY)
@@ -444,7 +444,11 @@ function Stage({ picked, openList, showAll, others, lastDay, plan: given, items,
       {room && !item && !moved && !reel && !tour && <p className="tip">Drag to look around. Tap the floor to walk.</p>}
       {!room && !walking && shown.map(r => labels[r.id] && <button key={r.id} className="label" style={{ transform: `translate(-50%,-50%) translate(${labels[r.id]!.x}px,${labels[r.id]!.y}px)` }} onClick={() => free(r.id)}>{names[r.id]} <span>{count(r.id)}</span></button>)}
       {reel && <Carousel key={`${room}-${zoneAt[room!] ?? ''}`} zone={zoneAt[room!]} flow={reeled ? { on: !!tour?.on && !item && stop?.kind === 'reel', at: id => setTour(t => { const k = t ? t.stops.findIndex(x => x.kind === 'reel' && x.id === id) : -1; return t && k >= 0 && t.on ? { ...t, at: k } : t }), end: jump } : null} items={stash} at={item?.id ?? (stop?.kind === 'reel' && stop.room === room ? stop.id : null)} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? `./photos/${i.id}.webp` : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} offers={offers} takeSet={takeSet} />}
-      <Next to={next ? { name: names[next] ?? '', n: count(next) } : null} show={onward.show && all.length > 1} top={() => { const s = scene.current, h = host.current; return s && h ? freeHeight(s.tags(), h.clientWidth, h.clientHeight) : .5 }} go={k => next && hop(next, k)} close={onward.close} picked={picked} list={openList} all={showAll} />
+      <Next to={next ? { name: names[next] ?? '', n: count(next) } : null} show={onward.show && all.length > 1} top={pill => {
+        const s = scene.current, h = host.current; if (!s || !h) return 0
+        const o = h.getBoundingClientRect(), solid = [...h.querySelectorAll('.over .btn, .zoom, .here, .tip, .gsay:not([hidden])')].map(e => e.getBoundingClientRect()).filter(r => r.width).map(r => ({ x: r.left - o.left + r.width / 2, y: r.top - o.top + r.height / 2, w: r.width / 2 + 6, h: r.height / 2 + 6 }))
+        return freeHeight(h.clientWidth, h.clientHeight, pill, s.boxes(), s.tags(), solid)
+      }} go={k => next && hop(next, k)} close={onward.close} picked={picked} list={openList} all={showAll} />
       <div className="over">
         {!!closet && !item && !reel && !tour?.on && <button className="btn" onClick={() => toggle(room!)}>{doored ? `Open ${what} (${closet} inside)` : `Browse ${what} (${closet})`}</button>}
         {room && !item && !tour?.on && layouts[room]!.length > 1 && <button className="btn" onClick={() => setPages(p => ({ ...p, [room]: (page + 1) % layouts[room]!.length }))}>More items ({page + 1} of {layouts[room]!.length})</button>}
