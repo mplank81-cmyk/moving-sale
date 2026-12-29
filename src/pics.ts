@@ -18,7 +18,7 @@ export function edited(items: Item[], edits: Edit[]): Item[] {
     return { ...i, pics: pics.length ? pics : [i.id] } })
 }
 /** Verkleinert und neu gespeichert. Dabei fallen Aufnahmeort und andere versteckte Angaben weg. */
-export async function shrink(file: File, max = 1400): Promise<Blob> {
+export async function shrink(file: Blob, max = 1400): Promise<Blob> {
   const url = URL.createObjectURL(file), img = new Image()
   try {
     await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url })
