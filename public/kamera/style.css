@@ -27,6 +27,11 @@ h1 { font-size: 28px; line-height: 1.15 } h2 { font-size: 21px; line-height: 1.2
 .hint b { font-size: 18px } .hint.bad { background: var(--red); color: #fff } .hint.good { background: var(--ok); color: #fff }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px }
 .bar > * { flex: 1 1 0; padding-inline: 10px } .bar .line { color: #fff }
+#bar { flex-wrap: wrap } .bar .wide { flex: 1 0 100% } .bar button:disabled { opacity: .45 }
+.hint.tip, .hint.work { background: var(--note) } .hint progress { width: 100%; height: 12px; margin: 8px 0 4px; accent-color: var(--berry) }
+.stage .both { inset: 10px 0 auto; width: max-content; height: auto; margin: auto; display: flex; background: rgba(47,26,43,.85); border-radius: 14px; padding: 3px }
+.both button { background: none; color: #fff; min-height: 44px; padding: 8px 16px } .both [aria-pressed=true] { background: #fff; color: var(--plum) }
+.stage .saved { inset: 12px 0 auto; width: max-content; max-width: 92%; height: auto; margin: auto; padding: 10px 18px; border-radius: 14px; background: var(--ok); font-weight: 650 }
 .shut { flex: 0 0 74px; height: 74px; border-radius: 50%; background: #fff; border: 5px solid var(--plum); box-shadow: 0 0 0 4px #fff; padding: 0 }
 .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px }
 .shots figure { background: #fff; border-radius: 12px; overflow: hidden; font-size: 13px } .shots img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block } .shots figcaption { padding: 6px 8px }

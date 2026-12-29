@@ -68,7 +68,7 @@ export function measure({ px, mask, fine, ar = 1 }) {
     main = list.sort((a, b) => b.n * mid(b) - a.n * mid(a))[0]
     if (main && main.n > .004 * N * N) {
       const obj = Uint8Array.from(id, v => v === main.id ? 1 : 0), cover = grow(obj, 7)
-      areas.item = on
+      areas.item = on; areas.near = cover
       m.area = main.n / N / N; m.box = [main.x0 / N, main.y0 / N, (main.x1 + 1) / N, (main.y1 + 1) / N]
       // Abgeschnitten: Anteil jeder Bildkante, den der Artikel berührt (links, oben, rechts, unten)
       const e = [0, 0, 0, 0]

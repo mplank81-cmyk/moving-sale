@@ -1,8 +1,9 @@
 // Welche Ansichten je Art nötig sind. Grundlage: was apartment-sale wirklich zeigt (freigestelltes Foto, Quader mit Foto vorn, flach liegend, 3D-Modell nach Fotos).
 // aim: level = Handy aufrecht auf Höhe des Artikels, down = Handy flach darüber, square = eins von beiden, free = egal
+// low: ab welchem Winkel von oben ein Tipp kommt (sonst 60 Grad). Haltung ist immer nur ein Tipp, nie ein Fehler.
 // near: Nahaufnahme, dort gelten nur Schärfe, Licht und Glanz. opt: darf übersprungen werden.
 const damage = { id: 'damage', name: 'Any damage?', say: 'Scratch, stain or missing part? Take an honest close-up.', aim: 'free', near: true, opt: true }
-const front = { id: 'front', name: 'Front', say: 'Hold the phone at the height of the item. Leave space all around.', aim: 'level' }
+const front = { id: 'front', name: 'Front', say: 'Show the front, a little from above is fine. Leave space all around.', aim: 'level' }
 const back = { id: 'back', name: 'Back or other side', say: 'Turn the item around. Same distance.', aim: 'level', opt: true }
 // shape: Hilfsrahmen im Kamerabild, icon: Bild auf der Auswahl
 export const KINDS = [
@@ -12,7 +13,7 @@ export const KINDS = [
     { id: 'side', name: 'Thickness', say: 'Show the spine or the narrow side. We need it for the 3D box.', aim: 'free' },
     { id: 'inside', name: 'Back or inside', say: 'Back cover, open pages or the contents.', aim: 'free', near: true, opt: true }, damage] },
   { id: 'big', name: 'Furniture', sub: 'or anything big', shape: 'M0 0h100v64H0z', icon: 'M14 26h72v44H14zM14 48h72M50 26v44M22 70v10M78 70v10', views: [
-    { ...front, say: 'Straight from the front. Bend down to the middle of the item.' },
+    { ...front, say: 'Straight from the front. Bend down to the middle of the item.', low: 40 },
     { id: 'corner', name: 'From the corner', say: 'Step to one side so that front and side both show.', aim: 'level' },
     { id: 'side', name: 'Side', say: 'Straight from the side. Note width, depth and height too.', aim: 'level' }, damage] },
   { id: 'wear', name: 'Clothes', sub: 'hung up or laid flat', shape: 'M34 0L0 20l12 26 17-7v61h42V39l17 7 12-26L66 0Q50 16 34 0z', icon: 'M36 16l-22 13 8 17 11-5v43h34V41l11 5 8-17-22-13q-14 11-28 0z', views: [
@@ -36,7 +37,18 @@ export const SAY = {
   extra: ['Red area: part of the item? If not, move it away.', 'Is the red area part of your item? If not, move it away and try again.'],
   skew: ['Tilted. Hold the phone parallel to the cover.', 'One side looks shorter than the other. Hold the phone parallel to the cover.'],
   turn: ['Turned. Line it up with the frame.', 'The item is turned. Line it up with the frame.'],
-  high: ['You’re looking down on it. Go lower.', 'This was taken from above. Hold the phone upright, at the height of the item.'],
-  low: ['Hold the phone flat above the item.', 'The phone was not flat above the item. Hold it level, right above.'],
-  roll: ['Phone is crooked. Straighten it.', 'The phone was crooked. Straighten it and try again.'],
+  high: ['Tip: go a little lower.'],
+  low: ['Tip: hold the phone flat above the item.'],
+  roll: ['Tip: straighten the phone.'],
+}
+// Knopf „Improve photo“
+export const BETTER = {
+  steps: ['Finding the item…', 'Working on background and light…', 'Comparing with the original…'],
+  why: {
+    good: 'This photo is already good. The original stays.',
+    unsure: 'I can’t separate the item cleanly, so the original stays.',
+    dark: 'Too dark to improve. Add light and take it again.',
+    blur: 'Improving can’t fix a blurry photo. Please take it again.',
+    failed: 'That didn’t work on this phone. The original stays.',
+  },
 }

@@ -1,6 +1,7 @@
 import { judge, measure, N } from './check.js'
+import { improve } from './improve.js'
 import { look, model } from './look.js'
-import { KINDS, SAY } from './plan.js'
+import { BETTER, KINDS, SAY } from './plan.js'
 
 const app = document.getElementById('app'), file = document.getElementById('file')
 const S = { kind: null, step: 0, shots: [], stream: null, tilt: null, live: 0, saved: true }
@@ -14,7 +15,7 @@ const FOOT = `<p class="foot">${HOST ? 'Photos upload as soon as you accept them
 
 /* Start */
 function start() {
-  stop(); Object.assign(S, { kind: null, step: 0, shots: [], saved: true })
+  stop(); Object.assign(S, { kind: null, step: 0, shots: [], saved: true, note: '' })
   show(`<div class="page">${HOST ? '<button class="line" id="x">✕ Close</button>' : ''}<h1>What are you photographing?</h1>
     <div class="kinds">${KINDS.map((k, i) => `<button data-k="${i}"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="${k.icon}"/></svg>${k.name}<small>${k.sub}</small></button>`).join('')}</div>
     <ul class="tips"><li>Clear the space around the item.</li><li>Use a plain background in a different color.</li><li>Daylight is best. No flash.</li></ul>${FOOT}</div>`)
@@ -37,9 +38,9 @@ function askTilt() {
 function tiltIssue(t, v) {
   if (!t || v.aim === 'free') return null
   const flat = 90 - t.down
-  if (v.aim === 'down') return flat > 15 ? 'low' : null
-  if (v.aim === 'square' && t.down > 45) return flat > 15 ? 'low' : null
-  return t.down > 20 ? 'high' : t.roll > 6 ? 'roll' : null
+  if (v.aim === 'down') return flat > 25 ? 'low' : null
+  if (v.aim === 'square' && t.down > 45) return flat > 25 ? 'low' : null
+  return t.down > (v.low || 60) ? 'high' : t.down < 45 && t.roll > 12 ? 'roll' : null // etwas von oben ist normal
 }
 
 /* Kamera */
@@ -50,7 +51,8 @@ async function camera() {
   const v = view(), run = ++S.live
   show(`<div class="cam">${head(v.opt ? '<button id="skip">Skip</button>' : '')}<div class="stage"><video playsinline muted autoplay></video><canvas id="over"></canvas></div>
     <div class="hint" id="hint" role="status"><span>${v.say}</span></div>
-    <div class="bar"><button class="line" id="pick">Choose photo</button><button class="shut" id="shut" aria-label="Take photo" disabled></button><span></span></div></div>`)
+    <div class="bar"><button class="line" id="pick">Choose photo</button><button class="shut" id="shut" aria-label="Take photo" disabled></button>${S.shots.length ? `<button class="main" id="fin">Finish (${S.shots.length})</button>` : '<span></span>'}</div></div>`)
+  on('#fin', done); if (S.note) { const n = document.createElement('p'); n.className = 'saved'; n.setAttribute('role', 'status'); n.textContent = S.note; $('.stage').append(n); S.note = ''; setTimeout(() => n.remove(), 4000) }
   on('#x', leave); on('#skip', next); on('#pick', pick)
   const video = $('video')
   try {
@@ -64,22 +66,22 @@ async function camera() {
   } catch { if (run === S.live) noCamera(); return }
   if (run !== S.live) return
   const b = $('#shut'); b.disabled = false
-  b.onclick = () => { const c = canvas(video, video.videoWidth, video.videoHeight), t = S.tilt; S.live++; check(c, t) }
+  b.onclick = () => { const c = canvas(video, video.videoWidth, video.videoHeight); S.live++; check(c) }
   watch(video, run)
 }
 function noCamera() {
   stop()
   show(`<div class="cam">${head(view().opt ? '<button id="skip">Skip</button>' : '')}<div class="page"><h2>The camera is not available</h2>
     <p>${view().say}</p><p>Take the picture with your normal camera app or choose one you already have. It gets the same check here.</p>
-    <button class="main" id="pick">Choose or take a photo</button><button class="line" id="again">Try the camera again</button><p>To allow the camera, open the website settings of your browser and set Camera to Allow.</p></div></div>`)
-  on('#x', leave); on('#skip', next); on('#pick', pick); on('#again', camera)
+    <button class="main" id="pick">Choose or take a photo</button><button class="line" id="again">Try the camera again</button>${S.shots.length ? `<button class="line" id="fin">Finish (${S.shots.length})</button>` : ''}<p>To allow the camera, open the website settings of your browser and set Camera to Allow.</p></div></div>`)
+  on('#x', leave); on('#skip', next); on('#pick', pick); on('#again', camera); on('#fin', done)
 }
 function pick() { file.value = ''; file.click() }
 file.onchange = async () => {
   const f = file.files[0]; if (!f) return
   const im = new Image(), u = URL.createObjectURL(f); im.src = u; S.live++
   try { await im.decode() } catch { URL.revokeObjectURL(u); alert('This photo can’t be opened here. Please choose a JPEG photo.'); return camera() }
-  const c = canvas(im, im.naturalWidth, im.naturalHeight); URL.revokeObjectURL(u); check(c, null)
+  const c = canvas(im, im.naturalWidth, im.naturalHeight); URL.revokeObjectURL(u); check(c)
 }
 function canvas(src, w, h) { // höchstens 2400, mehr braucht der Verkauf nicht. Neu gezeichnet, also ohne Standort und Uhrzeit.
   const k = Math.min(1, 2400 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k)
@@ -101,10 +103,10 @@ async function watch(video, run) {
       const quick = judge(measure(await look(video, w, h, false)), { near: true }).filter(o => o.id !== 'glare' || v.near)
       if (run !== S.live) return
       const t = tiltIssue(S.tilt, v), fresh = slow && performance.now() - slow.at < 3500 + slow.took, old = fresh ? slow.list.filter(o => o.id !== 'dark') : []
-      const hit = quick[0] || (t && { id: t }) || old[0], id = hit?.id || (fresh ? 'good' : '')
+      const hit = quick[0] || old[0] || (t && { id: t }), id = hit?.id || (fresh ? 'good' : '')
       if (id === last) seen++; else { last = id; seen = 1 }
       if (seen >= 2) { // kein Flackern: erst wenn es zweimal hintereinander so ist
-        const e = $('#hint'); e.className = 'hint' + (hit ? ' bad' : id === 'good' ? ' good' : '')
+        const e = $('#hint'); e.className = 'hint' + (hit ? (id === t ? ' tip' : ' bad') : id === 'good' ? ' good' : '')
         const txt = hit ? SAY[id][0] : id === 'good' ? 'Looks good. Hold still and take the photo.' : v.say
         if (e.textContent !== txt) e.innerHTML = `<b>${txt}</b>`
       }
@@ -138,25 +140,46 @@ function paint(c, w, h, hit, guide, item) {
 }
 
 /* Prüfung nach dem Foto */
-async function check(c, tilt) {
+async function check(c) {
   const run = S.live, v = view()
   show(`<div class="cam">${head('')}<div class="stage"><canvas id="pic"></canvas><canvas id="over"></canvas></div><div class="hint" id="hint" role="status"><b>Checking…</b></div><div class="bar" id="bar"></div></div>`)
   on('#x', leave); const pic = $('#pic'); pic.width = c.width; pic.height = c.height; pic.getContext('2d').drawImage(c, 0, 0)
   const timer = setTimeout(() => { if (run === S.live && model.state === 'loading' && $('#hint')) $('#hint').innerHTML = '<b>Getting ready. This takes longer the first time.</b>' }, 2500)
   const r = await look(c, c.width, c.height, !v.near); clearTimeout(timer)
   if (run !== S.live || !$('#bar')) return
-  const res = measure(r), list = judge(res, v), t = tiltIssue(tilt, v); if (t) list.push({ id: t })
+  const res = measure(r), list = judge(res, v)
   const hit = list[0], more = list.length - 1
   paint($('#over'), c.width, c.height, hit, null, res.areas.item)
   $('#hint').className = 'hint ' + (hit ? 'bad' : 'good')
   $('#hint').innerHTML = hit ? `<b>${SAY[hit.id][1]}</b>${more ? `<span>${more} more thing${more > 1 ? 's' : ''} to improve</span>` : ''}`
     : `<b>No problems found.</b><span>${S.kind.self ? 'Can you see yourself or a lamp in it? Then try again.' : res.areas.item ? 'Is the green line around your item?' : v.near ? 'Is everything easy to see?' : 'The outline could not be checked.'}</span>`
-  $('#bar').innerHTML = hit ? '<button class="line" id="keep">Use anyway</button><button class="main" id="redo">Try again</button>' : '<button class="line" id="redo">Try again</button><button class="main" id="keep">Looks good</button>'
-  on('#redo', camera); on('#keep', async e => {
-    $('#keep').disabled = true
-    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .9)); S.shots = S.shots.filter(s => s.id !== v.id)
-    S.shots.push({ id: v.id, name: v.name, blob, url: URL.createObjectURL(blob) }); S.saved = HOST; if (HOST) tell({ camera: 'photo', blob }); next()
-  })
+  $('#bar').innerHTML = `<button class="line wide" id="better">✨ Improve photo</button>${hit ? '<button class="line" id="keep">Use anyway</button><button class="main" id="redo">Try again</button>' : '<button class="line" id="redo">Try again</button><button class="main" id="keep">Looks good</button>'}`
+  on('#redo', camera); on('#keep', () => keep(c)); on('#better', () => better(c))
+}
+async function keep(c) {
+  app.querySelectorAll('#bar button').forEach(b => { b.disabled = true })
+  const v = view(), blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .9)); S.shots = S.shots.filter(s => s.id !== v.id)
+  S.shots.push({ id: v.id, name: v.name, blob, url: URL.createObjectURL(blob) }); S.saved = HOST; S.note = `✓ ${v.name}: ${HOST ? 'photo is uploading' : 'photo kept'}`; if (HOST) tell({ camera: 'photo', blob }); next()
+}
+
+/* Aufbereiten: nur auf Wunsch. Das Original bleibt daneben bestehen, die Person entscheidet. */
+async function better(c) {
+  const run = S.live, hint = $('#hint'), bar = $('#bar'), here = () => run === S.live && hint.isConnected
+  app.querySelectorAll('#bar button').forEach(b => { b.disabled = true }); hint.className = 'hint work'
+  hint.innerHTML = '<b id="say"></b><progress max="4" value="0" aria-label="Improving the photo"></progress><span>The original stays safe.</span>'
+  const step = n => { if (here()) { $('#say').textContent = BETTER.steps[n - 1]; const p = hint.querySelector('progress'); p.value = Math.max(p.value, n) } }
+  let r; try { r = await improve(c, view(), look, step) } catch { r = { why: 'failed' } }
+  if (!here()) return
+  if (!r.canvas) {
+    hint.className = 'hint'; hint.innerHTML = `<b>${BETTER.why[r.why]}</b>`; $('#better').remove()
+    return bar.querySelectorAll('button').forEach(b => { b.disabled = false })
+  }
+  const pic = $('#pic'), both = document.createElement('div'); both.className = 'both'; both.innerHTML = '<button data-v="0">Original</button><button data-v="1">Improved</button>'; $('.stage').append(both); $('#over').hidden = true
+  const see = n => { const x = pic.getContext('2d'); x.drawImage(n ? r.canvas : c, 0, 0); both.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', i === n)) }
+  both.onclick = e => { const n = e.target.dataset.v; if (n) see(+n) }; see(1)
+  hint.className = 'hint'; hint.innerHTML = `<b>${[r.cut && 'Plain background', r.light && 'more light'].filter(Boolean).join(', ').replace(/^m/, 'M')}. Which one is better?</b><span>Tap above to compare. Is any part of the item missing?</span>`
+  bar.innerHTML = '<button class="line" id="orig">Use original</button><button class="main" id="new">Use improved</button>'
+  on('#orig', () => keep(c)); on('#new', () => keep(r.canvas))
 }
 function next() { if (S.step < S.kind.views.length - 1) { S.step++; camera() } else done() }
 
