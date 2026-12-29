@@ -1,3 +1,4 @@
+import { picsOf } from './pics'
 import { useEffect, useRef, useState } from 'react'
 import type { Item } from './types'
 import type { Api, Board, Card } from './api'
@@ -63,6 +64,6 @@ function Shot({ api, card, items }: { api: Api; card: Card; items: Item[] }) {
     see.observe(box.current); return () => { on = false; see.disconnect() }
   }, [api, card.id, card.has_photo, key, again])
   return <div ref={box}>{card.has_photo && (src ? <div className="photos"><div className="strip"><img src={src} alt="Foto zur Frage" /></div></div> : <div className="wait">{bad ? <button className="link" onClick={() => setAgain(k => k + 1)}>Foto konnte nicht geladen werden. Noch einmal versuchen</button> : 'Foto lädt…'}</div>)}
-    {!card.has_photo && i && <Photos ids={[i.id, ...(i.more ?? [])]} title={i.title} />}
+    {!card.has_photo && i && <Photos ids={picsOf(i)} title={i.title} />}
     <p className="which"><small>{card.item_id ? (i ? `#${i.id} · ${i.title} · ${money(i.price)}` : `Nr. ${card.item_id}, gerade nicht auf der Seite`) : 'Noch nicht veröffentlicht, nur ihr seht dieses Foto.'}</small></p></div>
 }

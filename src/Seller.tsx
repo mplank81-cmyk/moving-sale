@@ -3,20 +3,21 @@ import type { Item, RoomDef, Sale } from './types'
 import { ApiError, type Api, type Board, type Notes, type Order, type Visits } from './api'
 import { Stock, Sure, type Data, type Drafts } from './Stock'
 import { Review, Update } from './Review'
+import { edited, type Edit } from './pics'
 import { dealLine, money, pickupDays, slotLabel } from './message'
 import { dealName, explain } from './deals'
 
-const SAY: Record<string, string> = { network: 'Keine Verbindung. Bitte noch einmal versuchen.', login: 'E-Mail oder Passwort stimmt nicht.', denied: 'Dieses Konto darf hier nichts ändern.', taken: 'Der Artikel ist schon an jemand anderen vergeben.', slot: 'Dieser Termin ist schon vergeben.', in_order: 'Der Artikel gehört zu einer offenen Reservierung. Bitte dort freigeben.', date: 'Diese Uhrzeit geht nicht. Bitte eine kommende Zeit in den nächsten 45 Tagen wählen.', note: 'Der Hinweis ist leer oder zu lang (höchstens 1000 Zeichen).', state: 'Das hat sich inzwischen geändert. Die Ansicht ist jetzt aktuell.' }
+const SAY: Record<string, string> = { network: 'Keine Verbindung. Bitte noch einmal versuchen.', upload: 'Das Foto wurde nicht angenommen. Bitte abmelden, neu anmelden und noch einmal versuchen.', image: 'Dieses Bild kann der Browser nicht öffnen. Am besten als JPEG speichern oder vom iPhone hochladen.', full: 'Dieser Artikel hat schon 20 hochgeladene Fotos.', login: 'E-Mail oder Passwort stimmt nicht.', denied: 'Dieses Konto darf hier nichts ändern.', taken: 'Der Artikel ist schon an jemand anderen vergeben.', slot: 'Dieser Termin ist schon vergeben.', in_order: 'Der Artikel gehört zu einer offenen Reservierung. Bitte dort freigeben.', date: 'Diese Uhrzeit geht nicht. Bitte eine kommende Zeit in den nächsten 45 Tagen wählen.', note: 'Der Hinweis ist leer oder zu lang (höchstens 1000 Zeichen).', state: 'Das hat sich inzwischen geändert. Die Ansicht ist jetzt aktuell.' }
 const ADDR = 'moving-sale-address-v1'
 const HOLD_MIN = 120
 
-export default function Seller({ api, sale, items, rooms, back }: { api: Api; sale: Sale; items: Item[]; rooms: RoomDef[]; back: () => void }) {
-  const [auth, setAuth] = useState(() => api.signedIn()), [orders, setOrders] = useState<Order[] | null>(null), [live, setLive] = useState<Record<string, 'held' | 'sold'>>({}), [notes, setNotes] = useState<Notes | null>(null), [board, setBoard] = useState<Board | null>(null), [jump, setJump] = useState(''), [visits, setVisits] = useState<Visits | null | undefined>(undefined)
+export default function Seller({ api, sale, items: listed, rooms, back }: { api: Api; sale: Sale; items: Item[]; rooms: RoomDef[]; back: () => void }) {
+  const [auth, setAuth] = useState(() => api.signedIn()), [orders, setOrders] = useState<Order[] | null>(null), [live, setLive] = useState<Record<string, 'held' | 'sold'>>({}), [notes, setNotes] = useState<Notes | null>(null), [board, setBoard] = useState<Board | null>(null), [jump, setJump] = useState(''), [edits, setEdits] = useState<Edit[] | null>(null), items = useMemo(() => edited(listed, edits ?? []), [listed, edits]), [visits, setVisits] = useState<Visits | null | undefined>(undefined)
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [move, setMove] = useState<string | null>(null), [tab, setTab] = useState<'review' | 'orders' | 'items'>('orders'), [now, setNow] = useState(() => Date.now())
   const [draft, setDraft] = useState<Drafts>({}), [replies, setReplies] = useState<Record<string, string>>({}), [pw, setPw] = useState(false)
   const [addr, setAddr] = useState(() => { try { return localStorage.getItem(ADDR) ?? '' } catch { return '' } })
   const fail = useCallback((e: unknown) => { const c = e instanceof ApiError ? e.code : 'network'; setErr(SAY[c] ?? `Fehler: ${c}`); if (c === 'login') setAuth(false) }, [])
-  const load = useCallback(async (): Promise<Data | null> => { try { const [o, l, n, h] = await Promise.all([api.orders(), api.live(), api.notes(), api.board()]); setNotes(n); setOrders(o); setLive(l); setBoard(h); setNow(Date.now()); void api.visits().then(setVisits, () => { /* beim nächsten Laden */ }); return { orders: o, live: l, notes: n, board: h } } catch (e) { fail(e); return null } }, [api, fail])
+  const load = useCallback(async (): Promise<Data | null> => { try { const [o, l, n, h] = await Promise.all([api.orders(), api.live(), api.notes(), api.board(), api.photos().then(setEdits, () => { /* beim nächsten Laden */ })]); setNotes(n); setOrders(o); setLive(l); setBoard(h); setNow(Date.now()); void api.visits().then(setVisits, () => { /* beim nächsten Laden */ }); return { orders: o, live: l, notes: n, board: h } } catch (e) { fail(e); return null } }, [api, fail])
   useEffect(() => { if (jump && tab === 'orders') { document.getElementById(`o-${jump}`)?.scrollIntoView({ block: 'center' }); setJump('') } }, [jump, tab])
   useEffect(() => {
     if (!auth) return
@@ -84,7 +85,7 @@ export default function Seller({ api, sale, items, rooms, back }: { api: Api; sa
     </> : !orders ? <p>Lädt…</p> : <>
       {!!Object.keys(notes?.offers ?? {}).length && <p><small>Von wem ein Angebot ist, erfahrt ihr, sobald die Person es mit Name und Nummer abschickt.{notes?.timed && ' Nur angeklebte Angebote verschwinden nach 15 Minuten, abgeschickte bleiben, bis ihr entscheidet.'}</small></p>}
       {board && <Update api={api} board={board} busy={busy} run={run} />}
-      <Stock api={api} items={items} rooms={rooms} data={{ orders, live, notes, board }} busy={busy} err={err} clearErr={() => setErr('')} run={run} load={load} open={id => { setTab('orders'); setJump(id) }} draft={draft} setDraft={setDraft} />
+      <Stock api={api} items={items} rooms={rooms} data={{ orders, live, notes, board }} busy={busy} err={err} clearErr={() => setErr('')} run={run} load={load} open={id => { setTab('orders'); setJump(id) }} draft={draft} setDraft={setDraft} edits={edits} />
     </>}
     {!api.demo && (pw ? <Password api={api} close={() => setPw(false)} /> : <p className="quiet"><button className="link" onClick={() => setPw(true)}>Passwort ändern</button></p>)}
   </div>

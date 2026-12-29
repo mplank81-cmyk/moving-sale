@@ -1,3 +1,5 @@
+import { setPhotoBase, type Edit } from './pics'
+import type { Stroller } from './crowd'
 import type { Sale } from './types'
 import { parsePhone } from './phone'
 
@@ -21,6 +23,7 @@ export interface Card { id: string; item_id: string | null; question: string; ha
 export interface Board { hints: Hint[]; cards: Card[]; request: { requested_at: string; handled_at: string | null; message: string } | null }
 /** Besucher: people sind verschiedene Geräte. days neueste zuerst, höchstens 14, Tage ohne Besuch fehlen. */
 export interface Visits { today: string; since: string | null; people: number; visits: number; days: { day: string; people: number; visits: number }[] }
+export const PHOTOS = 'sale-photos'
 export const HOLD_SECONDS = 900
 export type OrderAction = 'confirm' | 'release' | 'done' | 'undo'
 
@@ -61,6 +64,12 @@ export interface Api {
   photo(id: string): Promise<string>
   /** Diesen Besuch anonym zählen. Eigene Geräte und automatische Prüfungen zählen nicht. */
   visit(): void
+  /** Meldet, wo man gerade ist, und gibt die anderen zurück. here null: nur zuschauen. null: geht (noch) nicht. */
+  stroll(here: { figure: string; room: string; item: string } | null): Promise<Stroller[] | null>
+  /** Fotoänderungen der Verkäufer. null: Die Datenbank kennt das noch nicht (update-3.sql fehlt). */
+  photos(): Promise<Edit[] | null>
+  editPhoto(item: string, photo: string, a: 'hide' | 'show' | 'drop'): Promise<void>
+  addPhoto(item: string, file: Blob): Promise<void>
   /** null: Die Datenbank zählt noch nicht (update-2.sql fehlt). */
   visits(): Promise<Visits | null>
   /** Um ein Update bitten. */
@@ -118,7 +127,8 @@ function rest(url: string, key: string): Api {
     return call<T>(path, body, await fresh())
   }
   const rpc = (f: string) => `/rest/v1/rpc/${f}`
-  let shared: boolean | null = null
+  let shared: boolean | null = null, walks = !navigator.webdriver, walker = '', pics: boolean | null = null
+  setPhotoBase(`${url}/storage/v1/object/public/${PHOTOS}/`)
   return {
     demo: false,
     live: async () => Object.fromEntries((await call<{ item_id: string; state: 'held' | 'sold' }[]>('/rest/v1/holds?select=item_id,state')).map(h => [h.item_id, h.state])),
@@ -162,6 +172,25 @@ function rest(url: string, key: string): Api {
       if (v === 'own' || navigator.webdriver) return
       if (!v || !/^[0-9a-f-]{36}$/.test(v)) store.set(VISIT, v = crypto.randomUUID())
       call(rpc('count_visit'), { p_visitor: v }).catch(() => { /* Zählen darf nie stören */ })
+    },
+    stroll: async here => {
+      if (!walks) return null
+      // Verkäufer schauen nur zu. Die Nummer gilt nur für diesen Tab und übersteht neu Laden, damit man sich nicht selbst begegnet.
+      const own = !!s || store.get(VISIT) === 'own', K2 = 'moving-sale-walk-v1'
+      if (!walker) { try { walker = sessionStorage.getItem(K2) ?? '' } catch { /* gesperrt */ } if (!/^[0-9a-f-]{36}$/.test(walker)) { walker = crypto.randomUUID(); try { sessionStorage.setItem(K2, walker) } catch { /* gesperrt */ } } }
+      try { return await call<Stroller[]>(rpc('stroll'), { p_id: walker, p_figure: here && !own ? here.figure : '', p_room: here?.room ?? '', p_item: here?.item ?? '' }) } catch (e) { if (e instanceof ApiError && e.code.includes('stroll')) walks = false; return null }
+    },
+    photos: async () => { if (pics === false) return null; try { const r = await call<Edit[]>('/rest/v1/item_photos?select=item_id,photo,state&order=at&limit=1000'); pics = true; return r } catch (e) { if (e instanceof ApiError && e.code.includes('item_photos')) { pics = false; return null } throw e } },
+    editPhoto: async (item, photo, a) => {
+      await seller<void>(rpc('seller_photo'), { p_item: item, p_photo: photo, p_action: a })
+      // Der Eintrag ist weg, das zählt. Bleibt die Datei liegen, sieht sie niemand mehr auf der Seite.
+      if (a === 'drop') await http(`/storage/v1/object/${PHOTOS}/${photo}.jpg`, undefined, await fresh(), 'DELETE').catch(() => {})
+    },
+    addPhoto: async (item, file) => {
+      const id = `u-${crypto.randomUUID()}`, token = await fresh(), stop = new AbortController(), clock = setTimeout(() => stop.abort(), 60000); let r: Response
+      try { r = await fetch(`${url}/storage/v1/object/${PHOTOS}/${id}.jpg`, { method: 'POST', signal: stop.signal, headers: { apikey: key, authorization: `Bearer ${token}`, 'content-type': 'image/jpeg', 'cache-control': 'max-age=31536000' }, body: file }) } catch { throw new ApiError('network') } finally { clearTimeout(clock) }
+      if (!r.ok) throw new ApiError(r.status >= 500 ? 'network' : 'upload')
+      try { await seller<void>(rpc('seller_photo'), { p_item: item, p_photo: id, p_action: 'add' }) } catch (e) { await http(`/storage/v1/object/${PHOTOS}/${id}.jpg`, undefined, token, 'DELETE').catch(() => {}); throw e }
     },
     visits: async () => { try { return await seller<Visits>(rpc('seller_visits'), {}) } catch (e) { if (e instanceof ApiError && e.code.includes('seller_visits')) return null; throw e } },
     request: () => seller<void>(rpc('seller_request'), {}),
@@ -239,7 +268,7 @@ export function demo(): Api {
     move: (id, slot) => act(d => { const o = get(d, id); if (slot && booked(d, id).includes(slot)) throw new ApiError('slot'); o.slot = slot }),
     item: (id, st) => act(d => { const h = d.holds[id]; if (h?.order && isOpen(d.orders.find(o => o.id === h.order))) throw new ApiError('in_order'); if (st === 'available') delete d.holds[id]; else d.holds[id] = { state: st, order: null }; if (st === 'sold') sold(d, [id]) }),
     board: async () => ({ hints: read().hints ?? [], cards: [], request: read().request ?? null }),
-    visit: () => {}, visits: async () => null,
+    visit: () => {}, visits: async () => null, stroll: async () => null, photos: async () => null, editPhoto: async () => { throw new ApiError('state') }, addPhoto: async () => { throw new ApiError('state') },
     answer: async () => { throw new ApiError('state') }, photo: async () => { throw new ApiError('state') }, password: async () => { throw new ApiError('state') },
     request: () => act(d => { d.request = { requested_at: new Date().toISOString(), handled_at: null, message: '' } }),
     hint: (id, item, text) => act(d => { d.hints = [{ id, item_id: item, body: text, created_at: new Date().toISOString(), done_at: null, answer: '' }, ...(d.hints ?? []).filter(h => h.id !== id)] }),

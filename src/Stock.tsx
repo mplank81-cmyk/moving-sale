@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { Item, RoomDef } from './types'
 import type { Api, Board, Live, Notes, Order } from './api'
 import { matches, money, slotLabel } from './message'
+import { photo, picsOf, shrink, type Edit } from './pics'
+import { ApiError } from './api'
 
 export interface Data { orders: Order[]; live: Live; notes: Notes | null; board: Board | null }
 export type Drafts = Record<string, { id: string; text: string }>
@@ -20,7 +22,7 @@ function look(i: Item, d: Data) {
 const risk = (i: Item, d: Data) => { const x = look(i, d); return [x.st, x.order?.id, !!x.cart, x.sent].join() }
 
 /** Alle Artikel für die Verkäufer: Fotos, Verkauft-Knopf, Hinweise an Claude. */
-export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load, open, draft, setDraft }: { api: Api; /** Ohne den Stand der Datenbank, der steht in data. */ items: Item[]; rooms: RoomDef[]; data: Data; busy: boolean; err: string; clearErr: () => void; run: (f: () => Promise<unknown>) => Promise<void>; load: () => Promise<Data | null>; /** Zur Reservierung springen. */ open: (order: string) => void; /** Angefangene Hinweise. Sie bleiben auch beim Filtern und Wechseln stehen. */ draft: Drafts; setDraft: React.Dispatch<React.SetStateAction<Drafts>> }) {
+export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load, open, draft, setDraft, edits }: { /** null: Fotos lassen sich noch nicht ändern. */ edits: Edit[] | null; api: Api; /** Ohne den Stand der Datenbank, der steht in data. */ items: Item[]; rooms: RoomDef[]; data: Data; busy: boolean; err: string; clearErr: () => void; run: (f: () => Promise<unknown>) => Promise<void>; load: () => Promise<Data | null>; /** Zur Reservierung springen. */ open: (order: string) => void; /** Angefangene Hinweise. Sie bleiben auch beim Filtern und Wechseln stehen. */ draft: Drafts; setDraft: React.Dispatch<React.SetStateAction<Drafts>> }) {
   const [q, setQ] = useState(''), [room, setRoom] = useState(''), [show, setShow] = useState<'' | State | 'hint'>('')
   const [ask, setAsk] = useState<string | null>(null), [note, setNote] = useState(''), [undo, setUndo] = useState<{ i: Item; back: State } | null>(null)
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 15000); return () => clearTimeout(t) }, [undo])
@@ -40,11 +42,12 @@ export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load,
       <select aria-label="Raum" value={room} onChange={e => setRoom(e.target.value)}><option value="">Alle Räume</option>{rooms.filter(r => items.some(i => i.room === r.id)).map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></div>
     <div className="tabs chips">{([['', 'Alle'], ['available', 'Frei'], ['held', 'Reserviert'], ['sold', 'Verkauft'], ...(data.board ? [['hint', 'Offener Hinweis']] : [])] as [typeof show, string][]).map(([k, t]) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{t} {base.filter(i => fits(i, k)).length}</button>)}</div>
     {!data.board && <p className="info">Hinweise und Fragen von Claude sind noch nicht eingeschaltet. Dafür fehlt das Datenbank-Update „update-2.sql“. Alles andere geht schon.</p>}
+    {!edits && !api.demo && <p className="info">Fotos löschen und hochladen: startet, sobald „update-3.sql“ in Supabase ausgeführt ist.</p>}
     {!seen.length && <p className="empty">Kein Artikel passt dazu.</p>}
     <ul className="stock">{seen.map(i => {
       const { st, fixed, order, cart, sent } = look(i, data), offers = data.notes?.offers[i.id] ?? [], timed = data.notes?.timed, d = draft[i.id], mine = hintsOf(i.id)
       return <li key={i.id}>
-        <Photos ids={[i.id, ...(i.more ?? [])]} title={i.title} />
+        <Shots api={api} i={i} edits={edits} busy={busy} run={run} />
         <div className="row"><h3>{i.title}</h3><b className="price">{money(i.price)}</b></div>
         <p><small>#{i.id} · {roomName.get(i.room)}</small> <span className={`state ${st}`}>{NAMES[st]}{order && ` ${st === 'sold' ? 'an' : 'für'} ${order.name}`}</span></p>
         {!!offers.length && <p><small>Angebote: <b>{offers.map(x => money(x.amount) + (!timed ? '' : x.left === null ? ' (abgeschickt)' : ` (noch ${Math.ceil(x.left / 60)} Min.)`)).join(', ')}</b></small></p>}
@@ -78,10 +81,26 @@ export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load,
   </>
 }
 
+/** Fotos eines Artikels ansehen, löschen und hochladen. */
+function Shots({ api, i, edits, busy, run }: { api: Api; i: Item; edits: Edit[] | null; busy: boolean; run: (f: () => Promise<unknown>) => Promise<void> }) {
+  const ids = picsOf(i), [n, set] = useState(0), [work, setWork] = useState(''), now = ids[Math.min(n, ids.length - 1)]!, gone = (edits ?? []).filter(e => e.item_id === i.id && e.state === 'hidden')
+  const add = async (files: File[]) => {
+    await run(async () => { try { for (const [k, f] of files.entries()) { setWork(`Lädt Foto ${k + 1} von ${files.length}…`); let b: Blob; try { b = await shrink(f) } catch { throw new ApiError('image') } await api.addPhoto(i.id, b) } } finally { setWork('') } })
+  }
+  return <><Photos ids={ids} title={i.title} at={set} />
+    {edits && <div className="shots">
+      {ids.length > 1 ? <Sure key={now} link label="Dieses Foto löschen" sure="Wirklich löschen?" disabled={busy} run={() => void run(() => api.editPhoto(i.id, now, now.startsWith('u-') ? 'drop' : 'hide'))} /> : <small>Letztes Foto, es muss bleiben.</small>}
+      <label className={`link ${busy ? 'off' : ''}`}>Fotos hochladen<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy} aria-label={`Fotos hochladen für ${i.title}`} onChange={e => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) void add(f) }} /></label>
+      {gone.length > 0 && <button className="link" disabled={busy} onClick={() => void run(async () => { for (const e of gone) await api.editPhoto(i.id, e.photo, 'show') })}>{gone.length === 1 ? 'Gelöschtes Foto' : `${gone.length} gelöschte Fotos`} zurückholen</button>}
+      {work && <small role="status">{work}</small>}
+      {gone.some(e => e.photo === i.id) && <small>Das Hauptbild ist gelöscht. Im 3D-Raum bleibt der Artikel gleich, bis Claude ihn mit einem neuen Bild austauscht.</small>}
+    </div>}</>
+}
+
 /** Fotos zum Wischen, am Computer mit Pfeilen. Geladen wird erst, was in die Nähe des Bildschirms kommt. */
-export function Photos({ ids, title }: { ids: string[]; title: string }) {
+export function Photos({ ids, title, at }: { ids: string[]; title: string; /** Welches Foto gerade zu sehen ist. */ at?: (n: number) => void }) {
   const [n, set] = useState(0), [strip, setStrip] = useState<HTMLDivElement | null>(null), go = (k: number) => strip?.scrollTo({ left: k * strip.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-  return <div className="photos"><div className="strip" ref={setStrip} onScroll={e => set(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>{ids.map((p, k) => <img key={p} src={`./photos/${p}.webp`} alt={ids.length > 1 ? `${title}, Foto ${k + 1}` : title} loading="lazy" decoding="async" />)}</div>
+  return <div className="photos"><div className="strip" ref={setStrip} onScroll={e => { const k = Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth); set(k); at?.(k) }}>{ids.map((p, k) => <img key={p} src={photo(p)} alt={ids.length > 1 ? `${title}, Foto ${k + 1}` : title} loading="lazy" decoding="async" />)}</div>
     {ids.length > 1 && <><button aria-label="Voriges Foto" disabled={!n} onClick={() => go(n - 1)}>‹</button><button aria-label="Nächstes Foto" disabled={n === ids.length - 1} onClick={() => go(n + 1)}>›</button><span>{n + 1} von {ids.length}</span></>}</div>
 }
 

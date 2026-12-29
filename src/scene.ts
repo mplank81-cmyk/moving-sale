@@ -1,5 +1,6 @@
 import { Glide, gridOf, wayTo, type Grid } from './glide'
 import type { Dot, World } from './leader'
+import { Crowd, type Stroller } from './crowd'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
@@ -62,6 +63,8 @@ export class Scene {
   private raf = 0; private last = 0; private dirty = true; private gone = false; private started = false
   private down: { x: number; y: number } | null = null
   private ro: ResizeObserver
+  /** Weggescrollt wird nichts gezeichnet. */
+  private io: IntersectionObserver; private onScreen = true
   /** Deko, die nur bei raumhohen Wänden zu sehen ist: Lampen, Vorhänge, Spiegel. */
   private lamps: { m: THREE.Mesh; x: number; z: number }[] = []; private highs: THREE.Mesh[] = []; private skirt = new Kit()
   private sold = tex(badgeCanvas('Sold', '#d93a2b')); private pending = tex(badgeCanvas('On hold', '#51657a'))
@@ -99,6 +102,8 @@ export class Scene {
     el.addEventListener('pointerleave', () => { this.ring.visible = false; this.wake() })
     el.addEventListener('keydown', this.onKey)
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host)
+    this.io = new IntersectionObserver(e => { this.onScreen = e.at(-1)!.isIntersecting }); this.io.observe(host)
+    this.crowd = new Crowd(this.scene, { spot: (s, taken) => this.standFor(s, taken), way: (a, b) => wayTo(this.paths(), a, b) ?? [a, b], door: this.porch ? { x: this.porch.x + .5, z: this.porch.z } : null }, reduced, this.wake)
     this.resize(); this.loop(performance.now())
   }
 
@@ -697,11 +702,47 @@ export class Scene {
   /* ---------- Bild ---------- */
   /* ---------- Geführte Tour ---------- */
   private glide: Glide | null = null; private touring = false; private grid: Grid | null = null
+  private paths() { return this.grid ??= gridOf(this.X0, this.W, this.D, (x, z) => this.standable(x, z)) }
+  /* ---------- Andere Besucher ---------- */
+  private crowd!: Crowd
+  setCrowd(list: Stroller[]) { this.views.clear(); this.crowd.set(list) }
+  private views = new Map<string, (x: number, z: number) => boolean>()
+  /** Freier Platz: vor dem Artikel, sonst irgendwo im Raum. Nicht vor der Kamera, nicht auf einem Artikel, nicht auf einer anderen Figur. */
+  private standFor(s: Stroller, taken: { x: number; z: number }[]) {
+    if (!this.plan.rooms.some(r => r.id === s.r && r.name)) return null
+    const m = this.paths(), v = s.i ? (this.spotOf('item', s.i) ?? this.spotOf('closet', s.r))?.v : null, floor = [...this.nodes.values()].filter(n => n.placed.spot.kind === 'floor'), here = s.r === this.room?.id && this.inside, hid = this.views.get(s.r) ?? this.hiddenIn(s.r); this.views.set(s.r, hid); let best = null as { x: number; z: number } | null, low = Infinity
+    for (let k = 0; k < m.cost.length; k++) {
+      if (m.cost[k] === Infinity) continue
+      const x = m.x + k % m.nx * m.g, z = m.z + Math.floor(k / m.nx) * m.g; if (this.roomAt(x, z) !== s.r) continue
+      // Feste Streuung je Besucher, damit alle ungefähr dasselbe sehen und niemand springt.
+      let c = Math.abs(Math.sin(k * 12.9898 + s.k % 9973) * 43758.5453) % 1; if (v) c = c * .3 + Math.abs(Math.hypot(v.x - x, v.z - z) - .75) * 2
+      for (const t of taken) c += Math.max(0, .5 - Math.hypot(t.x - x, t.z - z)) * 12
+      for (const n of floor) c += Math.max(0, .15 + Math.max(n.size.x, n.solid?.d ?? 0) / 2 - Math.hypot(n.home.x - x, n.home.z - z)) * 6
+      c += hid(x, z) ? 2.5 : 0
+      if (here) c += Math.max(0, 1.3 - Math.hypot(this.cam.position.x - x, this.cam.position.z - z)) * 3
+      if (c < low) { low = c; best = { x, z } }
+    }
+    return best
+  }
+  /** Wo eine Figur beim Betreten des Raums nicht zu sehen wäre: außerhalb des Bilds oder hinter Möbeln und Artikeln. */
+  private hiddenIn(id: string) {
+    const r = this.plan.rooms.find(x => x.id === id)!, e = this.entrance(r), cam = new THREE.PerspectiveCamera(e.f, this.cam.aspect, .05, 60); cam.position.copy(e.p); cam.quaternion.copy(e.q); cam.updateMatrixWorld()
+    const near = (x: number, z: number) => x > r.x - 3 && x < r.x + r.w + 3 && z > r.z - 3 && z < r.z + r.d + 3
+    const blocks = [...this.furniture.filter(f => near(f.c.x, f.c.z) && f.c.y - f.h / 2 < .5).map(f => ({ ...f.box, h: f.c.y + f.h / 2 })), ...[...this.nodes.values()].filter(n => n.placed.spot.kind === 'floor' && near(n.home.x, n.home.z)).map(n => { const w = (n.solid ? Math.max(n.solid.w, n.solid.d) : n.size.x) / 2; return { x0: n.home.x - w, x1: n.home.x + w, z0: n.home.z - w, z1: n.home.z + w, h: n.size.y } }), ...this.solids.filter(s => near((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2)).map(s => ({ ...s, h: 2 }))]
+    const known = new Map<string, boolean>(), of = (x: number, z: number) => {
+      const v = new THREE.Vector3(x, .25, z).project(cam); if (v.z > 1 || Math.abs(v.x) > .8 || Math.abs(v.y) > .85) return true
+      for (let k = 1; k < 24; k++) { const t = k / 24, a = e.p.x + (x - e.p.x) * t, b = e.p.z + (z - e.p.z) * t, y = e.p.y + (.25 - e.p.y) * t; if (blocks.some(q => y < q.h && a > q.x0 && a < q.x1 && b > q.z0 && b < q.z1)) return true }
+      return false
+    }
+    return (x: number, z: number) => { const k = `${x} ${z}`; let v = known.get(k); if (v === undefined) known.set(k, v = of(x, z)); return v }
+  }
+  /** Für Tests. */
+  get others() { return this.crowd.bodies }
   /** Während der Tour werden alle Kamerawege zu einer einzigen, durchgehenden Fahrt. */
   tour(on: boolean) {
     if (on === this.touring) return
     this.touring = on
-    if (on) this.grid ??= gridOf(this.X0, this.W, this.D, (x, z) => this.standable(x, z))
+    if (on) this.paths()
     else if (this.glide) { this.glide = null; this.settle(); this.wake() }
   }
   /** Meter bis zum Ziel der Fahrt, 0 wenn sie steht. */
@@ -783,12 +824,12 @@ export class Scene {
     }
     if (this.ebb && !this.tween) { const b = this.ebb; if (b.n.dead) this.ebb = null; else if (!b.t) b.t = now; else if (now - b.t > 1000) this.stepBack(b.n) }
     if (this.glide) { const g = this.glide.step(dt); this.cam.position.copy(g.p); this.cam.quaternion.setFromEuler(new THREE.Euler(g.pitch, g.yaw, 0, 'YXZ')); this.cam.fov = g.f; this.cam.updateProjectionMatrix(); this.yaw = g.yaw; this.pitch = g.pitch; this.grow = 1; this.dirty = true }
-    this.photos(dt); this.beckon(dt)
+    this.photos(dt); this.beckon(dt); if (this.crowd.step(dt, this.inside && !this.touring)) this.dirty = true
     let moved = false
     for (const c of Object.values(this.closets)) if (c.open !== c.to) { const d = c.to - c.open; c.open = Math.abs(d) < .02 ? c.to : c.open + Math.sign(d) * Math.min(Math.abs(d), dt * 2); moved = true }
     if (moved) { this.doors(); this.r.shadowMap.needsUpdate = true; this.dirty = true }
     if (!this.tween && !this.inside) { this.ctl.update(); const t = this.ctl.target; t.set(THREE.MathUtils.clamp(t.x, this.X0, this.W), 0, THREE.MathUtils.clamp(t.z, 0, this.D)) }
-    if (this.dirty) { this.dirty = false; this.draw() }
+    if (this.dirty && this.onScreen) { this.dirty = false; this.draw() }
   }
   private draw() {
     const cam = this.cam.position, up = this.grow > .001
@@ -807,11 +848,11 @@ export class Scene {
       const a = Math.atan2(cam.x - n.group.position.x, cam.z - n.group.position.z) - base
       n.face.rotation.y = base + THREE.MathUtils.clamp(Math.atan2(Math.sin(a), Math.cos(a)), -lim, lim); n.face.updateWorldMatrix(true, false); this.ground(n)
     }
-    this.signs(); this.r.render(this.scene, this.cam)
-    if (!this.room) { this.tagZ ??= this.labelSpots(); this.calls.onLabels(Object.fromEntries(this.plan.rooms.map(x => [x.id, this.project(new THREE.Vector3(x.x + x.w / 2, 0, x.z + x.d - (this.tagZ!.get(x.id) ?? .28)))]))) }
+    this.crowd?.draw(cam, this.grow); this.signs(); this.r.render(this.scene, this.cam)
+    if (!this.room) { this.tagZ ??= this.labelSpots(); const l = Object.fromEntries(this.plan.rooms.map(x => [x.id, this.project(new THREE.Vector3(x.x + x.w / 2, 0, x.z + x.d - (this.tagZ!.get(x.id) ?? .28)))])), k = JSON.stringify(l); if (k !== this.labelled) { this.labelled = k; this.calls.onLabels(l) } } // Bewegt sich nur eine Figur, bleiben die Namen stehen.
   }
   /** Abstand der Raumnamen vom vorderen Rand, einmal je Belegung: möglichst weit vorn, aber nicht auf Artikeln oder anderen Namen. */
-  private tagZ: Map<string, number> | null = null
+  private tagZ: Map<string, number> | null = null; private labelled = ''
   private labelSpots() {
     const o = this.overview(), cam = new THREE.PerspectiveCamera(o.f, this.cam.aspect, .1, 200), W = this.host.clientWidth / 2, H = this.host.clientHeight / 2; cam.position.copy(o.p); cam.quaternion.copy(o.q); cam.updateMatrixWorld()
     const at = (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(cam); return { x: v.x * W, y: v.y * H } }, px = Math.abs(at(1, 0, 1).x - at(0, 0, 1).x)
@@ -934,7 +975,7 @@ export class Scene {
     if (f) { e.preventDefault(); f() }
   }
   dispose() {
-    this.gone = true; for (const r of this.reveals) this.unveil(r); this.reveals = []; this.veil.geometry.dispose(); this.veil.material.dispose(); cancelAnimationFrame(this.raf); this.ro.disconnect(); this.ctl.dispose()
+    this.gone = true; this.crowd.dispose(); for (const r of this.reveals) this.unveil(r); this.reveals = []; this.veil.geometry.dispose(); this.veil.material.dispose(); cancelAnimationFrame(this.raf); this.ro.disconnect(); this.io.disconnect(); this.ctl.dispose()
     for (const n of this.nodes.values()) this.drop(n)
     this.scene.traverse(o => { if (o instanceof THREE.Mesh) free(o) })
     this.setStash({}); for (const m of this.prices.values()) { m.map?.dispose(); m.dispose() }

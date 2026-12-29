@@ -1,3 +1,4 @@
+import { edited, picsOf } from './pics'
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import { compose, dayParts, daysLeft, links, matches, parseOffer, pickupDays, slotText } from './message'
@@ -62,6 +63,15 @@ test('update-2.sql steht genauso in setup.sql und ändert nichts Bestehendes', (
   const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), two = read('update-2.sql'), block = two.slice(two.indexOf('-- Zusammenarbeit der Verkäufer'), two.indexOf('notify pgrst'))
   expect(block.length).toBeGreaterThan(4000); expect(read('setup.sql')).toContain(block)
   expect(two.replace(/drop policy if exists \w+_read on public\.(seller_notes|review_cards|claude_request);/g, '')).not.toMatch(/\bdrop (?!.*zurücknehmen)|truncate|public\.(sellers|orders|order_lines|holds|slots|carts|bids|calendar_keys)\b/i)
+})
+test('update-3.sql steht genauso in setup.sql und ändert nichts Bestehendes', () => {
+  const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), three = read('update-3.sql'), block = three.slice(three.indexOf('-- Andere Besucher als'), three.indexOf('notify pgrst'))
+  expect(block.length).toBeGreaterThan(3000); expect(read('setup.sql')).toContain(block)
+  expect(three).not.toMatch(/\bdrop table|truncate|public\.(sellers|orders|order_lines|holds|slots|carts|bids|calendar_keys)\b/i)
+})
+test('Fotos: gelöschte weg, neue hinten, nie ganz ohne', () => {
+  const u = 'u-00000000-0000-4000-8000-000000000001', i = it('7', { more: ['7b', '7c'] }), of = (...e: [string, 'hidden' | 'added'][]) => picsOf(edited([i], e.map(([photo, state]) => ({ item_id: '7', photo, state })))[0]!)
+  expect(of()).toEqual(['7', '7b', '7c']); expect(of(['7', 'hidden'], [u, 'added'])).toEqual(['7b', '7c', u]); expect(of(['7', 'hidden'], ['7b', 'hidden'], ['7c', 'hidden'])).toEqual(['7']); expect(of(['../x', 'added'])).toEqual(['7', '7b', '7c'])
 })
 test('Suche', () => { const i = it('07', { title: 'Oak desk', tags: ['table', 'office'] }); expect(matches(i, 'desk office')).toBe(true); expect(matches(i, 'desks')).toBe(true); expect(matches(i, 'sofa')).toBe(false); expect(matches(i, '')).toBe(true) })
 describe('Anordnung', () => {
