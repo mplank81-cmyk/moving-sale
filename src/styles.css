@@ -206,3 +206,9 @@ header .btn { flex: none } header > div { min-width: 0 } .grid .row strong { min
 @media (max-width: 760px) { .canvas:has(.tip) .here { top: 3.3rem } }
 footer .link { color: inherit }
 .shots { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.1rem } .shots .link { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer } .shots label { position: relative } .shots label.off { opacity: .5 } .shots input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; font-size: 0 } .shots label:focus-within { outline: 3px solid var(--blue); outline-offset: 2px }
+.login { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-height: 44px; min-width: 36px; font-size: .9rem; color: var(--soft); text-decoration: none } .login:hover { color: inherit; text-decoration: underline }
+/* Schriftzug von roombye.com, führt zur Homepage. */
+.brand { flex: none; display: flex; align-items: center; min-height: 44px; margin-right: .6rem; color: #a72957 } .brand svg { width: clamp(104px, 11vw, 138px); height: auto; overflow: visible } .brand:hover { color: #861b3d }
+@media (max-width: 640px) { header { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: .1rem .4rem; padding-right: .5rem } .login { grid-area: 1 / 4 } .login span { display: none } .brand { grid-area: 1 / 1; margin: 0 } .brand svg { width: min(100%, 112px) } header h1 { grid-area: 2 / 1 / auto / span 3; white-space: nowrap } header p { grid-area: 2 / 3 / auto / span 2; justify-self: end; align-self: center; white-space: nowrap; padding-right: .5rem } header .home { grid-area: 3 / 1 / auto / -1; justify-content: start } }
+@media (max-width: 480px) { header .btn.all span { display: none } }
+@media (min-width: 641px) and (max-width: 1000px) { .wide, .login span, header .btn.all span { display: none } .brand { margin-right: .2rem } }
