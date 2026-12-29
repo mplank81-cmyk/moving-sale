@@ -15,6 +15,16 @@ function wheel(k: Kit, x: number, z: number, r: number, t = .05, tire = '#26282b
   k.cyl(r, r, t, x, r, z, tire, 0, Math.PI / 2, 20); k.cyl(r * .55, r * .55, t + .008, x, r, z, hub, 0, Math.PI / 2, 14)
 }
 
+function fluted(k: Kit, h: number, n: number) {
+  const c = '#cdc2b4', f = '#d6ccbf', step = (h - .08) / n
+  k.box(.8, h, .375, 0, 0, -.0125, c, .004)
+  for (let i = 0; i < n; i++) {
+    const y = .05 + i * step; k.box(.75, step - .012, .012, 0, y, .18, f, .002)
+    for (let x = -.35; x <= .351; x += .035) k.box(.016, step - .016, .008, x, y + .002, .187, '#dfd6ca', .003)
+    k.box(.1, .012, .014, 0, y + step - .022, .193, '#c8a24a', .003)
+  }
+}
+
 export const MODELS: Record<string, Model> = {
   /** 161: schwarze Heißluftfritteuse, zwei Körbe übereinander mit hellen Griffen, Bedienleiste rechts. */
   ninja: { w: 0.29, d: 0.49, h: 0.38, build(k) {
@@ -353,6 +363,33 @@ export const MODELS: Record<string, Model> = {
   dresser6: { w: 1.6, d: .48, h: .78, build(k) {
     const c = '#35312f', f = '#3f3a38'; k.box(1.6, .78, .45, 0, 0, -.015, c, .006)
     for (const s of [-1, 1]) for (let i = 0; i < 3; i++) k.box(.765, .215, .02, s * .389, .06 + i * .235, .222, f, .004)
+  } },
+
+  /** 284, 285: beige Kommoden mit Rillenfronten und goldenen Griffen. */
+  fluted5: { w: .8, d: .4, h: 1.19, build(k) { fluted(k, 1.19, 5) } },
+  fluted3: { w: .8, d: .4, h: .79, build(k) { fluted(k, .79, 3) } },
+
+  /** 282: roter Elmo-Plüschsessel. */
+  elmo: { w: .56, d: .5, h: .55, free: true, build(k) {
+    const c = '#d0281e'
+    k.box(.36, .22, .42, 0, 0, .02, c, .05); k.box(.5, .5, .15, 0, 0, -.17, c, .07); k.ball(.17, 0, .39, -.17, c, .95, 1.25, .5)
+    for (const s of [-1, 1]) { k.box(.13, .33, .42, s * .21, 0, .02, c, .06); k.ball(.034, s * .036, .455, -.075, '#fbfaf6', 1, 1, .6); k.ball(.011, s * .032, .455, -.054, '#161616', 1, 1, .6) }
+    k.ball(.03, 0, .405, -.07, '#f0932b', 1.15, .95, .8); k.ball(.06, 0, .345, -.088, '#1a1010', .55, 1.1, .25)
+  } },
+
+  /** 240: Küchenrollenhalter, runder Holzfuß und zwei schwarze Bügel. */
+  rollholder: { w: .17, d: .17, h: .33, free: true, build(k) {
+    k.cyl(.082, .085, .018, 0, 0, 0, '#17181a'); k.cyl(.078, .078, .003, 0, .018, 0, '#a37a4e')
+    k.tube([[-.018, .02, 0], [-.018, .3, 0], [0, .322, 0], [.018, .3, 0], [.018, .02, 0]], .005, '#17181a')
+    k.tube([[.058, .015, -.03], [.058, .15, -.03], [.058, .17, -.012], [.058, .15, .006], [.058, .015, .006]], .004, '#17181a')
+  } },
+
+  /** 283: weißer Tritthocker mit zwei Stufen. */
+  stepstool: { w: .43, d: .39, h: .5, free: true, build(k) {
+    const c = '#f4f3ef'
+    k.box(.4, .022, .22, 0, .478, -.08, c, .006); k.box(.1, .003, .025, 0, .4985, -.08, '#8a6a4a', 0); k.box(.43, .022, .17, 0, .24, .11, c, .006)
+    for (const s of [-1, 1]) { for (const z of [-.17, .01]) k.box(.03, .48, .03, s * .175, 0, z, c, .004); k.box(.03, .24, .03, s * .19, 0, .175, c, .004); k.box(.022, .04, .33, s * .182, .2, 0, c, .003) }
+    k.box(.33, .04, .02, 0, .2, -.17, c, .003)
   } },
 
   /** 221: Kinderrutsche aus Holz, mintgrüne Seiten, weiße Bahn, gemalte Sonnenblume. */

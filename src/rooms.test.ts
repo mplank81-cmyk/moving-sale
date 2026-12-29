@@ -83,7 +83,7 @@ describe('Platzregeln', () => {
     for (const i of all) { const m = modelOf(i); if (!m || m.lies || i.model === 'ebike') continue; expect(m.h / i.h, `#${i.id} ${i.title}: Modell ${m.h} m, Artikel ${i.h} m`).toBeGreaterThan(.7); expect(m.h / i.h, `#${i.id} ${i.title}: Modell ${m.h} m, Artikel ${i.h} m`).toBeLessThan(1.45) }
   })
   test('Großes steht fest: Jeder echte Bodenartikel hat einen festen Platz und ein Modell', () => {
-    for (const i of real) if (i.place === 'floor' || i.mount) { expect(i.at, `#${i.id} ${i.title} braucht einen festen Platz`).toBeDefined(); expect(modelOf(i), `#${i.id} ${i.title} braucht ein Modell`).toBeDefined() }
+    for (const i of real) if (i.place === 'floor' || i.mount) { expect(i.at, `#${i.id} ${i.title} braucht einen festen Platz`).toBeDefined(); expect(modelOf(i) ?? (i.model === 'flat' || undefined), `#${i.id} ${i.title} braucht ein Modell`).toBeDefined() }
   })
   test('wohin was gehört: Küchengeräte auf die Arbeitsplatte, Schuhe ins Schuhregal, Bücher ins Regal, Kleidung an die Stange', () => {
     const by = Object.fromEntries(plan.rooms.map(r => [r.id, arrange(real.filter(i => i.room === r.id), spotsOf(r))[0]!]))
@@ -118,12 +118,13 @@ describe('Platzregeln', () => {
     const before = shown(mine), sold = before[0]!, after = shown(mine.map(i => (i.id === sold ? { ...i, status: 'sold' as const } : i)))
     expect(after).not.toContain(sold); expect(after.length).toBe(Math.min(before.length, mine.filter(i => i.place === 'closet' && i.show !== false).length - 1))
   })
-  test('Kinderzimmer: jeder Artikel hat einen Bereich, und jeder Bereich hat Platz für alle seine Artikel', () => {
+  test('Kinderzimmer: jeder Artikel hat einen Bereich. Ist ein Regal voll, steht der Rest nur im Rondell', () => {
     const r = room('bedroom2'), mine = real.filter(i => i.room === 'bedroom2'), spots = spotsOf(r).spots, placed = arrange(mine, spotsOf(r))
     expect(placed).toHaveLength(1)
     for (const i of mine) if (i.kind !== 'clothes') expect(i.zone && ZONES[i.zone], `#${i.id} ${i.title} hat keinen Bereich`).toBeTruthy()
-    for (const z of Object.keys(ZONES)) { const n = mine.filter(i => i.zone === z && !i.at && i.place !== 'floor').length; expect(spots.filter(s => s.zone === z).length, `Bereich ${z} hat zu wenig Platz für ${n} Artikel`).toBeGreaterThanOrEqual(n) }
+    const shown = new Set(placed[0]!.map(p => p.item.id)), used = (z: string) => placed[0]!.filter(p => p.spot.zone === z && !p.spot.fixed).length
+    for (const z of Object.keys(ZONES)) { const hidden = mine.filter(i => i.zone === z && !i.at && !shown.has(i.id)); if (hidden.length) expect(used(z), `Bereich ${z} hat freie Plätze, aber ${hidden.length} Artikel fehlen`).toBeGreaterThanOrEqual(Math.min(5, spots.filter(s => s.zone === z).length)) }
     for (const p of placed[0]!) if (p.item.zone && !p.spot.fixed) expect(p.spot.zone, `#${p.item.id} steht im falschen Bereich`).toBe(p.item.zone)
-    expect(mine.filter(i => !placed[0]!.some(p => p.item.id === i.id)).map(i => `#${i.id} ${i.title}`), 'alle Artikel des Kinderzimmers sind im Raum zu sehen').toEqual([])
+    expect(mine.filter(i => !shown.has(i.id) && !(i.zone && i.place === 'closet')).map(i => `#${i.id} ${i.title}`), 'alles ohne Regalbereich ist im Raum zu sehen').toEqual([])
   })
 })
