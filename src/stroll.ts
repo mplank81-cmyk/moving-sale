@@ -1,12 +1,13 @@
+import { storeKey } from './keys'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Api } from './api'
 import type { Stroller } from './crowd'
 import { GUIDES } from './avatars'
 
-const KEY = 'moving-sale-walk-off-v1', EVERY = 6000
+const KEY = storeKey('moving-sale-walk-off-v1'), EVERY = 6000
 /** Die gewählte Figur. Wer keine gewählt hat, bekommt für diesen Besuch eine zugelost. */
 const lot = GUIDES[Math.floor(Math.random() * GUIDES.length)]!.id
-const figure = () => { try { const v = (JSON.parse(localStorage.getItem('moving-sale-guide-v1') ?? '') as { id?: string }).id; return GUIDES.some(g => g.id === v) ? v! : lot } catch { return lot } }
+const figure = () => { try { const v = (JSON.parse(localStorage.getItem(storeKey('moving-sale-guide-v1')) ?? '') as { id?: string }).id; return GUIDES.some(g => g.id === v) ? v! : lot } catch { return lot } }
 const NONE: Stroller[] = []
 
 /** Wer gerade noch im Haus unterwegs ist. hidden: Man selbst ist für andere unsichtbar. on: Die Datenbank macht mit. */

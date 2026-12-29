@@ -1,3 +1,4 @@
+import { storeKey } from './keys'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Item, Plan } from './types'
 import type { Scene } from './scene'
@@ -6,7 +7,7 @@ import { Leader, TALL } from './leader'
 import { GROUPS, groupOf, minutes, route, type Group, type Stop } from './tour'
 import { money } from './message'
 
-const KEY = 'moving-sale-guide-v1'
+const KEY = storeKey('moving-sale-guide-v1')
 /** id: gewählte Figur, null: ausgeschaltet, undefined: noch nicht gefragt. game: Sternensuche für Kinder, undefined: noch nicht gefragt. stars: Räume, deren Stern gefunden ist. */
 interface Saved { id?: string | null; game?: boolean; stars: string[] }
 const load = (): Saved => { try { const v = JSON.parse(localStorage.getItem(KEY) ?? '') as Saved; return { id: v.id === null || GUIDES.some(g => g.id === v.id) ? v.id : undefined, game: typeof v.game === 'boolean' ? v.game : undefined, stars: Array.isArray(v.stars) ? v.stars.map(String) : [] } } catch { return { stars: [] } } }

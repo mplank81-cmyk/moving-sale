@@ -1,3 +1,4 @@
+import { storeKey } from './keys'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Item, RoomDef, Sale } from './types'
 import { ApiError, type Api, type Board, type Notes, type Order, type Visits } from './api'
@@ -8,7 +9,7 @@ import { dealLine, money, pickupDays, slotLabel } from './message'
 import { dealName, explain } from './deals'
 
 const SAY: Record<string, string> = { network: 'Keine Verbindung. Bitte noch einmal versuchen.', upload: 'Das Foto wurde nicht angenommen. Bitte abmelden, neu anmelden und noch einmal versuchen.', image: 'Dieses Bild kann der Browser nicht öffnen. Am besten als JPEG speichern oder vom iPhone hochladen.', full: 'Dieser Artikel hat schon 20 hochgeladene Fotos.', login: 'E-Mail oder Passwort stimmt nicht.', denied: 'Dieses Konto darf hier nichts ändern.', taken: 'Der Artikel ist schon an jemand anderen vergeben.', slot: 'Dieser Termin ist schon vergeben.', in_order: 'Der Artikel gehört zu einer offenen Reservierung. Bitte dort freigeben.', date: 'Diese Uhrzeit geht nicht. Bitte eine kommende Zeit in den nächsten 45 Tagen wählen.', note: 'Der Hinweis ist leer oder zu lang (höchstens 1000 Zeichen).', state: 'Das hat sich inzwischen geändert. Die Ansicht ist jetzt aktuell.' }
-const ADDR = 'moving-sale-address-v1'
+const ADDR = storeKey('moving-sale-address-v1')
 const HOLD_MIN = 120
 
 export default function Seller({ api, sale, items: listed, rooms, back }: { api: Api; sale: Sale; items: Item[]; rooms: RoomDef[]; back: () => void }) {

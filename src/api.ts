@@ -1,3 +1,4 @@
+import { storeKey } from './keys'
 import { setPhotoBase, type Edit } from './pics'
 import type { Stroller } from './crowd'
 import type { Sale } from './types'
@@ -90,15 +91,15 @@ const store = { get: (k: string) => { try { return localStorage.getItem(k) } cat
 
 /** Geheime Zufallsnummer dieses Geräts. Damit erkennt die Datenbank die eigenen Zettel. */
 let device = ''
-const who = () => { if (!device) { device = store.get('moving-sale-device-v1') ?? ''; if (!/^[0-9a-f-]{36}$/.test(device)) { device = crypto.randomUUID(); store.set('moving-sale-device-v1', device) } } return device }
+const who = () => { if (!device) { device = store.get(storeKey('moving-sale-device-v1')) ?? ''; if (!/^[0-9a-f-]{36}$/.test(device)) { device = crypto.randomUUID(); store.set(storeKey('moving-sale-device-v1'), device) } } return device }
 
 /** Eigene Zufallsnummer nur zum Zählen, getrennt von Zetteln und Reservierungen. 'own': Hier hat sich einmal jemand als Verkäufer angemeldet. */
-const VISIT = 'moving-sale-visit-v1'
+const VISIT = storeKey('moving-sale-visit-v1')
 
 /* ---------- Supabase ---------- */
 interface Session { access: string; refresh: string; until: number }
 function rest(url: string, key: string): Api {
-  const K = 'moving-sale-seller-v1'
+  const K = storeKey('moving-sale-seller-v1')
   let s: Session | null = null; try { s = JSON.parse(store.get(K) ?? 'null') as Session | null } catch { /* neu anmelden */ }
   const keep = (x: Session | null) => { s = x; store.set(K, x && JSON.stringify(x)) }
   const http = async (path: string, body?: unknown, token?: string, method = body ? 'POST' : 'GET') => {
@@ -179,7 +180,7 @@ function rest(url: string, key: string): Api {
     stroll: async here => {
       if (!walks) return null
       // Verkäufer schauen nur zu. Die Nummer gilt nur für diesen Tab und übersteht neu Laden, damit man sich nicht selbst begegnet.
-      const own = !!s || store.get(VISIT) === 'own', K2 = 'moving-sale-walk-v1'
+      const own = !!s || store.get(VISIT) === 'own', K2 = storeKey('moving-sale-walk-v1')
       if (!walker) { try { walker = sessionStorage.getItem(K2) ?? '' } catch { /* gesperrt */ } if (!/^[0-9a-f-]{36}$/.test(walker)) { walker = crypto.randomUUID(); try { sessionStorage.setItem(K2, walker) } catch { /* gesperrt */ } } }
       try { return await call<Stroller[]>(rpc('stroll'), { p_id: walker, p_figure: here && !own ? here.figure : '', p_room: here?.room ?? '', p_item: here?.item ?? '' }) } catch (e) { if (e instanceof ApiError && e.code.includes('stroll')) walks = false; return null }
     },
@@ -217,7 +218,7 @@ function rest(url: string, key: string): Api {
 
 /* ---------- Testmodus: gleiche Regeln, aber nur auf diesem Gerät ---------- */
 export function demo(): Api {
-  const K = 'moving-sale-demo-v1'
+  const K = storeKey('moving-sale-demo-v1')
   interface Db { orders: Order[]; holds: Record<string, { state: 'held' | 'sold'; order: string | null }>; notes?: Record<string, { n: number; until: number }>; carts?: Record<string, number>; /** Schon verlängert. */ longer?: Record<string, boolean>; hints?: Hint[]; request?: Board['request'] }
   let mem: Db = { orders: [], holds: {} }
   const read = (): Db => { try { const v = JSON.parse(store.get(K) ?? '') as Db; if (Array.isArray(v.orders)) mem = v } catch { /* Speicher leer oder gesperrt */ } return mem }

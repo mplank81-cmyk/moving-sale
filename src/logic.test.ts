@@ -1,3 +1,4 @@
+import { keyAt } from './keys'
 import { edited, picsOf } from './pics'
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
@@ -80,6 +81,9 @@ test('Fotos: gelegte Reihenfolge, Neues hinten', () => {
 test('Fotos: gelöschte weg, neue hinten, nie ganz ohne', () => {
   const u = 'u-00000000-0000-4000-8000-000000000001', i = it('7', { more: ['7b', '7c'] }), of = (...e: [string, 'hidden' | 'added'][]) => picsOf(edited([i], e.map(([photo, state]) => ({ item_id: '7', photo, state })))[0]!)
   expect(of()).toEqual(['7', '7b', '7c']); expect(of(['7', 'hidden'], [u, 'added'])).toEqual(['7b', '7c', u]); expect(of(['7', 'hidden'], ['7b', 'hidden'], ['7c', 'hidden'])).toEqual(['7']); expect(of(['../x', 'added'])).toEqual(['7', '7b', '7c'])
+})
+test('Schlüssel im Browser: unter /1001/ mit Nummer, sonst wie bisher', () => {
+  expect(keyAt('/1001/', 'x')).toBe('1001:x'); expect(keyAt('/1001/index.html', 'x')).toBe('1001:x'); for (const p of ['', '/', '/bidhouse/', '/1001', '/model/1001/', '/10a/']) expect(keyAt(p, 'x')).toBe('x')
 })
 test('Suche', () => { const i = it('07', { title: 'Oak desk', tags: ['table', 'office'] }); expect(matches(i, 'desk office')).toBe(true); expect(matches(i, 'desks')).toBe(true); expect(matches(i, 'sofa')).toBe(false); expect(matches(i, '')).toBe(true) })
 describe('Anordnung', () => {

@@ -1,6 +1,7 @@
+import { storeKey } from './keys'
 import type { Pick } from './message'
 
-const KEY = 'moving-sale-list-v1'
+const KEY = storeKey('moving-sale-list-v1')
 /** Eigene Reservierung auf diesem Gerät. id ist geheim: Damit lässt sie sich ansehen und stornieren. */
 export interface Own { id: string; code: string; slot: string; name: string; phone?: string; lines: Pick[]; /** Abgeschickt, aber noch ohne Antwort: Wir wissen nicht, ob sie ankam. */ unsure?: boolean; /** Wann abgeschickt. */ at?: number }
 export interface Stored { picks: Pick[]; name: string; phone: string; slot: string; orders: Own[] }
