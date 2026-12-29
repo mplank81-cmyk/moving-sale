@@ -12,7 +12,7 @@ import { SHADE_LOW, SHADE_SIDE, SHADE_TOP, badgeCanvas, castCanvas, grips, loadI
 
 export interface SceneItem { item: Item; url: string; note: string | null }
 export interface Callbacks { onItem(id: string): void; onRoom(id: string): void; /** false: Hier gibt es nichts zu öffnen. */ onCloset(room: string, zone?: string): boolean; onLabels(p: Record<string, { x: number; y: number }>): void }
-interface Node3 { id: string; room: string; placed: Placed; group: THREE.Group; face: THREE.Group; mesh?: THREE.Mesh; /** 3D-Modell statt Foto: Breite und Tiefe der Standfläche, Drehung. */ solid?: { w: number; d: number; r: number; /** Unterkante des sichtbaren Teils über dem Standpunkt, wenn das Modell an der Wand hängt. */ base?: number }; /** Liegt flach. */ flat?: boolean; sticker?: Sticker; sharp?: boolean; /** Standplatz im Raum. */ home: THREE.Vector3; shade?: THREE.Mesh; size: THREE.Vector2; dead?: boolean; /** Preisschild. */ price?: THREE.Sprite; last: SceneItem }
+interface Node3 { id: string; room: string; placed: Placed; group: THREE.Group; face: THREE.Group; mesh?: THREE.Mesh; /** 3D-Modell statt Foto: Breite und Tiefe der Standfläche, Drehung. */ solid?: { w: number; d: number; r: number; /** Unterkante des sichtbaren Teils über dem Standpunkt, wenn das Modell an der Wand hängt. */ base?: number }; /** Lädt die kleine Fototextur neu hoch, nachdem das Handy der Seite die Grafik weggenommen hatte. */ retex?: () => void; /** Liegt flach. */ flat?: boolean; sticker?: Sticker; sharp?: boolean; /** Standplatz im Raum. */ home: THREE.Vector3; shade?: THREE.Mesh; size: THREE.Vector2; dead?: boolean; /** Preisschild. */ price?: THREE.Sprite; last: SceneItem }
 /** Jede Wand gibt es zweimal: raumhoch für innen und auf Modellhöhe geschnitten für die Übersicht. Keine blendet sich je nach Blickwinkel aus. */
 interface Wall { full: THREE.Group; low: THREE.Group }
 interface Furniture { room: string; box: Solid; g: THREE.Group; c: THREE.Vector3; w: number; h: number; closet: boolean; /** Bereich des Regals. */ zone?: string; /** Blickrichtung der Vorderseite. */ n?: number }
@@ -25,6 +25,8 @@ export function webgl(): boolean { try { return !!document.createElement('canvas
 
 const COLORS = { living: '#d9e6ec', kitchen: '#f4ead2', bedroom: '#e3dff0', bath: '#d3e9e6', balcony: '#e9efe2', hall: '#ece7e1', garage: '#e9ebe9' } as const
 const WOOD = '#d8c3a5', PLAIN = '#f3f5f6', EDGE = '#c9d3da'
+/** So nah muss man an einem Regal stehen, damit die Preiszettel seiner kleinen Teile erscheinen. */
+const NEAR_TAGS = 2.3
 const MAX_AZ = 1.15, UP = new THREE.Vector3(0, 1, 0)
 /** Augenhöhe, Abstand zu Wänden, Schnitthöhe der Übersicht, Blickwinkel innen und in der Übersicht. */
 const EYE = 1.42, BODY = .22, CUT = 1.5, FOV = 74, /** Halber Blickwinkel in der Breite: weit genug, dass kleine Räume groß wirken. */ SPAN = 52, FOV_OVER = 32, TILT = .62, SHADE_ROWS = 8
@@ -79,7 +81,7 @@ export class Scene {
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap; this.r.shadowMap.autoUpdate = false; this.r.shadowMap.needsUpdate = true
     const el = this.r.domElement
     // Handys nehmen der Seite im Hintergrund manchmal die Grafik weg. Danach alles neu zeichnen, auch die Schatten.
-    el.addEventListener('webglcontextrestored', () => { this.r.shadowMap.needsUpdate = true; this.wake() })
+    el.addEventListener('webglcontextrestored', () => { this.r.shadowMap.needsUpdate = true; for (const n of this.nodes.values()) n.retex?.(); this.wake() })
     el.tabIndex = 0; el.setAttribute('role', 'application')
     el.setAttribute('aria-label', '3D view of the apartment. Arrow keys turn and walk, plus and minus move closer or away. Every item is also in the list below.')
     host.appendChild(el)
@@ -547,14 +549,18 @@ export class Scene {
       }).catch(() => undefined)
       return n
     }
-    void loadImage(d.url).then(img => {
+    void twice(d.url).then(async img => {
       if (n.dead || this.gone) return
-      if (p.item.model === 'flat') {
+      // Quader und Liegendes: erst die kleine Textur holen, dann bauen. So ist nie eine schwarze oder leere Fläche zu sehen.
+      const map = p.item.model === 'flat' || (p.item.model === 'box' && p.item.mode === 'card') ? await smallTex(img) : null
+      if (map && (n.dead || this.gone)) { map.dispose(); return }
+      // Nach dem Hochladen ist das verkleinerte Bild freigegeben. Nimmt das Handy der Seite die Grafik weg, wird die Textur aus dem Foto neu gebaut.
+      if (map) { let now = map; n.retex = () => void smallTex(img).then(nt => { if (n.dead || this.gone) { nt.dispose(); return } n.group.traverse(o => { if (o instanceof THREE.Mesh) for (const m of (Array.isArray(o.material) ? o.material : [o.material]) as THREE.MeshBasicMaterial[]) if (m.map === now) m.map = nt }); now.dispose(); now = nt; this.wake() }) }
+      if (map && p.item.model === 'flat') {
         // Liegt flach wie in echt: Tablett, Blech, Backform. Das von oben aufgenommene Foto ist die Oberseite, darunter die echte Dicke.
         const ar = img.naturalWidth / img.naturalHeight, D = p.item.h, W = D * ar, t = p.item.deep ?? .03, r = p.spot.r ?? 0, hold = new THREE.Group(); hold.rotation.y = r; group.add(hold)
         const cut = p.item.mode === 'cutout'
-        const c = document.createElement('canvas'), s = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight)); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s); c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
-        const map = tex(c); let top!: THREE.Mesh
+        let top!: THREE.Mesh
         if (cut) {
           // Freigestellt: mehrere Lagen übereinander ergeben den Rand, die unteren etwas dunkler.
           const N = 5
@@ -566,13 +572,12 @@ export class Scene {
         n.mesh = top; n.solid = { w: W, d: D, r }; n.flat = true; n.size.set(Math.max(W, D), Math.max(t, .06)); this.r.shadowMap.needsUpdate = true
         this.tag(n, n.last); if (this.focus === n.id) this.refocus(n); this.wake(); return
       }
-      if (p.item.model === 'box' && p.item.mode === 'card') { // Freigestellte Fotos bleiben Ausschnitte, ein Quader passt nur zu einem rechteckigen Foto.
+      if (map) { // Freigestellte Fotos bleiben Ausschnitte, ein Quader passt nur zu einem rechteckigen Foto.
         // Echter Quader mit dem Foto auf der Vorderseite: Schachtel, Buch, Puzzle. Steht fest und lehnt sich leicht an.
         const ar = img.naturalWidth / img.naturalHeight, want = displaySize({ h: p.item.h, ar }, p.spot.maxW, p.spot.maxH), k = want.h / p.item.h, deep = Math.min((p.item.deep ?? (p.item.kind === 'book' ? .02 : .05)) * k, .16), r = p.spot.r ?? p.spot.n ?? 0
-        const c = document.createElement('canvas'), s = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight)); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s); const g = c.getContext('2d')!; g.drawImage(img, 0, 0, c.width, c.height)
         // Seiten in der mittleren Farbe des Fotorands, etwas heller.
-        const px = g.getImageData(0, 0, c.width, 2).data; let R = 0, G = 0, B = 0; for (let i = 0; i < px.length; i += 4) { R += px[i]!; G += px[i + 1]!; B += px[i + 2]! } const q = px.length / 4, side = new THREE.MeshLambertMaterial({ color: new THREE.Color(R / q / 255, G / q / 255, B / q / 255).lerp(new THREE.Color('#ffffff'), .35) })
-        const front = new THREE.MeshBasicMaterial({ map: tex(c), toneMapped: false }), lean = deep < .045 * k ? .13 : 0
+        const side = new THREE.MeshLambertMaterial({ color: edgeColor(img) })
+        const front = new THREE.MeshBasicMaterial({ map, toneMapped: false }), lean = deep < .045 * k ? .13 : 0
         // Drei Gruppen statt sechs: Seiten, Vorderseite, Rückseite. Das spart auf dem Handy Zeichenaufrufe.
         const geo = new THREE.BoxGeometry(want.w, want.h, deep); geo.clearGroups(); geo.addGroup(0, 24, 0); geo.addGroup(24, 6, 1); geo.addGroup(30, 6, 0)
         const m = new THREE.Mesh(geo, [side, front]); m.castShadow = true
@@ -645,11 +650,14 @@ export class Scene {
     for (const n of this.nodes.values()) {
       const p = n.price; if (!p) continue
       p.visible = on && n.room === this.room?.id && n.group.visible && !!n.mesh && n.id !== this.focus; if (!p.visible) continue
+      // Im Regal eines Bereichs stehen viele kleine Teile dicht an dicht: Ihre Zettel kommen erst, wenn man nah davor steht. Von weitem zeigt das Regal nur sein Schild.
+      if (n.placed.spot.zone && !n.placed.spot.fixed && Math.hypot(cam.x - n.home.x, cam.z - n.home.z) > NEAR_TAGS) { p.visible = false; continue }
       const c = this.center(n), d = cam.distanceTo(c), ar = p.material.userData.ar as number, h = Math.min(24 * per * d, Math.max(.05, n.size.y * .45), Math.max(.045, n.size.x * 1.05 / ar))
       // An der unteren Kante, knapp vor dem Artikel, wie ein Preisschild am Regal.
       // Auf der Sichtlinie nach vorn gerückt und passend verkleinert, damit es nie im Modell steckt.
+      // Vor einem Bild an der Wand rückt er um seine halbe Breite vor, sonst schneidet ihn die Wand von der Seite gesehen ab.
       // Hängt das Modell an der Wand, sitzt der Zettel an der Unterkante des sichtbaren Teils, nicht am Boden.
-      const at = new THREE.Vector3(c.x, (n.solid?.base !== undefined ? n.home.y + n.solid.base : c.y - n.size.y / 2) + h * .6, c.z), k = Math.min(.6, ((n.solid ? Math.hypot(n.solid.w, n.solid.d) / 2 : 0) + .04) / d)
+      const at = new THREE.Vector3(c.x, (n.solid?.base !== undefined ? n.home.y + n.solid.base : c.y - n.size.y / 2) + h * .6, c.z), k = Math.min(.6, ((n.solid ? Math.hypot(n.solid.w, n.solid.d) / 2 : n.placed.spot.kind === 'wall' ? h * ar / 2 : 0) + .04) / d)
       p.scale.set(h * ar * (1 - k), h * (1 - k), 1); p.position.copy(at.lerp(cam, k))
     }
     for (const { f, s, ar } of this.hints) {
@@ -1014,6 +1022,37 @@ export function crosses(s: Solid, x0: number, z0: number, x1: number, z1: number
   return true
 }
 function free(m: THREE.Mesh, ...shared: THREE.Texture[]) { m.geometry.dispose(); for (const a of (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshBasicMaterial[]) { if (a.map && !shared.includes(a.map)) a.map.dispose(); a.dispose() } }
+/** Größte Kante der Fototextur eines Quaders. Mehr braucht es im Raum nicht, und die Grafikkarte eines Handys dankt es. */
+const PHOTO_MAX = 512
+let work: HTMLCanvasElement | null = null
+/**
+ * Kleine Fototextur für Quader und Liegendes. Ohne dauerhaft gehaltenes Zwischenbild: Der Browser verkleinert direkt (ImageBitmap),
+ * und nach dem Hochladen wird es freigegeben. Kann der Browser das nicht, dient ein einziges gemeinsames Arbeitsbild, dessen Punkte kopiert werden.
+ * Beide Wege liefern das Bild ungedreht, die Textur dreht es über ihre Abbildung (repeat.y = -1).
+ */
+async function smallTex(img: HTMLImageElement): Promise<THREE.Texture> {
+  const s = Math.min(1, PHOTO_MAX / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.max(1, Math.round(img.naturalWidth * s)), h = Math.max(1, Math.round(img.naturalHeight * s))
+  const ready = <T extends THREE.Texture>(t: T) => { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.repeat.set(1, -1); t.offset.set(0, 1); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t }
+  try {
+    const b = await createImageBitmap(img, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' })
+    if (b.width <= PHOTO_MAX + 1 && b.height <= PHOTO_MAX + 1) { const t = ready(new THREE.Texture(b)); t.onUpdate = () => { b.close(); t.onUpdate = null as never }; return t }
+    b.close()
+  } catch { /* älterer Browser */ }
+  work ??= document.createElement('canvas'); work.width = w; work.height = h
+  const g = work.getContext('2d', { willReadFrequently: true })!; g.drawImage(img, 0, 0, w, h)
+  return ready(new THREE.DataTexture(new Uint8Array(g.getImageData(0, 0, w, h).data.buffer), w, h, THREE.RGBAFormat))
+}
+/** Lädt ein Foto, und nach einem Fehler einmal erneut nach kurzer Pause. */
+function twice(url: string) { return loadImage(url).catch(() => new Promise<HTMLImageElement>((res, rej) => setTimeout(() => loadImage(url).then(res, rej), 2500))) }
+/** Mittlere Farbe des oberen Fotorands, aufgehellt, für die Seiten eines Quaders. Lässt sie sich nicht lesen, ein helles neutrales Beige, nie Schwarz. */
+function edgeColor(img: HTMLImageElement) {
+  try {
+    const c = document.createElement('canvas'); c.width = 8; c.height = 2; const g = c.getContext('2d')!; g.drawImage(img, 0, 0, img.naturalWidth, Math.max(1, img.naturalHeight * .04), 0, 0, 8, 2)
+    const px = g.getImageData(0, 0, 8, 2).data; let R = 0, G = 0, B = 0, A = 0; for (let i = 0; i < px.length; i += 4) { R += px[i]!; G += px[i + 1]!; B += px[i + 2]!; A += px[i + 3]! } c.width = c.height = 0
+    if (A > 16 * 128) return new THREE.Color(R / 16 / 255, G / 16 / 255, B / 16 / 255).lerp(new THREE.Color('#ffffff'), .35)
+  } catch { /* gesperrt oder kein Speicher */ }
+  return new THREE.Color('#e9e4da')
+}
 function tex(c: HTMLCanvasElement) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t }
 function canvas(size: number, draw: (g: CanvasRenderingContext2D, s: number) => void) { const c = document.createElement('canvas'); c.width = c.height = size; draw(c.getContext('2d')!, size); const t = tex(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t }
 function planks(c: string) {
