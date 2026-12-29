@@ -23,7 +23,7 @@ export function Review({ api, items, board, busy, run, drafts, setDrafts }: { ap
   const next = () => (changed ? void save(card.choice) : go(n + 1))
   return <section className="review" aria-label="Zu klären">
     {!card ? <p className="empty">Gerade ist nichts zu klären. Fragt Claude etwas zu einem Foto, steht es hier.</p> : <>
-      <div className="row"><h2>{n + 1} von {open.length}</h2><small>{left ? `${left} noch ohne Antwort` : 'Alles beantwortet. Tippt unten auf „Update“.'}</small></div>
+      <div className="row"><h2>{n + 1} von {open.length}</h2><small>{left ? `${left} noch ohne Antwort` : 'Fertig. Sagt Claude im Chat Bescheid.'}</small></div>
       <article key={card.id} className="card ask1" onTouchStart={e => { const t = e.touches[0]!, el = e.target as Element; from.current = el.closest('textarea') || (el.closest('.strip')?.childElementCount ?? 0) > 1 ? null : { x: t.clientX, y: t.clientY } }}
         onTouchEnd={e => { const s = from.current, t = e.changedTouches[0]!; from.current = null; if (!s || busy) return; const dx = t.clientX - s.x; if (Math.abs(dx) < 60 || Math.abs(t.clientY - s.y) > Math.abs(dx) / 2) return; if (dx < 0) next(); else go(n - 1) }}>
         <Shot api={api} card={card} items={items} />
@@ -43,7 +43,7 @@ const clock = (s: string) => { const [d, t] = when(s).split(', '); return d === 
 export function Update({ api, board, busy, run }: { api: Api; board: Board; busy: boolean; run: (f: () => Promise<unknown>) => Promise<void> }) {
   const r = board.request, open = !!r && (!r.handled_at || Date.parse(r.handled_at) < Date.parse(r.requested_at)), hints = board.hints.filter(h => !h.done_at).length, cards = board.cards.filter(c => !c.done_at && c.replied_at).length
   return <div className="update"><button className="btn main" disabled={busy} onClick={() => void run(() => api.request())}>{open ? 'Noch einmal bitten' : 'Update: Claude soll prüfen'}</button>
-    <p role="status">{open ? <><b>Angefordert {clock(r.requested_at)}.</b> {Date.now() - Date.parse(r.requested_at) > 2 * 36e5 ? 'Das dauert länger als geplant. Schreibt bitte im Hauptchat.' : 'Claude schaut spätestens in etwa einer Stunde nach.'}</> : r ? <><b>Von Claude bearbeitet {clock(r.handled_at!)}.</b> {r.message}</> : 'Tippt darauf, wenn ihr mit euren Antworten und Hinweisen fertig seid.'}</p>
+    <p role="status">{open ? <><b>Angefordert {clock(r.requested_at)}.</b> Gespeichert. Sagt Claude im Chat Bescheid, der Knopf allein startet nichts.</> : r ? <><b>Von Claude bearbeitet {clock(r.handled_at!)}.</b> {r.message}</> : 'Der Knopf merkt nur vor, dass ihr fertig seid. Claude sieht erst nach, wenn ihr im Chat Bescheid sagt.'}</p>
     <p><small>Wartet auf Claude: {hints} {hints === 1 ? 'Hinweis' : 'Hinweise'}, {cards} beantwortete {cards === 1 ? 'Karte' : 'Karten'}.</small></p></div>
 }
 
