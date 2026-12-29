@@ -192,6 +192,14 @@
   "286": {"model": "box", "deep": 0.09, "at": {"x": 3.72, "z": 2.7}, "group": "xmas"},
   "287": {"zone": "pretend"},
   "288": {"zone": "pretend"},
-  "289": {"zone": "books", "model": "box", "deep": 0.015}
+  "289": {"zone": "books", "model": "box", "deep": 0.015},
+  "290": {"show": false},
+  "291": {"at": {"x": 1.15, "z": 0.32, "level": 0}},
+  "293": {"group": "office"},
+  "294": {"group": "office"},
+  "295": {"model": "box", "deep": 0.03, "at": {"x": 2.44, "z": 0.12}},
+  "296": {"group": "office"},
+  "297": {"group": "office", "show": false},
+  "298": {"model": "box", "deep": 0.24, "at": {"x": 5.2, "z": 1.2, "r": -90}}
  }
 }
