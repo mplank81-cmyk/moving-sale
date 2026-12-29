@@ -181,7 +181,7 @@ export function decorate(r: RoomDef): Decor {
     if (r.theme) { /* Ecke gehört dem Spielzeugregal */ } else if (!shelf && !fx.some(f => f.kind === 'bed' && f.z < .7)) plant(k, r.w - .3, 0, .32, 1.05)
     high.cyl(.004, .004, .35, r.w * .5, 2.43, r.d * .5, C.dark, 0, 0, 6); high.cyl(.2, .2, .16, r.w * .5, 2.18, r.d * .5, '#f3eee4')
     // Zwei Bilder an der Rückwand, dort wo das Bett steht
-    if (!r.theme) pictures(high, r, 'back', r.w * .735, 1.72, 2, .34, .44)
+    if (!r.theme) pictures(high, r, 'back', r.w * .63, 1.72, 2, .34, .44)
   }
   if (r.type === 'kitchen') {
     const c = fx.find(f => f.kind === 'counter' && f.bare), stove = first('box'), isle = first('island')
