@@ -69,6 +69,14 @@ test('update-3.sql steht genauso in setup.sql und ändert nichts Bestehendes', (
   expect(block.length).toBeGreaterThan(3000); expect(read('setup.sql')).toContain(block)
   expect(three).not.toMatch(/\bdrop table|truncate|public\.(sellers|orders|order_lines|holds|slots|carts|bids|calendar_keys)\b/i)
 })
+test('update-4.sql steht genauso in setup.sql und ändert nichts Bestehendes', () => {
+  const read = (f: string) => readFileSync(new URL(`../supabase/${f}`, import.meta.url), 'utf8'), four = read('update-4.sql'), block = four.slice(four.indexOf('-- Reihenfolge der Fotos'), four.indexOf('notify pgrst'))
+  expect(block.length).toBeGreaterThan(1200); expect(read('setup.sql')).toContain(block); expect(four).not.toMatch(/\bdrop table|truncate|public\.(sellers|orders|order_lines|holds|slots|carts|bids|calendar_keys|item_photos)\b/i)
+})
+test('Fotos: gelegte Reihenfolge, Neues hinten', () => {
+  const i = it('7', { more: ['7b', '7c'] }), u = 'u-00000000-0000-4000-8000-000000000001', of = (order: string, ...e: [string, 'hidden' | 'added'][]) => picsOf(edited([i], [...e.map(([photo, state]) => ({ item_id: '7', photo, state })), { item_id: '7', photo: order, state: 'order' as const }])[0]!)
+  expect(of('7c,7,7b')).toEqual(['7c', '7', '7b']); expect(of('7c,7,7b', [u, 'added'], ['7', 'hidden'])).toEqual(['7c', '7b', u]); expect(of('weg,7b')).toEqual(['7b', '7', '7c'])
+})
 test('Fotos: gelöschte weg, neue hinten, nie ganz ohne', () => {
   const u = 'u-00000000-0000-4000-8000-000000000001', i = it('7', { more: ['7b', '7c'] }), of = (...e: [string, 'hidden' | 'added'][]) => picsOf(edited([i], e.map(([photo, state]) => ({ item_id: '7', photo, state })))[0]!)
   expect(of()).toEqual(['7', '7b', '7c']); expect(of(['7', 'hidden'], [u, 'added'])).toEqual(['7b', '7c', u]); expect(of(['7', 'hidden'], ['7b', 'hidden'], ['7c', 'hidden'])).toEqual(['7']); expect(of(['../x', 'added'])).toEqual(['7', '7b', '7c'])

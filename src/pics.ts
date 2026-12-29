@@ -1,7 +1,7 @@
 import type { Item } from './types'
 
-/** Änderungen der Verkäufer an den Fotos: hidden gelöscht, added hochgeladen („u-…“, liegt im Speicher von Supabase). */
-export interface Edit { item_id: string; photo: string; state: 'hidden' | 'added' }
+/** Änderungen der Verkäufer an den Fotos: hidden gelöscht, added hochgeladen („u-…“, liegt im Speicher von Supabase), order die Reihenfolge, Kennungen mit Komma getrennt. */
+export interface Edit { item_id: string; photo: string; state: 'hidden' | 'added' | 'order' }
 let base = ''
 /** Adresse des öffentlichen Foto-Speichers. */
 export const setPhotoBase = (u: string) => { base = u }
@@ -15,7 +15,8 @@ export function edited(items: Item[], edits: Edit[]): Item[] {
   const by = new Map<string, Edit[]>(); for (const e of edits) by.set(e.item_id, [...(by.get(e.item_id) ?? []), e])
   return items.map(i => { const a = by.get(i.id); if (!a) return i
     const off = new Set(a.filter(e => e.state === 'hidden').map(e => e.photo)), pics = [...[i.id, ...(i.more ?? [])].filter(p => !off.has(p)), ...a.filter(e => e.state === 'added' && own(e.photo)).map(e => e.photo)]
-    return { ...i, pics: pics.length ? pics : [i.id] } })
+    const row = a.find(e => e.state === 'order')?.photo.split(',') ?? [], at = (p: string) => (row.includes(p) ? row.indexOf(p) : row.length)
+    return { ...i, pics: pics.length ? pics.sort((x, y) => at(x) - at(y)) : [i.id] } })
 }
 /** Verkleinert und neu gespeichert. Dabei fallen Aufnahmeort und andere versteckte Angaben weg. */
 export async function shrink(file: Blob, max = 1400): Promise<Blob> {

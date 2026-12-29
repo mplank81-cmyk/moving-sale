@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type DragEvent, type ReactNode } from 'react'
 import type { Item, RoomDef } from './types'
 import type { Api, Board, Live, Notes, Order } from './api'
 import { matches, money, slotLabel } from './message'
@@ -26,7 +26,9 @@ const risk = (i: Item, d: Data) => { const x = look(i, d); return [x.st, x.order
 export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load, open, draft, setDraft, edits }: { /** null: Fotos lassen sich noch nicht ändern. */ edits: Edit[] | null; api: Api; /** Ohne den Stand der Datenbank, der steht in data. */ items: Item[]; rooms: RoomDef[]; data: Data; busy: boolean; err: string; clearErr: () => void; run: (f: () => Promise<unknown>) => Promise<void>; load: () => Promise<Data | null>; /** Zur Reservierung springen. */ open: (order: string) => void; /** Angefangene Hinweise. Sie bleiben auch beim Filtern und Wechseln stehen. */ draft: Drafts; setDraft: React.Dispatch<React.SetStateAction<Drafts>> }) {
   const [q, setQ] = useState(''), [room, setRoom] = useState(''), [show, setShow] = useState<'' | State | 'hint'>('')
   const [ask, setAsk] = useState<string | null>(null), [note, setNote] = useState(''), [undo, setUndo] = useState<{ i: Item; back: State } | null>(null)
-  const [cam, setCam] = useState<{ item?: Item } | null>(null), shut = useCallback(() => { setCam(null); void load() }, [load]), taken = new Set(items.map(i => i.from)), fresh = [...new Set((edits ?? []).filter(e => e.state === 'added' && isNew(e.item_id) && !taken.has(e.item_id)).map(e => e.item_id))].reverse()
+  const [cam, setCam] = useState<{ item?: Item; files?: File[] } | null>(null), shut = useCallback(() => { setCam(null); void load() }, [load]), taken = new Set(items.map(i => i.from)), fresh = [...new Set((edits ?? []).filter(e => e.state === 'added' && isNew(e.item_id) && !taken.has(e.item_id)).map(e => e.item_id))].reverse()
+  // Daneben losgelassen: Sonst öffnet der Browser das Bild und die Seite ist weg.
+  useEffect(() => { const f = (e: Event) => e.preventDefault(); addEventListener('dragover', f); addEventListener('drop', f); return () => { removeEventListener('dragover', f); removeEventListener('drop', f) } }, [])
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 15000); return () => clearTimeout(t) }, [undo])
   const roomName = new Map(rooms.map(r => [r.id, r.name])), hintsOf = (id: string) => (data.board?.hints ?? []).filter(h => h.item_id === id), waiting = (id: string) => hintsOf(id).some(h => !h.done_at)
   const fits = (i: Item, f: typeof show) => !f || (f === 'hint' ? waiting(i.id) : look(i, data).st === f), base = items.filter(i => (!room || i.room === room) && matches(i, q.replace('#', ''))), seen = base.filter(i => fits(i, show))
@@ -40,8 +42,8 @@ export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load,
     await run(async () => { if (order) await api.line(order.id, i.id, 'drop'); await api.item(i.id, 'sold'); setAsk(null); setUndo({ i, back: st === 'held' && !order && d.live[i.id] ? 'held' : 'available' }) })
   }
   return <>
-    {cam && <Camera api={api} item={cam.item} hints={!!data.board} close={shut} />}
-    {edits && <button className="btn main shoot" onClick={() => setCam({})}>Neuen Artikel fotografieren</button>}
+    {cam && <Camera api={api} item={cam.item} files={cam.files} hints={!!data.board} close={shut} />}
+    {edits && <Drop className="newitem" text="Loslassen: neuer Artikel" take={files => setCam({ files })}><button className="btn main shoot" onClick={() => setCam({})}>Neuen Artikel fotografieren</button><p className="mouse"><small>Oder Fotos eines neuen Artikels hierher ziehen.</small></p></Drop>}
     {fresh.length > 0 && <section className="fresh"><h2>Neu fotografiert ({fresh.length})</h2><small>Noch nicht im Verkauf. Claude sieht sich die Fotos an und trägt den Artikel ein.</small>
       <ul className="stock">{fresh.map(id => { const own = (edits ?? []).filter(e => e.item_id === id).map(e => e.photo); return <li key={id}>
         <Photos ids={own} title="Neuer Artikel" />{hintsOf(id).map(h => <p key={h.id}>{h.body}</p>)}<small>{own.length === 1 ? '1 Foto' : `${own.length} Fotos`} · {id}</small>
@@ -51,6 +53,7 @@ export function Stock({ api, items, rooms, data, busy, err, clearErr, run, load,
     <div className="tabs chips">{([['', 'Alle'], ['available', 'Frei'], ['held', 'Reserviert'], ['sold', 'Verkauft'], ...(data.board ? [['hint', 'Offener Hinweis']] : [])] as [typeof show, string][]).map(([k, t]) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{t} {base.filter(i => fits(i, k)).length}</button>)}</div>
     {!data.board && <p className="info">Hinweise und Fragen von Claude sind noch nicht eingeschaltet. Dafür fehlt das Datenbank-Update „update-2.sql“. Alles andere geht schon.</p>}
     {!edits && !api.demo && <p className="info">Fotos löschen und hochladen: startet, sobald „update-3.sql“ in Supabase ausgeführt ist.</p>}
+    {edits && !api.canSort() && !api.demo && <p className="info">Fotos sortieren: startet, sobald „update-4.sql“ in Supabase ausgeführt ist.</p>}
     {!seen.length && <p className="empty">Kein Artikel passt dazu.</p>}
     <ul className="stock">{seen.map(i => {
       const { st, fixed, order, cart, sent } = look(i, data), offers = data.notes?.offers[i.id] ?? [], timed = data.notes?.timed, d = draft[i.id], mine = hintsOf(i.id)
@@ -95,8 +98,10 @@ function Shots({ api, i, edits, busy, run, shoot }: { shoot: () => void; api: Ap
   const add = async (files: File[]) => {
     await run(async () => { try { for (const [k, f] of files.entries()) { setWork(`Lädt Foto ${k + 1} von ${files.length}…`); let b: Blob; try { b = await shrink(f) } catch { throw new ApiError('image') } await api.addPhoto(i.id, b) } } finally { setWork('') } })
   }
-  return <><Photos ids={ids} title={i.title} at={set} />
+  const [order, setOrder] = useState(false), inner = <><Photos ids={ids} title={i.title} at={set} />
+    {edits && order && ids.length > 1 && <Sort key={ids.join()} ids={ids} title={i.title} busy={busy} save={o => void run(() => api.sortPhotos(i.id, o))} />}
     {edits && <div className="shots">
+      {ids.length > 1 && api.canSort() && <button className="link" aria-expanded={order} onClick={() => setOrder(!order)}>{order ? 'Sortieren beenden' : 'Fotos sortieren'}</button>}
       {ids.length > 1 ? <Sure key={now} link label="Dieses Foto löschen" sure="Wirklich löschen?" disabled={busy} run={() => void run(() => api.editPhoto(i.id, now, now.startsWith('u-') ? 'drop' : 'hide'))} /> : <small>Letztes Foto, es muss bleiben.</small>}
       <button className="link" onClick={shoot}>Mit Kamera aufnehmen</button>
       <label className={`link ${busy ? 'off' : ''}`}>Fotos hochladen<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy} aria-label={`Fotos hochladen für ${i.title}`} onChange={e => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) void add(f) }} /></label>
@@ -104,6 +109,25 @@ function Shots({ api, i, edits, busy, run, shoot }: { shoot: () => void; api: Ap
       {work && <small role="status">{work}</small>}
       {gone.some(e => e.photo === i.id) && <small>Das Hauptbild ist gelöscht. Im 3D-Raum bleibt der Artikel gleich, bis Claude ihn mit einem neuen Bild austauscht.</small>}
     </div>}</>
+  return edits ? <Drop text={`Loslassen: Fotos zu „${i.title}“`} off={busy} take={f => void add(f)}>{inner}</Drop> : inner
+}
+
+/** Nimmt Bilder an, die vom Computer hineingezogen werden. */
+function Drop({ children, text, take, off, className = '' }: { children: ReactNode; text: string; take: (f: File[]) => void; off?: boolean; className?: string }) {
+  const [over, set] = useState(false), [note, setNote] = useState(''), has = (e: DragEvent) => !off && e.dataTransfer.types.includes('Files')
+  return <div className={`drop ${className} ${over ? 'over' : ''}`} onDragOver={e => { if (has(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; set(true) } }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) set(false) }}
+    onDrop={e => { set(false); if (!has(e)) return; e.preventDefault(); const f = [...e.dataTransfer.files], ok = f.filter(x => /^image\//.test(x.type) || /\.hei[cf]$/i.test(x.name)); setNote(ok.length === f.length ? '' : ok.length ? 'Nur Bilder wurden übernommen.' : 'Das war kein Bild. Bitte Fotos hineinziehen.'); if (ok.length) take(ok) }}>
+    {children}{over && <b className="here2">{text}</b>}{note && <small role="status">{note}</small>}</div>
+}
+
+/** Fotos in eine neue Reihenfolge ziehen, mit Maus oder Finger. Mit Tastatur: Pfeiltasten. Gespeichert wird beim Loslassen. */
+function Sort({ ids, title, busy, save }: { ids: string[]; title: string; busy: boolean; save: (ids: string[]) => void }) {
+  const [now, set] = useState(ids), [drag, setDrag] = useState(''), move = (p: string, to: number) => { const o = now.filter(x => x !== p); o.splice(to, 0, p); set(o); return o }, done = (o: string[]) => { if (o.join() !== ids.join()) save(o) }
+  return <div className="sortbox"><small>Fotos an die richtige Stelle ziehen. Das erste ist das Hauptbild.</small>
+    <div className="sort" onPointerDown={e => { const p = (e.target as Element).closest<HTMLElement>('[data-p]')?.dataset.p; if (!p || busy || e.button) return; e.currentTarget.setPointerCapture(e.pointerId); setDrag(p) }}
+      onPointerMove={e => { if (!drag) return; const over = document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest<HTMLElement>('[data-p]')).find(x => x && e.currentTarget.contains(x))?.dataset.p; if (over && over !== drag) move(drag, now.indexOf(over)) }}
+      onPointerUp={() => { if (drag) { setDrag(''); done(now) } }} onPointerCancel={() => { setDrag(''); set(ids) }}>
+      {now.map((p, k) => <button key={p} type="button" data-p={p} className={drag === p ? 'drag' : ''} aria-label={`${title}, Foto ${k + 1} von ${now.length}, mit Pfeiltasten verschieben`} onKeyDown={e => { const d = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0, to = k + d; if (!d || busy || to < 0 || to >= now.length) return; e.preventDefault(); done(move(p, to)) }}><img src={photo(p)} alt="" draggable={false} /><span>{k ? k + 1 : 'Hauptbild'}</span></button>)}</div></div>
 }
 
 /** Fotos zum Wischen, am Computer mit Pfeilen. Geladen wird erst, was in die Nähe des Bildschirms kommt. */

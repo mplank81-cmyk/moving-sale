@@ -70,6 +70,9 @@ export interface Api {
   photos(): Promise<Edit[] | null>
   editPhoto(item: string, photo: string, a: 'hide' | 'show' | 'drop'): Promise<void>
   addPhoto(item: string, file: Blob): Promise<void>
+  /** false: update-4.sql fehlt noch. Steht nach photos() fest. */
+  canSort(): boolean
+  sortPhotos(item: string, photos: string[]): Promise<void>
   /** null: Die Datenbank zählt noch nicht (update-2.sql fehlt). */
   visits(): Promise<Visits | null>
   /** Um ein Update bitten. */
@@ -127,7 +130,7 @@ function rest(url: string, key: string): Api {
     return call<T>(path, body, await fresh())
   }
   const rpc = (f: string) => `/rest/v1/rpc/${f}`
-  let shared: boolean | null = null, walks = !navigator.webdriver, walker = '', pics: boolean | null = null
+  let shared: boolean | null = null, walks = !navigator.webdriver, walker = '', pics: boolean | null = null, sorts: boolean | null = null
   setPhotoBase(`${url}/storage/v1/object/public/${PHOTOS}/`)
   return {
     demo: false,
@@ -180,7 +183,13 @@ function rest(url: string, key: string): Api {
       if (!walker) { try { walker = sessionStorage.getItem(K2) ?? '' } catch { /* gesperrt */ } if (!/^[0-9a-f-]{36}$/.test(walker)) { walker = crypto.randomUUID(); try { sessionStorage.setItem(K2, walker) } catch { /* gesperrt */ } } }
       try { return await call<Stroller[]>(rpc('stroll'), { p_id: walker, p_figure: here && !own ? here.figure : '', p_room: here?.room ?? '', p_item: here?.item ?? '' }) } catch (e) { if (e instanceof ApiError && e.code.includes('stroll')) walks = false; return null }
     },
-    photos: async () => { if (pics === false) return null; try { const r = await call<Edit[]>('/rest/v1/item_photos?select=item_id,photo,state&order=at&limit=1000'); pics = true; return r } catch (e) { if (e instanceof ApiError && e.code.includes('item_photos')) { pics = false; return null } throw e } },
+    photos: async () => {
+      if (pics === false) return null
+      const order = sorts === false ? [] : call<{ item_id: string; photos: string[] }[]>('/rest/v1/item_order?select=item_id,photos&limit=1000').then(r => { sorts = true; return r.map((x): Edit => ({ item_id: x.item_id, photo: x.photos.join(), state: 'order' })) }, e => { if (e instanceof ApiError && e.code.includes('item_order')) { sorts = false; return [] } throw e })
+      try { const [r, o] = await Promise.all([call<Edit[]>('/rest/v1/item_photos?select=item_id,photo,state&order=at&limit=1000'), order]); pics = true; return [...r, ...o] } catch (e) { if (e instanceof ApiError && e.code.includes('item_photos')) { pics = false; return null } throw e }
+    },
+    canSort: () => sorts === true,
+    sortPhotos: (item, photos) => seller<void>(rpc('seller_order'), { p_item: item, p_photos: photos }),
     editPhoto: async (item, photo, a) => {
       await seller<void>(rpc('seller_photo'), { p_item: item, p_photo: photo, p_action: a })
       // Der Eintrag ist weg, das zählt. Bleibt die Datei liegen, sieht sie niemand mehr auf der Seite.
@@ -268,7 +277,7 @@ export function demo(): Api {
     move: (id, slot) => act(d => { const o = get(d, id); if (slot && booked(d, id).includes(slot)) throw new ApiError('slot'); o.slot = slot }),
     item: (id, st) => act(d => { const h = d.holds[id]; if (h?.order && isOpen(d.orders.find(o => o.id === h.order))) throw new ApiError('in_order'); if (st === 'available') delete d.holds[id]; else d.holds[id] = { state: st, order: null }; if (st === 'sold') sold(d, [id]) }),
     board: async () => ({ hints: read().hints ?? [], cards: [], request: read().request ?? null }),
-    visit: () => {}, visits: async () => null, stroll: async () => null, photos: async () => null, editPhoto: async () => { throw new ApiError('state') }, addPhoto: async () => { throw new ApiError('state') },
+    visit: () => {}, visits: async () => null, stroll: async () => null, photos: async () => null, editPhoto: async () => { throw new ApiError('state') }, addPhoto: async () => { throw new ApiError('state') }, canSort: () => false, sortPhotos: async () => { throw new ApiError('state') },
     answer: async () => { throw new ApiError('state') }, photo: async () => { throw new ApiError('state') }, password: async () => { throw new ApiError('state') },
     request: () => act(d => { d.request = { requested_at: new Date().toISOString(), handled_at: null, message: '' } }),
     hint: (id, item, text) => act(d => { d.hints = [{ id, item_id: item, body: text, created_at: new Date().toISOString(), done_at: null, answer: '' }, ...(d.hints ?? []).filter(h => h.id !== id)] }),

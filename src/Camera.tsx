@@ -9,8 +9,8 @@ const newId = () => `n${Array.from(crypto.getRandomValues(new Uint8Array(7)), v 
 const WHY: Record<string, string> = { network: 'Keine Verbindung.', upload: 'Das Foto wurde nicht angenommen.', full: 'Mehr als 20 Fotos je Artikel gehen nicht.', login: 'Bitte neu anmelden.', image: 'Dieses Foto ließ sich nicht lesen.' }
 
 /** Kamera-Helfer (public/kamera) auf der Verkäuferseite. Jedes angenommene Foto lädt sofort hoch, während man weiter fotografiert. */
-export function Camera({ api, item, hints, close }: { api: Api; /** Ohne Angabe: neuer Artikel. */ item?: { id: string; title: string }; hints: boolean; close: () => void }) {
-  const [id, setId] = useState(() => item?.id ?? newId()), [end, setEnd] = useState(false), [sent, setSent] = useState(0), [ok, setOk] = useState(0), [bad, setBad] = useState(''), [text, setText] = useState(''), [saving, setSaving] = useState(false), [hint, setHint] = useState(() => crypto.randomUUID())
+export function Camera({ api, item, files, hints, close }: { /** Schon vorhandene Bilder, dann ohne Kamera. */ files?: File[]; api: Api; /** Ohne Angabe: neuer Artikel. */ item?: { id: string; title: string }; hints: boolean; close: () => void }) {
+  const [id, setId] = useState(() => item?.id ?? newId()), [end, setEnd] = useState(!!files), [sent, setSent] = useState(0), [ok, setOk] = useState(0), [bad, setBad] = useState(''), [text, setText] = useState(''), [saving, setSaving] = useState(false), [hint, setHint] = useState(() => crypto.randomUUID())
   const queue = useRef<{ id: string; blob: Blob }[]>([]), busy = useRef(false), frame = useRef<HTMLIFrameElement>(null), count = useRef(0), open = sent - ok
   const pump = useCallback(async () => {
     if (busy.current) return
@@ -32,6 +32,8 @@ export function Camera({ api, item, hints, close }: { api: Api; /** Ohne Angabe:
     }
     addEventListener('message', f); return () => removeEventListener('message', f)
   }, [id, pump, close])
+  const given = useRef(files)
+  useEffect(() => { const g = given.current; if (!g) return; given.current = undefined; queue.current.push(...g.map(blob => ({ id, blob }))); count.current = g.length; setSent(g.length); void pump() }, [id, pump])
   useEffect(() => { if (!open) return; const f = (e: Event) => e.preventDefault(); addEventListener('beforeunload', f); return () => removeEventListener('beforeunload', f) }, [open])
   useEffect(() => { const o = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = o } }, [])
   const save = async () => { if (!text.trim()) return true; setSaving(true); setBad(''); try { await api.hint(hint, id, text.trim()); return true } catch (e) { setBad(WHY[e instanceof ApiError ? e.code : 'network'] ?? 'Der Text wurde nicht gespeichert.'); return false } finally { setSaving(false) } }
