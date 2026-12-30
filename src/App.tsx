@@ -1,5 +1,7 @@
 import { LOGIN } from './keys'
 import { Address, Near } from './Way'
+import { KIDS_OFF, NOTE_MAX, dueOf, settleHunt, setHunt, totalOf, useHunt, withKids, type Due } from './stars'
+import { Stars, pickStar } from './Stars'
 import { Next, apart, freeHeight, nextRoom, useNext } from './Next'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Item, Plan, Sale } from './types'
@@ -349,6 +351,9 @@ function Stage({ picked, openList, showAll, others, lastDay, plan: given, items,
   const [gl] = useState(webgl), [closets, setClosets] = useState<Record<string, boolean>>({}), [zoneAt, setZoneAt] = useState<Record<string, string | undefined>>({}), [pages, setPages] = useState<Record<string, number>>({})
   const [labels, setLabels] = useState<Record<string, { x: number; y: number }>>({})
   const layouts = useMemo(() => Object.fromEntries(plan.rooms.map(r => [r.id, arrange(items.filter(i => i.room === r.id), spotsOf(r))])) as Record<string, Placed[][]>, [plan, items])
+  // Sterne nur dort, wo man sie findet: gleich beim Betreten zu sehen oder im Schrank, je leerer, desto lieber.
+  const hunt = useHunt()
+  useEffect(() => { if (gl && daysLeft(lastDay) >= 0) setHunt(h => settleHunt(h, items, plan.rooms, i => (i.place === 'closet' ? 10 + items.filter(x => x.room === i.room && x.place === 'closet' && x.status !== 'sold').length : layouts[i.room]?.[0]?.some(x => x.item.id === i.id) ? 0 : null))) }, [gl, items, plan, layouts, hunt, lastDay])
   const act = useRef({ go, toggle: (_: string, __?: string): boolean => false })
   /** Alles, was in einem Raum im Schrank oder Regal steckt. */
   const inside = (id: string | null) => ordered(items.filter(i => i.room === id && i.place === 'closet' && (i.status !== 'sold' || i.id === item?.id)))
@@ -471,11 +476,11 @@ function Stage({ picked, openList, showAll, others, lastDay, plan: given, items,
       {gl && !tour && !walking && !!items.length && <button className="playtour" onClick={() => { if (item) go(item.room); setAsking(true) }}>▶ Tour</button>}
       {shown.map(r => <button key={r.id} aria-pressed={room === r.id} onClick={() => free(r.id)}>{r.name}{count(r.id) > 0 && <> <span>{count(r.id)}</span></>}{onward.seen.includes(r.id) && room !== r.id && <i role="img" aria-label="visited">✓</i>}</button>)}
     </nav>
-    {gl ? <div className={`canvas guided ${tour?.on && stop?.kind === 'close' ? 'leaving' : ''}`} ref={host} onPointerDownCapture={() => { land(); pause(); if (tour) scene.current?.reveal(null) }} onWheelCapture={e => { land(); pause(); if (e.deltaY > 0) onward.early() }} onKeyDownCapture={() => { land(); pause() }}
+    {gl ? <div className={`canvas guided ${tour?.on && stop?.kind === 'close' ? 'leaving' : ''}`} ref={host} onPointerDownCapture={e => { if ((e.target as Element).closest('.gstar, .cstar')) return; land(); pause(); if (tour) scene.current?.reveal(null) }} onWheelCapture={e => { land(); pause(); if (e.deltaY > 0) onward.early() }} onKeyDownCapture={() => { land(); pause() }}
       onTouchStartCapture={e => { pinch.current = e.touches.length === 2 ? wide(e) : 0 }} onTouchMoveCapture={e => { if (pinch.current && e.touches.length === 2 && pinch.current - wide(e) > 30) { pinch.current = 0; onward.early() } }} onPointerUp={e => { if (room && e.target instanceof HTMLCanvasElement) setMoved(true) }}>
       {room && !item && !moved && !reel && !tour && <p className="tip">Drag to look around. Tap the floor to walk.</p>}
       {!room && !walking && apart(shown.flatMap(r => { const l = labels[r.id], n = `${names[r.id]} ${count(r.id)}`; return l ? [{ ...l, r, w: narrow ? n.length * 6.1 + 26 : n.length * 7.6 + 32 }] : [] }), narrow ? 33 : 37).map(({ r, x, y }) => <button key={r.id} className="label" style={{ transform: `translate(-50%,-50%) translate(${x}px,${y}px)` }} onClick={() => free(r.id)}>{names[r.id]} <span>{count(r.id)}</span></button>)}
-      {reel && <Carousel key={`${room}-${zoneAt[room!] ?? ''}`} zone={zoneAt[room!]} flow={reeled ? { on: !!tour?.on && !item && stop?.kind === 'reel', at: id => setTour(t => { const k = t ? t.stops.findIndex(x => x.kind === 'reel' && x.id === id) : -1; return t && k >= 0 && t.on ? { ...t, at: k } : t }), end: jump } : null} items={stash} at={item?.id ?? (stop?.kind === 'reel' && stop.room === room ? stop.id : null)} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? `./photos/${i.id}.webp` : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} offers={offers} takeSet={takeSet} />}
+      {reel && <Carousel star={hunt.on ? hunt.hide : []} collect={pickStar} key={`${room}-${zoneAt[room!] ?? ''}`} zone={zoneAt[room!]} flow={reeled ? { on: !!tour?.on && !item && stop?.kind === 'reel', at: id => setTour(t => { const k = t ? t.stops.findIndex(x => x.kind === 'reel' && x.id === id) : -1; return t && k >= 0 && t.on ? { ...t, at: k } : t }), end: jump } : null} items={stash} at={item?.id ?? (stop?.kind === 'reel' && stop.room === room ? stop.id : null)} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? `./photos/${i.id}.webp` : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} offers={offers} takeSet={takeSet} />}
       <Next to={next ? { name: names[next] ?? '', n: count(next) } : null} show={onward.show && all.length > 1} top={pill => {
         const s = scene.current, h = host.current; if (!s || !h) return 0
         const o = h.getBoundingClientRect(), solid = [...h.querySelectorAll('.over .btn, .zoom, .here, .tip, .gsay:not([hidden])')].map(e => e.getBoundingClientRect()).filter(r => r.width).map(r => ({ x: r.left - o.left + r.width / 2, y: r.top - o.top + r.height / 2, w: r.width / 2 + 6, h: r.height / 2 + 6 }))
@@ -486,6 +491,7 @@ function Stage({ picked, openList, showAll, others, lastDay, plan: given, items,
         {room && !item && !tour?.on && layouts[room]!.length > 1 && <button className="btn" onClick={() => setPages(p => ({ ...p, [room]: (page + 1) % layouts[room]!.length }))}>More items ({page + 1} of {layouts[room]!.length})</button>}
       </div>
       <Suspense><Guide more={!!next} scene={scene} rooms={plan.rooms} room={room} open={asking} setOpen={setAsking} play={begin} busy={!!item || reel || !!tour} walking={walking} lastDay={lastDay} items={items} seen={room ? (layouts[room]![page] ?? []).filter(p => p.spot.kind !== 'closet' && p.item.status === 'available').map(p => p.item) : []} closet={{ n: stash.filter(i => i.status === 'available').length, what: doored ? what === 'shelf' ? 'closet' : what : what, doored, open: !!room && isOpen(room) }} go={go} toggle={toggle} /></Suspense>
+      {daysLeft(lastDay) >= 0 && <Stars mute={walking || asking} scene={scene} items={items} room={room} reel={reel} />}
       {others.length > 0 && !item && !reel && <p className="here">{others.length === 1 ? '1 other person is' : `${others.length} other people are`} looking around</p>}
       {!reel && !walking && <div className="zoom"><button aria-label={room ? 'Step forward' : 'Zoom in'} onClick={() => scene.current?.zoom(.75)}>+</button><button aria-label={room ? 'Step back' : 'Zoom out'} onClick={() => { scene.current?.zoom(1.33); onward.early() }}>−</button></div>}
     </div> : <p className="nogl">Your browser cannot show the 3D view. All items are in the list below.</p>}
@@ -562,23 +568,24 @@ interface ListProps { /** Meldung, wenn der gewählte Termin nach dem letzten Ta
 const WHY = { slot: 'That pickup time was just taken. Nothing has been reserved yet. Please pick another time.', name: 'Please enter your name.', phone: 'Please enter a US phone number with area code, 10 digits.', items: 'Something is wrong with your list. Please reload the page and try again.', limit: 'You already have three open reservations. Text us if you want to add something.', busy: 'We cannot take more reservations through this page right now. Please send us your list as a message instead, or try again in an hour. Nothing has been reserved yet.' }
 
 function ListDialog({ cut, recheck, refer, sale, items, picks, mine, setMine, setPick, show, api, refresh, can, states, booked, cart, dropAll, offerTime, gone: expired, timed, pop, closed, minute, remember, over }: ListProps) {
-  const [question, setQuestion] = useState(''), [copied, setCopied] = useState(''), [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [byText, setByText] = useState(false), [said, tell] = useState('')
+  const [question, setQuestion] = useState(''), [copied, setCopied] = useState(''), [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [byText, setByText] = useState(false), [said, tell] = useState(''), hunt = useHunt(), [kid, setKid] = useState(false), kids = kid && !!hunt.won
   const rows = picks.map(p => ({ p, i: items.find(x => x.id === p.id)! })), wait = (r: { p: Pick; i: Item }) => !!r.i.later && !r.p.offer, ready = rows.filter(r => can(r.i) && !wait(r)), soon = ready.filter(r => !r.i.later), firm = ready.filter(r => !!r.i.later), settled = mine.orders.filter(o => !o.unsure)
   const sum = bill(ready.map(({ p, i }) => ({ id: i.id, price: i.price, offer: p.offer })), items, sale.deals), dealt = new Map(sum.applied.flatMap((a, k) => a.ids.map(id => [id, k] as const)))
+  const due = dueOf(ready.map(({ p, i }) => ({ price: sum.price[i.id]!, offer: p.offer })), kids), could = dueOf(ready.map(({ p, i }) => ({ price: sum.price[i.id]!, offer: p.offer })), true).off
   const days = useMemo(() => pickupDays(sale, booked), [sale, booked, minute]), slot = slotText(days, mine.slot), [day, setDay] = useState(mine.slot.slice(0, 10)), shown = slot ? mine.slot.slice(0, 10) : day
   const setSlot = (s: string) => setMine(m => ({ ...m, slot: s })), sheet = useRef<HTMLDivElement>(null)
-  const text = compose(picks, items, { name: mine.name, slot, question, deals: sale.deals }), to = links(sale.contact, text)
+  const text = compose(picks, items, { name: mine.name, slot, question, deals: sale.deals, kids }), to = links(sale.contact, text)
   const copy = async (t: string) => { try { await navigator.clipboard.writeText(t); setCopied('Copied.') } catch { setCopied('Copying is blocked here. Select the text instead.') } }
   // Gleicher Inhalt behält seine Nummer, damit ein zweiter Versuch nach Funkloch nichts doppelt reserviert.
   const codes = useRef<string[]>([]), attempt = useRef({ now: { key: '', id: '' }, firm: { key: '', id: '' } })
   type Row = (typeof rows)[number]
   /** Schickt eine Hälfte der Liste ab. null: angekommen, sonst die Meldung. */
   const send = async (part: 'now' | 'firm', some: Row[], phone: string, note: string): Promise<string | null> => {
-    const firm = part === 'firm', nothing = firm ? 'It has not been sent.' : 'Nothing has been reserved yet.'
+    const firm = part === 'firm', off = !firm && due.off > 0, nothing = firm ? 'It has not been sent.' : 'Nothing has been reserved yet.'
     // Im Paket trägt jedes Teil seinen Anteil, so stimmt die Summe überall.
-    const lines = some.map(({ p, i }) => ({ id: i.id, price: p.offer ? i.price : sum.price[i.id]!, ...(p.offer ? { offer: p.offer } : {}) })), body = { name: mine.name.trim(), phone, slot: slot && !firm ? mine.slot : '', note, lines }
+    const lines = some.map(({ p, i }) => ({ id: i.id, price: p.offer ? i.price : sum.price[i.id]!, ...(p.offer ? { offer: p.offer } : {}) })), body = { name: mine.name.trim(), phone, slot: slot && !firm ? mine.slot : '', note: withKids(note, off), lines }
     const key = JSON.stringify(body); if (attempt.current[part].key !== key) attempt.current[part] = { key, id: crypto.randomUUID() }
-    const id = attempt.current[part].id, order: Own = { id, code: id.replace(/-/g, '').slice(0, 5).toUpperCase(), slot: body.slot, name: body.name, phone: body.phone, lines: lines.map(l => ({ id: l.id, ...(l.offer ? { offer: l.offer } : { price: l.price }) })) }
+    const id = attempt.current[part].id, order: Own = { id, code: id.replace(/-/g, '').slice(0, 5).toUpperCase(), slot: body.slot, name: body.name, phone: body.phone, ...(off && { kids: true }), lines: lines.map(l => ({ id: l.id, ...(l.offer ? { offer: l.offer } : { price: l.price }) })) }
     remember({ ...order, unsure: true, at: Date.now() })
     try {
       const r = await api!.reserve({ id, ...body })
@@ -615,7 +622,7 @@ function ListDialog({ cut, recheck, refer, sale, items, picks, mine, setMine, se
     codes.current = []
     const note = question.trim(), a = soon.length ? await send('now', soon, tel.full, note) : null, b = firm.length ? await send('firm', firm, tel.full, soon.length ? '' : note) : null
     const gave = firm.length === 1 ? 'Your offer' : 'Your offers', were = firm.length === 1 ? 'was' : 'were', only = !soon.some(r => !r.p.offer)
-    if (!a && !b) { tell(`${only ? 'Offer sent.' : 'Reserved for you.'} Code ${codes.current[0]}.${codes.current[1] ? ` ${gave} ${were} sent. Code ${codes.current[1]}.` : ''}`); setSure(false) }
+    if (!a && !b) { tell(`${only ? 'Offer sent.' : 'Reserved for you.'} Code ${codes.current[0]}.${codes.current[1] ? ` ${gave} ${were} sent. Code ${codes.current[1]}.` : ''}`); setSure(false); setKid(false) }
     if ((soon.length && !a) || (!soon.length && !b)) setQuestion('')
     if (soon.length && !a) setDay('')
     if (!a || (firm.length && !b)) sheet.current?.parentElement?.scrollTo({ top: 0 })
@@ -639,7 +646,9 @@ function ListDialog({ cut, recheck, refer, sale, items, picks, mine, setMine, se
           <button onClick={() => show(i.id)}><img src={main(i)} alt="" /><span><strong>{i.title}</strong><small>{i.status === 'sold' ? 'Sold in the meantime' : gone ? 'Reserved by someone else' : no ? `You can’t buy this yet.${i.price ? ' Tap it to make an offer.' : ''}` : i.later ? `Your firm offer, listed ${money(i.price)}. Not sent yet` : p.offer ? `Your offer, listed ${money(i.price)}${offerTime(p) ? `, ${offerTime(p)} left` : ''}` : c?.mine ? `Held for you, ${c.text} left` : 'Listed price'}{i.status === 'pending' && !gone ? ', currently on hold' : ''}</small>{i.later && !gone && <small className="avail">Available from {dayName(i.later)}</small>}</span></button>
           <b>{gone || no ? '–' : money(priceOf(p, i))}</b><button className="x" aria-label={`Remove ${i.title}`} onClick={() => setPick(i.id, null)}>×</button></li> })}</ul>
         {sum.saves > 0 && <p className="saves"><span>You save</span><b>{money(sum.saves)}</b></p>}
-        <p className="total"><span>Total</span><b>{money(sum.total).replace('Free', '$0')}</b></p>
+        <Total due={due} />
+        {!over && !!hunt.won && (could > 0 ? <div className="kidsoff"><label className="check"><input id="kidstars" type="checkbox" checked={kid} onChange={e => setKid(e.target.checked)} /> <span>★ A kid really found all the stars (pinky promise): {KIDS_OFF}% off</span></label><small>Fixed prices only, not offers. Whole dollars, once per reservation.</small></div> : !!ready.length && <p className="hint">★ Your star tour {KIDS_OFF}% works on fixed prices from $5, not on offers.</p>)}
+        {!over && !!hunt.on && !hunt.won && !!totalOf(hunt) && <p className="hint">★ {hunt.found.length} of {totalOf(hunt)} stars found. Find them all for {KIDS_OFF}% off.</p>}
         {over && <p className="info">This sale has ended. New reservations are no longer possible.</p>}
         {!!ready.length && !over && <form className="form" onSubmit={e => void reserve(e)} noValidate>
           <p className="place"><b>Where to pick up</b><span><Near sale={sale} /></span><small>{firm.length && !soon.length ? 'You get the exact address once we accept your offer.' : 'You get the exact address after you reserve.'}</small></p>
@@ -656,7 +665,7 @@ function ListDialog({ cut, recheck, refer, sale, items, picks, mine, setMine, se
           {api && <><label htmlFor="phone">Mobile number</label><div className="tel"><span aria-hidden="true">+1</span><input id="phone" type="tel" inputMode="tel" autoComplete="tel-national" required maxLength={24} aria-describedby="us" value={mine.phone} onChange={e => setMine(m => ({ ...m, phone: e.target.value }))}
             onBlur={() => setMine(m => { const p = parsePhone(m.phone); return p.ok && m.phone.replace(/\D/g, '') !== p.national ? { ...m, phone: p.national } : m })} /></div><small id="us" className="hint">US numbers only. We text you there.</small></>}
           <label htmlFor="ask">Question (optional)</label>
-          <textarea id="ask" rows={2} maxLength={400} value={question} onChange={e => setQuestion(e.target.value)} />
+          <textarea id="ask" rows={2} maxLength={NOTE_MAX} value={question} onChange={e => setQuestion(e.target.value)} />
           {api ? <>
             <label className="check commit"><input id="sure" type="checkbox" checked={sure} onChange={e => setSure(e.target.checked)} /> {!firm.length ? 'I will pick up these items and pay when I collect them.' : !soon.length ? (firm.length === 1 ? 'My offer is firm. If you accept it, I will pick up the item and pay when I collect it.' : 'My offers are firm. If you accept them, I will pick up the items and pay when I collect them.') : `I will pick up these items and pay when I collect them. My ${firm.length === 1 ? 'offer is' : 'offers are'} firm.`}</label>
             {soon.some(r => r.p.offer) && <p className="hint">Items with your own offer are not held. We answer your offer by text.{timed && ' Once you send it, it has no time limit.'}</p>}
@@ -671,6 +680,12 @@ function ListDialog({ cut, recheck, refer, sale, items, picks, mine, setMine, se
       </>}
     </div>
   </dialog>
+}
+
+/** Summe, bei der Sternsuche mit Rabatt und neuer Summe. */
+function Total({ due }: { due: Due }) {
+  const usd = (n: number) => money(n).replace('Free', '$0')
+  return <><p className="total"><span>Total</span><b>{due.off ? <s>{usd(due.full)}</s> : usd(due.full)}</b></p>{due.off > 0 && <><p className="saves"><span>Kids’ star tour −{KIDS_OFF}%</span><b>−{usd(due.off)}</b></p><p className="total"><span>New total</span><b>{usd(due.pay)}</b></p></>}</>
 }
 
 function Send({ sale, to, copy, copied }: { sale: Sale; to: ReturnType<typeof links>; copy: () => void; copied: string }) {
@@ -693,14 +708,14 @@ function Reserved({ o, now, api, sale, items, refresh, drop }: { o: Own; now: Mi
   const phone = o.phone && showPhone(o.phone)
   const paid = o.lines.map(l => ({ id: l.id, price: l.price ?? items.find(i => i.id === l.id)?.price ?? 0, offer: l.offer })), on = (id: string) => now?.lines[id] !== 'released'
   const groups = explain(paid, items, sale.deals, on).filter(e => e.deal), grouped = new Set(groups.flatMap(g => g.ids))
-  const fixed = paid.filter(l => on(l.id)).flatMap(l => (l.offer === undefined ? [l] : now?.lines[l.id] === 'held' ? [{ ...l, price: l.offer }] : []))
+  const fixed = paid.filter(l => on(l.id)).flatMap(l => (l.offer === undefined ? [l] : now?.lines[l.id] === 'held' || now?.lines[l.id] === 'sold' ? [{ ...l, price: l.offer }] : []))
   // Feste Gebote auf etwas, das es erst später gibt.
   const wait = !active ? [] : o.lines.flatMap(l => { const i = items.find(x => x.id === l.id), s = now?.lines[l.id]; return l.offer && i?.later && s !== 'released' ? [{ day: dayName(i.later), yes: s === 'held' }] : [] }), asks = wait.filter(w => !w.yes)
   const cancel = async () => { try { await api!.cancel(o.id); await refresh(); drop() } catch { setErr('No connection. Please try again.') } }
   return <section className={`order ${state}`} aria-label={`Reservation ${o.code}`}>
     <div className="row"><h3>{state === 'new' ? (offers ? 'Offer sent' : 'Reserved for you') : state === 'confirmed' ? 'Confirmed' : state === 'done' ? 'Completed' : state === 'closed' ? 'Closed' : 'Released'}</h3><small>Code {o.code}</small></div>
     <ul>{groups.map((g, k) => <li key={k}><span>{g.deal!.title}<small>{g.ids.map(id => items.find(x => x.id === id)?.title).join(', ')}</small></span><b>{money(g.amount)}</b></li>)}{o.lines.filter(l => !grouped.has(l.id)).map(l => { const i = items.find(x => x.id === l.id), s = now?.lines[l.id]; return <li key={l.id}><span>{i?.title ?? `Item #${l.id}`}{active && (l.offer ? (s === 'held' ? ' (offer accepted)' : s === 'released' ? ' (offer declined)' : ' (waiting for our answer)') : s === 'released' ? ' (released)' : '')}{active && i?.later && <small className="avail">Available from {dayName(i.later)}</small>}</span><b>{money(i ? priceOf(l, i) : l.offer ?? l.price ?? 0)}</b></li> })}</ul>
-    {fixed.length > 1 && <p className="total"><span>Total</span><b>{money(fixed.reduce((n, l) => n + l.price, 0)).replace('Free', '$0')}</b></p>}
+    {(fixed.length > 1 || (o.kids && fixed.length > 0)) && <Total due={dueOf(fixed, !!o.kids)} />}
     <p>{state === 'cancelled' ? 'This reservation has been released. The items may be available again.' : state === 'closed' ? 'This reservation is closed. We have deleted its details.' : when ? `Pickup: ${slotLabel(when)}` : 'Pickup: we will text you to find a time.'}</p>
     {address && <Address address={address} />}
     {!!asks.length && <p>{asks.length === 1 ? `Your offer is firm. It does not expire and stays until we answer. If we accept, you can pick it up from ${asks[0]!.day}.` : 'Your offers are firm. They do not expire and stay until we answer. If we accept, you can pick the items up from the dates shown.'}</p>}

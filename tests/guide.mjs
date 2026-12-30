@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, readdirSync } from 'node:fs'
 mkdirSync('tests/output', { recursive: true })
 const server = await preview({ preview: { port: 4397 }, logLevel: 'silent' }), U = server.resolvedUrls.local[0], pic = readdirSync('public/cut')[0], plan = JSON.parse(readFileSync('public/data/plan.json'))
 const T = ['living', 'kitchen', 'bedroom'], rooms = T.map(t => plan.rooms.find(r => r.type === t && r.name).id)
-const items = rooms.map((room, k) => ({ id: `g${k}`, title: `Thing ${k}, blue`, room, place: 'floor', price: 5, status: 'available', h: .5, ar: 1, mode: 'cutout' })).concat({ id: 's1', title: 'Hidden cup', room: rooms[1], place: 'closet', price: 1, status: 'available', h: .2, ar: 1, mode: 'cutout' })
+const items = rooms.map((room, k) => ({ id: `g${k}`, title: `Thing ${k}, blue`, room, place: 'floor', price: 5, status: 'available', h: .5, ar: 1, mode: 'cutout', tags: ['toy'] })).concat({ id: 's1', title: 'Hidden cup', room: rooms[1], place: 'closet', price: 1, status: 'available', h: .2, ar: 1, mode: 'cutout' })
 const more = ['bath', 'garage'].map((t, k) => ({ ...items[0], id: `m${k}`, title: `More ${k}`, room: plan.rooms.find(r => r.type === t && r.name).id }))
 const sale = { title: 'Test', intro: '', area: 'Test', lastDay: '2099-01-10', contact: {}, payment: ['cash'], daily: [{ from: '09:00', to: '12:00' }], backend: { demo: true } }
 let ok = 0, bad = 0; const is = (n, v, i = '') => { v ? ok++ : bad++; if (!v) console.log('FEHL', n, i) }
@@ -47,19 +47,18 @@ async function run(name, o, many = true) {
   t('Figur bleibt dezent', await p.evaluate(() => document.querySelector('.gme').getBoundingClientRect().height < document.querySelector('.canvas').getBoundingClientRect().height * .34))
   await p.mouse.move(1, 1); await p.evaluate(() => document.activeElement?.blur()); await p.waitForFunction(() => document.querySelector('.gsay').hidden, null, { timeout: 12000 }); t('Sprechblase geht von selbst zu', true); await p.locator('.gme').evaluate(e => e.click())
   await p.locator('.gsay .gx').click(); t('Hinweis lässt sich wegklicken', !(await p.locator('.gsay').isVisible())); await p.locator('.gme').click(); t('kommt auf Tippen wieder', await p.locator('.gsay').isVisible())
-  // Spiel im Auswahlfenster einschalten.
-  await p.locator('.gsay .link', { hasText: 'Tour' }).click(); await p.locator('.guides .link', { hasText: 'star game' }).click(); t('Spiel nachträglich an', /I hid/.test(await p.locator('.gsay').innerText()))
-  // Alle Sterne: je Raum mit Artikeln einer, durch Umschauen erreichbar.
-  const total = many ? 5 : 3
+  // Spiel im Auswahlfenster einschalten. Finden, Rabatt und Schrank prüft stars.mjs.
+  await p.locator('.gsay .link', { hasText: 'Tour' }).click(); await p.locator('.guides .spruch').click(); t('Spiel nachträglich an', /I hid/.test(await p.locator('.yay').innerText()))
+  // Alle Sterne: an Kindersachen, durch Umschauen erreichbar.
+  const total = many ? 5 : 3, got = () => p.evaluate(() => JSON.parse(localStorage['moving-sale-stars-v1']))
   for (let n = 1; n <= total; n++) {
-    const got = await p.evaluate(async () => { const zz = ms => new Promise(r => setTimeout(r, ms)), done = JSON.parse(localStorage['moving-sale-guide-v1']).stars; for (const b of document.querySelectorAll('.rooms button')) { if (b.textContent.startsWith('Whole')) continue; b.click(); await zz(250); if (document.querySelector('.gstar')) return location.hash.slice(1) } return null })
-    if (!got) { t(`Stern ${n} vorhanden`, false); break }
-    await p.waitForTimeout(1700); const box = await p.locator('.canvas').boundingBox(); let seen = false
+    const id = (await got()).hide[0], at = items.concat(more).find(i => i.id === id)?.room; if (!at) { t(`Stern ${n} vorhanden`, false); break }
+    await p.evaluate(() => { location.hash = '' }); await p.waitForTimeout(250); await p.evaluate(r => { location.hash = r }, at); await p.waitForTimeout(1900); const box = await p.locator('.canvas').boundingBox(); let seen = false
     for (let k = 0; k < 19 && !seen; k++) { seen = await p.locator('.gstar').evaluate(e => e.style.visibility === 'visible' && (() => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })()); if (!seen) { await p.mouse.move(box.x + box.width * .8, box.y + 130); await p.mouse.down(); await p.mouse.move(box.x + box.width * .35, box.y + 130, { steps: 4 }); await p.mouse.up(); await p.waitForTimeout(350) } }
-    t(`Stern in ${got} erreichbar`, seen); if (!seen) break
+    t(`Stern in ${at} erreichbar`, seen); if (!seen) break
     await p.locator('.gstar').click({ force: true }); t(`Stern ${n} zählt`, (await p.locator('.gcount').innerText()).includes(`${n}/${total}`))
   }
-  t('Jubel am Ende', /all the stars/.test(await p.locator('.gsay').innerText())); await p.screenshot({ path: `tests/output/guide-${name}.png` })
+  t('Jubel am Ende', await p.locator('.yay', { hasText: 'all the stars! 10% off' }).waitFor({ timeout: 3000 }).then(() => true, () => false)); t('Figur jubelt mit', await p.locator('.gme .dance').count() === 1); await p.screenshot({ path: `tests/output/guide-${name}.png` })
   await p.goto(`${U}#item-g0`); await p.reload(); await p.waitForSelector('.detail'); t('macht der Artikelkarte Platz', !(await p.locator('.guide').count()))
   await p.goto(U); await p.reload(); await p.waitForSelector('.gme'); t('Roombye begrüßt immer', /I am Roombye/.test(await p.locator('.gsay').innerText())); t('zwei Wege: Tour oder überspringen', (await p.locator('.gsay div button').allInnerTexts()).join('|') === '▶ Start the tour|Skip and explore'); await p.locator('.gsay .btn', { hasText: 'Start the tour' }).click(); t('Figur gemerkt', /Honey/.test(await p.locator('.guides li [aria-pressed=true]').innerText())); await p.locator('.guides .gx').click(); await stays('Nach Schließen'); // Schließen allein genügt schon
   await p.reload(); await p.waitForSelector('.gsay .link'); await p.locator('.gsay .link', { hasText: 'Skip' }).click(); await stays('Skip'); await p.locator('.label', { hasText: 'Living' }).click(); await p.waitForFunction(r => location.hash === `#${r}`, rooms[0]); await p.waitForTimeout(1200); t('selbst gewählter Raum, die Figur bleibt still', !(await p.locator('.gsay').isVisible())); await p.locator('.rooms button', { hasText: 'Whole' }).click(); await p.waitForTimeout(600); t('Hinweis kommt nicht noch einmal', !(await p.locator('.tip').count()))
@@ -72,7 +71,7 @@ async function run(name, o, many = true) {
   await p.reload(); await p.waitForSelector('.getguide'); t('bleibt aus', !(await p.locator('.guides').count())); t('Aus heißt aus, keine Einladung', !(await p.locator('.gsay').count())); t('keine Fehler', !errs.length, errs.join()); await c.close()
 }
 /** Leerer Schrank geht auf, sagt ehrlich, dass nichts drin ist. Voller Schrank öffnet sich über die Figur. */
-const closets = async () => { const c = await browser.newContext({ viewport: { width: 1200, height: 820 } }), p = await c.newPage(); await c.addInitScript(() => { localStorage['moving-sale-guide-v1'] = JSON.stringify({ id: 'bubbles', game: false, stars: [] }) })
+const closets = async () => { const c = await browser.newContext({ viewport: { width: 1200, height: 820 } }), p = await c.newPage(); await c.addInitScript(() => { localStorage['moving-sale-guide-v1'] = JSON.stringify({ id: 'bubbles' }); localStorage['moving-sale-stars-v1'] = JSON.stringify({ on: false, hide: [], found: [] }) })
   await c.route('**/data/items.json', r => r.fulfill({ json: items })); await c.route('**/data/sale.json', r => r.fulfill({ json: sale })); await c.route(/\/(photos|cut|full)\//, r => r.fulfill({ path: `public/cut/${pic}` }))
   await p.goto(`${U}#${rooms[1]}`); await p.waitForSelector('.gsay .btn'); is('voller Schrank zuerst', /Let’s open the cabinet! 1 thing inside/.test(await p.locator('.gsay').innerText()), await p.locator('.gsay').innerText()); await p.locator('.gsay .btn').click(); await p.waitForFunction(r => window.__scene.closets[r].to === 1, rooms[1]); is('Figur öffnet den Schrank', true)
   const empty = await p.evaluate(ids => ids.find(i => window.__scene.closets[i] && !window.__scene.closets[i].bare), plan.rooms.filter(r => r.name && !items.some(i => i.room === r.id && i.place === 'closet')).map(r => r.id))

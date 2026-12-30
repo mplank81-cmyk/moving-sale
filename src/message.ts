@@ -1,5 +1,6 @@
 import type { Deal, Item, Sale } from './types'
 import { bill, dealName, explain, isSet } from './deals'
+import { KIDS_OFF, dueOf } from './stars'
 
 export interface Pick { id: string; /** Angebot in ganzen Dollar; fehlt = zum genannten Preis. */ offer?: number; /** Betrag, den die Datenbank schon als Zettel kennt. */ shared?: number; /** Wann das Angebot angeklebt wurde, Zeit dieses Geräts. */ at?: number; /** Nehmen kam nicht durch (Zeitpunkt): wird nachgeholt. */ ask?: number; /** Festes Gebot auf etwas, das es erst später gibt: läuft nicht ab und wird erst mit Name und Telefon abgeschickt, vorher erfährt es niemand. */ firm?: boolean; /** Bei der Reservierung vereinbart, zum Beispiel im Paket. */ price?: number }
 /** 14:05 */
@@ -25,14 +26,18 @@ export function parseOffer(raw: string, price: number, /** Der volle Preis bleib
 /** Ein Paket als eine Zeile für Nachrichten. */
 export const dealLine = (d: Deal, ids: string[], items: Item[]) => `- ${dealName(d)}: ${isSet(d) ? ids.map(x => `#${x}`).join(', ') : ids.map(x => items.find(i => i.id === x)?.title ?? `#${x}`).join(', ')}`
 
-export function compose(picks: Pick[], items: Item[], o: { name: string; slot: string; question?: string; code?: string; deals?: Deal[] }): string {
+/** Rabatt der Sternsuche als Zeile für Nachrichten. */
+export const kidsLine = (off: number) => `Kids’ star tour −${KIDS_OFF}%: −${money(off)}`
+
+export function compose(picks: Pick[], items: Item[], o: { name: string; slot: string; question?: string; code?: string; deals?: Deal[]; kids?: boolean }): string {
   const rows = picks.flatMap(p => { const i = items.find(x => x.id === p.id); return i && (o.code || i.status !== 'sold') ? [{ p, i }] : [] })
   const b = bill(rows.map(({ p, i }) => ({ id: i.id, price: i.price, offer: p.offer })), items, o.deals), item = new Map(items.map(i => [i.id, i]))
   const lines = explain(rows.map(({ p, i }) => ({ id: i.id, price: b.price[i.id]!, offer: p.offer })), items, o.deals)
+  const due = dueOf(rows.map(({ p, i }) => ({ price: b.price[i.id]!, offer: p.offer })), !!o.kids)
   return [
     o.code ? `Hi! I just reserved on your moving sale page. Code ${o.code}` : 'Hi! I found your moving sale page. I would like:',
     ...lines.map(e => { const i = item.get(e.ids[0]!)!; return e.deal ? dealLine(e.deal, e.ids, items) : `- #${i.id} ${i.title}: ${e.offer === undefined ? money(e.amount) : `my offer ${money(e.offer)} (listed ${money(i.price)})`}${i.later ? `, available from ${dayName(i.later)}` : ''}` }),
-    ...(rows.length > 1 ? [`Total: ${money(b.total)}`] : []),
+    ...(rows.length > 1 || due.off ? [`Total: ${money(b.total)}`] : []), ...(due.off ? [kidsLine(due.off), `New total: ${money(due.pay)}`] : []),
     `Pickup: ${o.slot || 'flexible, please suggest a time'}`,
     ...(o.question?.trim() ? [`Note: ${o.question.trim()}`] : []),
     ...(o.name.trim() ? [`Name: ${o.name.trim()}`] : []),

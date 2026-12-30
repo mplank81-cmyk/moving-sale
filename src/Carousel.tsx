@@ -14,7 +14,7 @@ const sizeOf = (i: Item) => (i.size ?? '').replace(/^size\s+/i, '').trim(), rank
 const SIDE = 6, PER_TURN = 6
 
 /** Inhalt eines Schranks als Rondell: scrollen, wischen, Leiste ziehen oder mit der Maus Kreise drehen. */
-export function Carousel({ items, at, note, src, open, close, what, offers, takeSet, zone, flow }: { /** Geführte Tour: Alles gleitet in einer Reihe gleichmäßig vorbei. null: normales Rondell. */ flow?: { on: boolean; at: (id: string) => void; end: () => void } | null; /** Bereich, der zuerst gezeigt wird. */ zone?: string; offers: Offered[]; takeSet: (o: Offered) => Promise<string>; items: Item[]; at: string | null; note: (i: Item) => string | null; src: (i: Item) => string; open: (id: string) => void; close: () => void; what: string }) {
+export function Carousel({ star, collect, items, at, note, src, open, close, what, offers, takeSet, zone, flow }: { /** Artikel, an denen ein Stern der Sternsuche hängt. */ star: string[]; collect: (i: Item) => void; /** Geführte Tour: Alles gleitet in einer Reihe gleichmäßig vorbei. null: normales Rondell. */ flow?: { on: boolean; at: (id: string) => void; end: () => void } | null; /** Bereich, der zuerst gezeigt wird. */ zone?: string; offers: Offered[]; takeSet: (o: Offered) => Promise<string>; items: Item[]; at: string | null; note: (i: Item) => string | null; src: (i: Item) => string; open: (id: string) => void; close: () => void; what: string }) {
   const one = !!flow && new Set(items.map(kindOf)).size > 1, kinds = useMemo(() => (one ? (['other'] as const) : (['clothes', 'book', 'other'] as const).filter(k => items.some(i => kindOf(i) === k))), [items, one])
   // Gibt es Bereiche (Kinderzimmer), sind sie die Reiter, sonst die Art: Kleidung, Bücher, Übriges.
   const flowing = !!flow, zoned = useMemo(() => { if (flowing) return null; const z = Object.keys(ZONES).filter(k => items.some(i => i.zone === k)); return z.length > 1 ? [...z, ...(items.some(i => !i.zone || !ZONES[i.zone]) ? ['more'] : [])] : null }, [items, flowing])
@@ -92,7 +92,7 @@ export function Carousel({ items, at, note, src, open, close, what, offers, take
     const d = -(e.clientX - q.x) / (s.current.H * .5), dt = Math.max(1, e.timeStamp - q.t); q.vx = q.vx * .6 + d / dt * .4; q.x = e.clientX; q.t = e.timeStamp; spin(d, true)
   }
   const up = (e: React.PointerEvent) => { const q = g.current; if (!q.on || e.pointerId !== q.id) return; q.on = false; if (q.moved) { s.current.to += Math.max(-5, Math.min(5, e.timeStamp - q.t < 80 ? q.vx * 190 : 0)); settle(); setTimeout(() => { q.moved = false }) } }
-  const click = (k: number, i: Item) => { if (g.current.moved) return; if (Math.round(s.current.to) === k) open(i.id); else { s.current.to = k; settle() } }
+  const click = (e: React.MouseEvent, k: number, i: Item) => { if (g.current.moved) return; if ((e.target as Element).closest('.cstar')) return collect(i); if (Math.round(s.current.to) === k) open(i.id); else { s.current.to = k; settle() } }
   const key = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.stopPropagation(); close(); return }
     if ((e.target as HTMLElement).tagName.match(/^(INPUT|SELECT)$/)) return
@@ -119,16 +119,16 @@ export function Carousel({ items, at, note, src, open, close, what, offers, take
     </div>
     <div className="ring" style={{ '--H': `${size}px` } as React.CSSProperties} ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       {kind === 'clothes' && <i className="rail" />}
-      <div className="cards" style={{ height: size }}>{shown.map(k => { const i = list[mod(k, n)]!, no = note(i)?.split('\n'), w = Math.min(size * i.ar, size * .95); return <button key={k} ref={el => { if (el) cards.current.set(k, el); else cards.current.delete(k) }} className={`card3 ${i.mode}`} tabIndex={k === mid ? 0 : -1} aria-hidden={k !== mid} aria-label={`${i.title}, ${money(i.price)}. Show details`} onClick={() => click(k, i)}
+      <div className="cards" style={{ height: size }}>{shown.map(k => { const i = list[mod(k, n)]!, no = note(i)?.split('\n'), w = Math.min(size * i.ar, size * .95); return <button key={k} ref={el => { if (el) cards.current.set(k, el); else cards.current.delete(k) }} className={`card3 ${i.mode}`} tabIndex={k === mid ? 0 : -1} aria-hidden={k !== mid} aria-label={`${i.title}, ${money(i.price)}. Show details`} onClick={e => click(e, k, i)}
         style={{ width: w }}><span className="pop" style={{ animationDelay: `${calm ? 0 : 500 + Math.abs(k - start) * 55}ms` }}>
         {kind === 'clothes' && <svg className="hanger" viewBox="0 0 100 34" aria-hidden="true"><path d="M50 14c0-4 5-4 5-8a5 5 0 0 0-10 0M50 14 8 31h84Z" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" /></svg>}
         {kind === 'book' && <><i className="spine" style={{ backgroundImage: `url(${src(i)})` }} /><i className="pages" /></>}
         <img src={src(i)} alt="" draggable={false} />
-        {k === mid && no && <Note lines={no} />}
+        {k === mid && no && <Note lines={no} />}{star.includes(i.id) && <i className="cstar">★</i>}
       </span></button> })}</div>
       {kind !== 'clothes' && <i className="board" />}
     </div>
-    {front && <div className="caption"><p><strong>{front.title}</strong><span>{[money(front.price), front.size, front.status === 'pending' ? 'On hold' : '', front.later ? `Available from ${dayName(front.later)}` : ''].filter(Boolean).join(' · ')}</span></p><button className="btn main" onClick={() => open(front.id)}>See details</button></div>}
+    {front && <div className="caption"><p><strong>{front.title}</strong><span>{[money(front.price), front.size, front.status === 'pending' ? 'On hold' : '', front.later ? `Available from ${dayName(front.later)}` : ''].filter(Boolean).join(' · ')}</span></p>{star.includes(front.id) && <button className="btn note" onClick={() => collect(front)}>★ Collect<span className="wide"> the star</span></button>}<button className="btn main" onClick={() => open(front.id)}>See details</button></div>}
     {n > 1 && <input className="time" type="range" min={0} max={n - 1} step={1} value={mod(mid, n)} aria-label="Browse" aria-valuetext={`${mod(mid, n) + 1} of ${n}: ${front?.title ?? ''}${text ? `, ${text.join(' ')}` : ''}`} onChange={e => { const c = s.current; c.to = near(c.to, Number(e.target.value), n, false, mod(Math.round(c.to), n)); settle() }} />}
     {n > 2 && !turned && <p className="turnhint"><span className="fine">Scroll, or draw circles with the mouse</span><span className="coarse">Swipe to browse</span></p>}
   </div>

@@ -3,7 +3,7 @@ import type { Pick } from './message'
 
 const KEY = storeKey('moving-sale-list-v1')
 /** Eigene Reservierung auf diesem Gerät. id ist geheim: Damit lässt sie sich ansehen und stornieren. */
-export interface Own { id: string; code: string; slot: string; name: string; phone?: string; lines: Pick[]; /** Abgeschickt, aber noch ohne Antwort: Wir wissen nicht, ob sie ankam. */ unsure?: boolean; /** Wann abgeschickt. */ at?: number }
+export interface Own { id: string; code: string; slot: string; name: string; phone?: string; lines: Pick[]; /** Rabatt der Sternsuche. */ kids?: boolean; /** Abgeschickt, aber noch ohne Antwort: Wir wissen nicht, ob sie ankam. */ unsure?: boolean; /** Wann abgeschickt. */ at?: number }
 export interface Stored { picks: Pick[]; name: string; phone: string; slot: string; orders: Own[] }
 const shape = (v: Partial<Stored>): Stored => ({ picks: v.picks ?? [], name: String(v.name ?? ''), phone: String(v.phone ?? ''), slot: String(v.slot ?? ''), orders: Array.isArray(v.orders) ? v.orders : [] })
 const read = (): Stored | null => { try { const v = JSON.parse(localStorage.getItem(KEY) ?? '') as Partial<Stored>; return Array.isArray(v.picks) ? shape(v) : null } catch { return null } }
