@@ -9,6 +9,8 @@ import { arrange, displaySize, type RoomSpots } from './placement'
 import { WALL_T, spotsOf, type Fixture } from './fixtures'
 import { mergeOrders, type Own } from './memory'
 import type { Item } from './types'
+import type { Edit } from './pics'
+import { DAY_END, SHUT, changeOf, changed, clockAt, isShut, shutBlock, shutMark, shutSlots, type Block } from './times'
 
 /** Uhrzeit in Kalifornien. */
 const la = (s: string) => new Date(`${s}:00-08:00`)
@@ -87,6 +89,20 @@ test('update-6.sql steht genauso in setup.sql und ändert nichts Bestehendes', (
   // reserve() unterscheidet sich von der bisherigen Fassung nur in der einen Prüfung.
   expect(read('update.sql')).toContain(fn.split('\n').filter(l => !l.includes('busy_slots')).join('\n'))
   expect(six.replace(fn, '').replace('drop function if exists public.busy_set(text, text[]);', '')).not.toMatch(/\bdrop |truncate|(insert into|update|delete from|alter table) public\.(sellers|orders|order_lines|holds|slots|carts|bids|calendar_keys|item_photos|item_order|pickup_address)\b/i)
+})
+describe('Gesperrte Abholzeiten', () => {
+  const B = (from: number, to: number, day = '2027-01-05') => ({ day, from, to }), marks = (b: Block[]) => b.map(shutMark).sort(), rows = (...b: Block[]): Edit[] => b.map(x => ({ item_id: SHUT, photo: shutMark(x), state: 'hidden' }))
+  test('Markierung passt in die Datenbank und liest sich zurück', () => {
+    expect(shutMark(B(600, 720))).toBe('zu27010510001200'); expect(shutMark(B(0, DAY_END))).toBe('zu27010500002400'); for (const b of [B(0, DAY_END), B(615, 630)]) { expect(shutMark(b)).toMatch(/^[a-z0-9]{1,16}$/); expect(shutBlock(shutMark(b))).toEqual(b) }
+    for (const x of ['zu27010512001000', 'zu27023110001200', 'zu27010500002415', 'zu2701051000', 'ab20270105', 'zu27010510601200']) expect(shutBlock(x)).toBeNull()
+  })
+  test('gesperrte Zeiten im Viertelstundentakt, fremde Zeilen zählen nicht', () => { expect(shutSlots(rows(B(600, 645), B(630, 660)))).toEqual(['2027-01-05 10:00', '2027-01-05 10:15', '2027-01-05 10:30', '2027-01-05 10:45']); expect(shutSlots([{ item_id: 'a1', photo: 'zu27010510001200', state: 'hidden' }])).toEqual([]); expect(shutSlots(null)).toEqual([]) })
+  test('sperren und freigeben', () => {
+    expect(changeOf([B(600, 615), B(700, 715, '2027-01-06')], B(0, DAY_END), true)).toEqual({ add: [B(0, DAY_END)], drop: [B(600, 615)] }); expect(changeOf([B(0, DAY_END)], B(600, 615), true)).toEqual({ add: [], drop: [] })
+    expect(marks(changed([B(0, DAY_END)], B(600, 615), false))).toEqual(marks([B(0, 600), B(615, DAY_END)])); expect(changed(changed([], B(600, 720), true), B(0, DAY_END), false)).toEqual([]); expect(changed([B(600, 720), B(600, 660)], B(630, 720), false)).toEqual([B(600, 630)])
+  })
+  test('zufällig viele Tipps: immer genau das Gewünschte', () => { let seed = 5; const r = (n: number) => (seed = seed * 48271 % 2147483647) % n; for (let k = 0; k < 60; k++) { let b: Block[] = []; const want = new Set<number>(); for (let j = 0; j < 25; j++) { const from = r(90) * 15, to = from + (1 + r(6)) * 15, on = r(2) === 0; b = changed(b, B(from, to), on); for (let m = from; m < to; m += 15) if (on) want.add(m); else want.delete(m) } for (let m = 0; m < 1440; m += 15) expect(isShut(b, `2027-01-05 ${clockAt(m)}`)).toBe(want.has(m)) } })
+  test('stört Fotos, Artikel und den letzten Tag nicht', () => { const e = rows(B(600, 720)), i = [{ id: 'a1', title: 'A', room: 'r', place: 'floor', price: 1, status: 'available', h: 1, ar: 1, mode: 'cutout' }] as Item[]; expect(edited(i, e, '2027-01-02')).toEqual(i); expect(removed(e).size).toBe(0); expect(upcoming(e, '2027-01-02').size).toBe(0); expect(lastDayOf(e, '2027-01-10')).toBe('2027-01-10'); expect(hiddenPics(e, SHUT)).toEqual([]) })
 })
 const TODAY = '2027-01-02'
 describe('Letzter Verkaufstag', () => {

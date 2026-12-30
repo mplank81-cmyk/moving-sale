@@ -5,6 +5,7 @@ const items = json('items'), sale = json('sale'), plan = json('plan'), bad = [],
 const need = (ok, msg) => { if (!ok) bad.push(msg) }
 for (const i of items) {
   const n = `#${i.id} ${i.title}`
+  need(i.id !== 'sperre', `${n}: Diese Nummer steht für gesperrte Abholzeiten und ist für Artikel verboten`)
   need(i.id !== 'umzug', `${n}: Diese Nummer steht für den letzten Verkaufstag und ist für Artikel verboten`)
   need(/^[a-z0-9]{1,8}$/.test(i.id) && !ids.has(i.id), `${n}: Nummer fehlt, ist ungültig oder doppelt`); ids.add(i.id)
   need(i.title?.trim() && rooms.has(i.room), `${n}: Titel oder Raum stimmt nicht`)

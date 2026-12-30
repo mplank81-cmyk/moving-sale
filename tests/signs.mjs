@@ -1,4 +1,5 @@
 // Was ist zu haben? Preisschilder, Wackeln und Hinweise an Schränken.
+import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 const server = await preview({ preview: { port: 4393 }, logLevel: 'silent' }), U = server.resolvedUrls.local[0]
@@ -17,7 +18,7 @@ async function run(name, o) {
   // Vom Startblick: Das Schild des teuersten Artikels (E-Bike 102) liegt im Bild und öffnet genau diesen Artikel. Danach jedes weitere Schild im Bild ebenso: Nichts steht davor.
   const tags = await at(() => { const s = window.__scene, c = document.querySelector('.canvas'); return [...s.nodes.values()].filter(n => n.room === 'garage' && n.price?.visible).map(n => ({ id: n.id, ...s.project(n.price.position.clone()) })).filter(q => q.x > 40 && q.y > 20 && q.x < c.clientWidth - 40 && q.y < c.clientHeight - 20) })
   const g = tags.find(t => t.id === '102'); is(`${name}: Schild von 102 liegt im Startblick`, !!g && tags.length > 3, JSON.stringify(tags.map(t => t.id)))
-  if (g) { await tap(g); is(`${name}: Preisschild von 102 öffnet 102`, p.url().endsWith('#item-102'), p.url()); is(`${name}: ohne Schild davor`, await at(() => ![...window.__scene.nodes.values()].find(n => n.id === '102').price.visible)) }
+  if (g) { await tap(g); is(`${name}: Preisschild von 102 öffnet 102`, p.url().endsWith('#item-102'), p.url()); const titel = JSON.parse(readFileSync('public/data/items.json')).find(i => i.id === '102').title; is(`${name}: 102 liegt im Rondell vorn, die Kamera bleibt stehen`, await p.locator('.reel .caption strong').textContent() === titel) }
   const wrong = []
   for (const t of tags.filter(t => t.id !== '102')) { await p.goto('about:blank'); await p.goto(`${U}#garage`); await p.waitForFunction(() => { const i = window.__scene?.info; return i && i.room === 'garage' && i.nodes > 0 && i.loaded === i.nodes && !i.busy }, null, { timeout: 30000 }); await p.waitForTimeout(400); const q = await p.evaluate(id => { const s = window.__scene; return s.project([...s.nodes.values()].find(n => n.id === id).price.position.clone()) }, t.id); await tap(q); if (!p.url().endsWith(`#item-${t.id}`)) wrong.push(`${t.id} -> ${p.url().split('#')[1]}`) }
   is(`${name}: jedes Schild im Startblick öffnet seinen Artikel`, !wrong.length, wrong.join(', '))

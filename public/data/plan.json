@@ -207,6 +207,12 @@
   "306": {"model": "bbqtote", "at": {"x": 3.3, "z": 0.34}},
   "307": {"model": "hosecoil", "at": {"x": 1.62, "z": 0.13}},
   "308": {"zone": "preschool", "at": {"x": 4.05, "z": 4.25, "r": -90, "hang": 1.3}},
-  "309": {"model": "flat", "deep": 0.012, "at": {"x": 1.05, "z": 0.49, "r": 90}}
+  "309": {"model": "flat", "deep": 0.012, "at": {"x": 1.05, "z": 0.49, "r": 90}},
+  "310": {"model": "flat", "deep": 0.012, "at": {"x": 1.0, "z": 1.75}, "group": "potty"},
+  "311": {"model": "flat", "deep": 0.012, "at": {"x": 1.45, "z": 1.75}, "group": "potty"},
+  "312": {"model": "flat", "deep": 0.03, "at": {"x": 1.0, "z": 1.25}, "group": "potty"},
+  "313": {"zone": "pretend", "model": "box", "deep": 0.12},
+  "314": {"model": "flat", "deep": 0.012, "at": {"x": 4.6, "z": 1.35, "r": 90}},
+  "315": {"model": "flat", "deep": 0.012, "zone": "pretend", "at": {"x": 1.8, "z": 1.1}}
  }
 }

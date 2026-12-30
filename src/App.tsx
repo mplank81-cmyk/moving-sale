@@ -11,6 +11,7 @@ import { countdown, compose, dayName, daysLeft, dimsText, links, matches, dayPar
 import { HOLD_SECONDS, type Api, type Live, type Mine } from './api'
 import { Scene, webgl } from './scene'
 import { edited, lastDayOf, removed, upcoming, large, photo, picsOf, type Edit } from './pics'
+import { shutSlots } from './times'
 import { useStroll } from './stroll'
 import type { Stroller } from './crowd'
 import { Zoom } from './Zoom'
@@ -79,16 +80,17 @@ export function App({ sale: given, items: listed, plan, api, first }: { /** Scho
   const [edits, setEdits] = useState(first), [today, setToday] = useState(() => saleDay()), marks = Object.entries(live).join()
   useEffect(() => { if (!api || hash === 'seller') return; const f = () => { if (!document.hidden) void api.photos().then(e => { if (e) setEdits(o => (JSON.stringify(o) === JSON.stringify(e) ? o : e)) }, () => { /* dann die ursprünglichen */ }) }; f(); const t = setInterval(f, 60000); return () => clearInterval(t) }, [api, hash === 'seller', marks]) // eslint-disable-line react-hooks/exhaustive-deps
   // Der letzte Tag kann sich ändern, auch bei offener Seite. Ab hier kennt ihn jeder nur noch aus sale.
+  const shut = useMemo(() => shutSlots(edits), [edits]), taken = useMemo(() => [...booked, ...shut], [booked, shut]) // Gesperrtes gilt wie vergeben.
   const lastDay = lastDayOf(edits, given.lastDay), sale = useMemo(() => ({ ...given, lastDay }), [given, lastDay])
   const pictured = useMemo(() => { const off = removed(edits); return edited(listed.filter(i => !off.has(i.id)), edits, today) }, [listed, edits, today])
   // Um Mitternacht am Ort des Verkaufs wird von selbst verfügbar, was ab dann zu haben ist.
   useEffect(() => { const f = () => setToday(saleDay()), t = setInterval(f, 20000); document.addEventListener('visibilitychange', f); return () => { clearInterval(t); document.removeEventListener('visibilitychange', f) } }, [])
   /** Kurz vor dem Abschicken frisch nachsehen, was noch nicht zu haben ist. */
-  const recheck = async () => { const e = api ? await api.photos() : null; if (e) setEdits(e); return { wait: upcoming(e ?? edits, saleDay()), last: lastDayOf(e ?? edits, given.lastDay) } }
+  const recheck = async () => { const e = api ? await api.photos() : null; if (e) setEdits(e); return { wait: upcoming(e ?? edits, saleDay()), last: lastDayOf(e ?? edits, given.lastDay), shut: shutSlots(e ?? edits) } }
   const items = useMemo(() => pictured.map(i => { const s = live[i.id]; return !s || i.status === 'sold' ? i : { ...i, status: s === 'sold' ? 'sold' as const : 'pending' as const } }), [pictured, live])
   if (hash === 'seller' && LOGIN) return <div className="seller"><h1>Anmelden</h1><p>Zur Sicherheit geht das nur auf der anderen Adresse des Verkaufs. <a href={LOGIN}>Zur Anmeldung</a></p><p><button className="link" onClick={() => go('')}>Zur Verkaufsseite</button></p></div>
   if (hash === 'seller' && api) return <Suspense fallback={<p className="boot">…</p>}><Seller api={api} sale={sale} items={listed} rooms={plan.rooms} back={() => { void refresh(); go('') }} /></Suspense>
-  return <Shop {...{ sale, items, plan, hash, go, refresh, booked, shared, recheck }} api={online ? api : null} down={!!api && !online} />
+  return <Shop {...{ sale, items, plan, hash, go, refresh, booked: taken, shared, recheck }} api={online ? api : null} down={!!api && !online} />
 }
 
 function Shop({ sale, items, plan, api, down, hash, go, refresh, booked, shared, recheck }: { recheck: () => Promise<Fresh>; shared: Shared | null; booked: string[]; sale: Sale; items: Item[]; plan: Plan; /** null: Reservieren gerade nicht möglich, dann Anfrage per Nachricht. */ api: Api | null; down: boolean; hash: string; go: (h: string) => void; refresh: () => Promise<void> }) {
@@ -576,7 +578,7 @@ function DealBox({ o, take, openList }: { o: Offered; take: (o: Offered) => Prom
 }
 
 /** Frisch aus der Datenbank: was erst später zu haben ist, und der letzte Verkaufstag. */
-interface Fresh { wait: Map<string, string>; last: string }
+interface Fresh { wait: Map<string, string>; last: string; /** Von den Verkäufern gesperrte Abholzeiten. */ shut: string[] }
 interface ListProps { /** Meldung, wenn der gewählte Termin nach dem letzten Tag lag. */ cut: string; recheck: () => Promise<Fresh>; /** Uhrzeit am Ort des Verkaufs. */ minute: string; over: boolean; remember: (o: Own) => void; /** Meldungen müssen im Fenster selbst stehen, sonst liegen sie dahinter. */ pop: React.ReactNode; closed: () => void; /** Restzeit eines eigenen Angebots. */ offerTime: (p: Pick) => string | null; gone: string; timed: boolean; dropAll: (ids: string[]) => void; refer: React.RefObject<HTMLDialogElement | null>; sale: Sale; items: Item[]; picks: Pick[]; mine: Stored; setMine: React.Dispatch<React.SetStateAction<Stored>>; setPick: (id: string, p: Pick | null) => void; show: (id: string) => void; api: Api | null; refresh: () => Promise<void>; can: (i?: Item) => boolean; states: Record<string, Mine | null | false>; booked: string[]; cart: (id: string) => { mine: boolean; text: string } | null }
 const WHY = { slot: 'That pickup time was just taken. Nothing has been reserved yet. Please pick another time.', name: 'Please enter your name.', phone: 'Please enter a US phone number with area code, 10 digits.', items: 'Something is wrong with your list. Please reload the page and try again.', limit: 'You already have three open reservations. Text us if you want to add something.', busy: 'We cannot take more reservations through this page right now. Please send us your list as a message instead, or try again in an hour. Nothing has been reserved yet.' }
 
@@ -625,9 +627,9 @@ function ListDialog({ cut, recheck, refer, sale, items, picks, mine, setMine, se
     setErr(''); setByText(false); tell(''); setBusy(true)
     // Haben die Verkäufer inzwischen einen Tag gesetzt oder geändert, gilt der neue. Erst zeigen, dann abschicken.
     try {
-      const { wait, last } = await recheck()
+      const { wait, last, shut } = await recheck()
       if (daysLeft(last) < 0) { setErr('This sale has ended. Nothing has been sent.'); setBusy(false); return }
-      if (soon.length && slot && mine.slot.slice(0, 10) > last) { setBusy(false); return } // Die Meldung dazu kommt mit dem neuen Tag von selbst.
+      if (soon.length && slot && (mine.slot.slice(0, 10) > last || shut.includes(mine.slot))) { setBusy(false); return } // Die Meldung dazu kommt mit dem neuen Stand von selbst.
       const moved = rows.filter(r => can(r.i) && wait.get(r.i.id) !== r.i.later)
       if (moved.length) { setErr(`${moved.map(({ i }) => { const d = wait.get(i.id); return `${i.title} is ${d ? `only available from ${dayName(d)}` : 'available now'}` }).join('. ')}. This has just changed and nothing has been sent. Please check your list and try again.`); setSure(false); setBusy(false); return }
     } catch { setErr('No connection. Please try again.'); setBusy(false); return }

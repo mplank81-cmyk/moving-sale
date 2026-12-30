@@ -1,5 +1,6 @@
 import { storeKey } from './keys'
 import { GONE, endDay, fromDay, setPhotoBase, type Edit } from './pics'
+import { shutBlock } from './times'
 import type { Stroller } from './crowd'
 import type { Sale } from './types'
 import { parsePhone } from './phone'
@@ -297,7 +298,7 @@ export function demo(): Api {
     move: (id, slot) => act(d => { const o = get(d, id); if (slot && booked(d, id).includes(slot)) throw new ApiError('slot'); o.slot = slot }),
     item: (id, st) => act(d => { const h = d.holds[id]; if (h?.order && isOpen(d.orders.find(o => o.id === h.order))) throw new ApiError('in_order'); if (st === 'available') delete d.holds[id]; else d.holds[id] = { state: st, order: null }; if (st === 'sold') sold(d, [id]) }),
     board: async () => ({ hints: read().hints ?? [], cards: [], request: read().request ?? null }),
-    visit: () => {}, visits: async () => null, stroll: async () => null, photos: async () => (read().marks ?? []).map((m): Edit => ({ item_id: m.id, photo: m.p, state: 'hidden' })), editPhoto: (id, p, a) => act(d => { if (p !== GONE && !fromDay(p) && !endDay(p)) throw new ApiError('state'); d.marks = [...(d.marks ?? []).filter(x => x.id !== id || x.p !== p), ...(a === 'hide' ? [{ id, p }] : [])] }), addPhoto: async () => { throw new ApiError('state') }, canSort: () => false, sortPhotos: async () => { throw new ApiError('state') },
+    visit: () => {}, visits: async () => null, stroll: async () => null, photos: async () => (read().marks ?? []).map((m): Edit => ({ item_id: m.id, photo: m.p, state: 'hidden' })), editPhoto: (id, p, a) => act(d => { if (p !== GONE && !fromDay(p) && !endDay(p) && !shutBlock(p)) throw new ApiError('state'); d.marks = [...(d.marks ?? []).filter(x => x.id !== id || x.p !== p), ...(a === 'hide' ? [{ id, p }] : [])] }), addPhoto: async () => { throw new ApiError('state') }, canSort: () => false, sortPhotos: async () => { throw new ApiError('state') },
     answer: async () => { throw new ApiError('state') }, photo: async () => { throw new ApiError('state') }, password: async () => { throw new ApiError('state') },
     request: () => act(d => { d.request = { requested_at: new Date().toISOString(), handled_at: null, message: '' } }),
     hint: (id, item, text) => act(d => { d.hints = [{ id, item_id: item, body: text, created_at: new Date().toISOString(), done_at: null, answer: '' }, ...(d.hints ?? []).filter(h => h.id !== id)] }),

@@ -20,7 +20,7 @@ const fun = (i: Item) => (i.tags?.some(t => ['toy', 'kids', 'ride-on'].includes(
  */
 export function settleHunt(h: Hunt, items: Item[], rooms: Pick<RoomDef, 'id' | 'theme'>[], reach: (i: Item) => number | null): Hunt {
   if (h.won || !items.length) return h
-  const kids = new Set(rooms.filter(r => r.theme === 'kids').map(r => r.id)), known = new Set(rooms.map(r => r.id)), got = new Set(h.found.map(f => f.id)), far = new Map(items.flatMap(i => { const n = i.status === 'sold' || !forKids(i) || !known.has(i.room) || got.has(i.id) ? null : reach(i); return n === null ? [] : [[i.id, n] as const] }))
+  const kids = new Set(rooms.filter(r => r.theme === 'kids').map(r => r.id)), known = new Set(rooms.map(r => r.id)), got = new Set(h.found.map(f => f.id)), far = new Map(items.flatMap(i => { const n = i.status === 'sold' || i.tags?.includes('potty') || !forKids(i) || !known.has(i.room) || got.has(i.id) ? null : reach(i); return n === null ? [] : [[i.id, n] as const] }))
   const by = new Map(items.map(i => [i.id, i])), used = new Map<string, number>(), add = (r: string) => used.set(r, (used.get(r) ?? 0) + 1), full = (r: string) => kids.has(r) && (used.get(r) ?? 0) >= KIDS_ROOM
   for (const f of h.found) add(f.room)
   const hide: string[] = []; for (const id of h.hide) if (far.has(id) && !hide.includes(id) && h.found.length + hide.length < STARS && !full(by.get(id)!.room)) { hide.push(id); add(by.get(id)!.room) }

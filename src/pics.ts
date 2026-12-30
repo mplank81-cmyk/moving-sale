@@ -15,7 +15,7 @@ export const endMark = (day: string) => `ende${day.replaceAll('-', '')}`
 export const endDay = (photo: string) => (/^ende\d{8}$/.test(photo) ? fromDay(`ab${photo.slice(4)}`) : null)
 /** Letzter Verkaufstag: was die Verkäufer zuletzt gesetzt haben, sonst fallback aus sale.json. edits kommen nach Zeit geordnet. Gleiche Regel in live/end.mjs. */
 export const lastDayOf = (edits: Edit[] | null, fallback: string) => (edits ?? []).flatMap(e => (e.item_id === MOVE && e.state === 'hidden' ? endDay(e.photo) ?? [] : [])).at(-1) ?? fallback
-const isMark = (photo: string) => photo === GONE || /^(ab|ende)\d{8}$/.test(photo)
+const isMark = (photo: string) => photo === GONE || /^((ab|ende)\d{8}|zu\d{14})$/.test(photo)
 /** Fotos, die sich zurückholen lassen: ohne die Markierungen. */
 export const hiddenPics = (edits: Edit[] | null, id: string) => (edits ?? []).filter(e => e.item_id === id && e.state === 'hidden' && !isMark(e.photo))
 /** Artikel, die am Tag today noch nicht zu haben sind, mit ihrem Tag. Liegen zwei Tage da, gilt der spätere. */

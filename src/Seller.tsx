@@ -7,6 +7,8 @@ import { Review, Update } from './Review'
 import { edited, lastDayOf, type Edit } from './pics'
 import { dayName, dealLine, kidsLine, money, pickupDays, saleDay, slotLabel } from './message'
 import { EndDay, tag } from './From'
+import { Times } from './Times'
+import { blocksOf, isShut } from './times'
 import { AddressBox } from './AddressBox'
 import { KIDS_OFF, dueOf, kidsNote } from './stars'
 import { dealName, explain } from './deals'
@@ -63,6 +65,7 @@ export default function Seller({ api, sale: given, items: listed, rooms, back }:
     <p className="stats"><span>Neu: <b>{groups[0]!.o.length}</b></span><span>Reserviert: <b>{money(list.reduce((s, o) => s + lineSum(o, 'held'), 0)).replace('Free', '$0')}</b></span><span>Verkauft über die Seite: <b>{money(list.reduce((s, o) => s + lineSum(o, 'sold'), 0)).replace('Free', '$0')}</b></span></p>
     {orders && edits && <EndDay api={api} last={sale.lastDay} items={items} sold={id => live[id] === 'sold'} busy={busy} load={load} />}
     {orders && cal && <Synced age={cal.age} unread={cal.unread ?? 0} />}
+    {orders && edits && <Times api={api} sale={sale} orders={orders} busy={cal?.busy ?? []} edits={edits} setEdits={setEdits} />}
     {!api.demo && orders && visits !== undefined && <Visitors v={visits} />}
     {tab === 'review' && err && <div className="pops low" role="status"><div className="pop" onClick={() => setErr('')}>{err}</div></div>}
     <div className="tabs">{board && <button aria-pressed={tab === 'review'} onClick={() => setTab('review')}>Zu klären{waits > 0 && <b className="dot">{waits}</b>}</button>}<button aria-pressed={tab === 'orders'} onClick={() => setTab('orders')}>Reservierungen</button><button aria-pressed={tab === 'items'} onClick={() => setTab('items')}>Artikel</button></div>
@@ -73,7 +76,7 @@ export default function Seller({ api, sale: given, items: listed, rooms, back }:
         {g.o.map(o => { const active = o.state === 'new' || o.state === 'confirmed', late = o.state === 'new' && age(o) >= HOLD_MIN, packs = explain(rowsOf(o), items, sale.deals).filter(e => e.deal), pack = (id: string) => packs.find(e => e.ids.includes(id)); return <article key={o.id} id={`o-${o.id}`} className={`card ${late ? 'late' : ''}`}>
           <div className="row"><h3>{o.name}</h3><small>{o.code}</small></div>
           <p>{o.slot ? <>Abholung <b>{slotLabel(o.slot, 'de-DE')}</b></> : 'Abholung noch offen'} · <a href={`tel:+${o.phone}`}>+{o.phone}</a> · {age(o) < 60 ? `vor ${Math.max(0, age(o))} Min.` : age(o) < 2880 ? `vor ${Math.floor(age(o) / 60)} Std.` : `vor ${Math.floor(age(o) / 1440)} Tagen`}</p>
-          {active && (move === o.id ? <div className="acts"><select aria-label="Neuer Termin" disabled={busy} value="" onChange={e => { const s = e.target.value; setMove(null); void run(() => api.move(o.id, s === '-' ? '' : s)) }}><option value="">Neuen Termin wählen</option><option value="-">Noch offen lassen</option>{free.map(d => <optgroup key={d.date} label={slotLabel(d.times[0]!.id, 'de-DE').split(', ').slice(0, 2).join(', ')}>{d.times.map(t => <option key={t.id} value={t.id}>{slotLabel(t.id, 'de-DE')}{cal?.busy.includes(t.id) && ' (im Kalender belegt)'}</option>)}</optgroup>)}</select><button className="link" onClick={() => setMove(null)}>Abbrechen</button></div> : <button className="link" onClick={() => setMove(o.id)}>Termin ändern</button>)}
+          {active && (move === o.id ? <div className="acts"><select aria-label="Neuer Termin" disabled={busy} value="" onChange={e => { const s = e.target.value; setMove(null); void run(() => api.move(o.id, s === '-' ? '' : s)) }}><option value="">Neuen Termin wählen</option><option value="-">Noch offen lassen</option>{free.map(d => <optgroup key={d.date} label={slotLabel(d.times[0]!.id, 'de-DE').split(', ').slice(0, 2).join(', ')}>{d.times.map(t => <option key={t.id} value={t.id}>{slotLabel(t.id, 'de-DE')}{isShut(blocksOf(edits), t.id) ? ' (von euch gesperrt)' : cal?.busy.includes(t.id) && ' (im Kalender belegt)'}</option>)}</optgroup>)}</select><button className="link" onClick={() => setMove(null)}>Abbrechen</button></div> : <button className="link" onClick={() => setMove(o.id)}>Termin ändern</button>)}
           {active && o.slot && o.slot.slice(0, 10) < readyOn(o) && <p className="warn">Achtung: Der Termin liegt vor dem {tag(readyOn(o))}. Erst dann ist alles verfügbar. Bitte den Termin ändern.</p>}
           {late && <p className="warn">Wartet seit über zwei Stunden auf eure SMS.</p>}
           {kidsNote(o.note).note && <p><small>Nachricht der Person:</small> „{kidsNote(o.note).note}“</p>}
@@ -106,7 +109,7 @@ export default function Seller({ api, sale: given, items: listed, rooms, back }:
 
 /** Wann die belegten Zeiten zuletzt aus dem Kalender kamen. age in Sekunden, null: noch nie. */
 function Synced({ age, unread }: { age: number | null; unread: number }) {
-  if (age === null) return <p className="stats"><small>Kalender: noch nicht abgeglichen. Käufer sehen alle freien Zeiten.</small></p>
+  if (age === null) return <p className="stats"><small>Familienkalender: noch nicht abgeglichen. Es gelten nur die Zeiten, die ihr hier selbst sperrt.</small></p>
   const min = Math.floor(age / 60), when = min < 1 ? 'gerade eben' : min < 120 ? `vor ${min} Min.` : min < 2880 ? `vor ${Math.floor(min / 60)} Stunden` : `vor ${Math.floor(min / 1440)} Tagen`
   return <div className="synced"><p className="stats"><small>Kalender zuletzt abgeglichen: {when}</small></p>{age > 7200 && <p className="warn">Der Abgleich hängt. Es gilt der letzte Stand. Was ihr seitdem eingetragen habt, sperrt noch keine Abholzeiten.</p>}{unread > 0 && <p className="warn">{unread === 1 ? '1 Termin oder eine Serie aus eurem Kalender konnte' : `${unread} Termine oder Serien aus eurem Kalender konnten`} nicht gelesen werden und {unread === 1 ? 'sperrt' : 'sperren'} keine Abholzeiten.</p>}</div>
 }
