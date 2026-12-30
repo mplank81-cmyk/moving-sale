@@ -45,6 +45,9 @@ function bikeOnWall(k: Kit, o: { frame: string; drop?: boolean; fender?: boolean
   if (o.fender) k.torus(.375, .016, R[0], H, 0, blk, 0, 0, 1.9, .5)
 }
 
+/** Punkte auf einer liegenden Ellipse in der Höhe y, für ovale Ringe. */
+function E(a: number, b: number, y: number, z: number, n = 14): [number, number, number][] { return Array.from({ length: n }, (_, i) => [Math.cos(i / n * Math.PI * 2) * a, y, z + Math.sin(i / n * Math.PI * 2) * b]) }
+
 export const MODELS: Record<string, Model> = {
   /** 161: schwarze Heißluftfritteuse, zwei Körbe übereinander mit hellen Griffen, Bedienleiste rechts. */
   ninja: { w: 0.29, d: 0.49, h: 0.38, build(k) {
@@ -519,6 +522,60 @@ export const MODELS: Record<string, Model> = {
     k.box(.06, .16, .1, 0, 1.2, -.02, '#4a5560', .01)
     for (let i = 0; i < 4; i++) k.torus(.15 - (i % 2) * .012, .018, 0, 1.13, -.03 + i * .022, i % 2 ? '#5a5f64' : '#4a4e52')
     k.rod([.1, 1.02, .05], [.17, .9, .06], .014, '#4a4e52', 6); k.box(.035, .09, .035, .18, .8, .06, '#3f9a6b', .01); k.box(.03, .03, .08, .18, .87, .09, '#3f9a6b', .008)
+  } },
+
+  /** 310: Lerntoilette wie eine kleine echte Toilette: cremeweiß, Spülkasten mit Chromknopf, ovale Brille ohne Deckel. */
+  potty310: { w: .27, d: .38, h: .38, free: true, build(k) {
+    const w = '#f1ede2', in_ = '#e2ddd0'
+    k.lathe([[0, 0], [.105, 0], [.11, .02], [.075, .06], [.08, .12], [.115, .2], [.12, .215], [0, .215]], 0, 0, .05, w, 20, 1, 1.25)
+    k.tube(E(.085, .115, .23, .05), .03, w, true); k.cyl(.075, .06, .012, 0, .222, .05, in_, 0, 0, 18)
+    k.box(.26, .17, .11, 0, .2, -.135, w, .02); k.box(.27, .025, .12, 0, .355, -.135, w, .01); k.cyl(.02, .02, .008, 0, .384, -.135, '#b9bec3', 0, 0, 14); k.box(.06, .003, .04, .08, .38, -.135, in_, 0)
+  } },
+
+  /** 311: Töpfchen mit hoher Lehne, cremeweiß, vier Füße mit grauem Rand, grüner Dino auf der Lehne. */
+  potty311: { w: .32, d: .36, h: .3, free: true, build(k) {
+    const w = '#f1ede2', g = '#b9b9b4', dino = '#4f9a4a'
+    k.lathe([[0, 0], [.1, 0], [.125, .03], [.12, .15], [.125, .17], [0, .17]], 0, 0, .03, w, 20, 1, 1.2)
+    k.tube(E(.095, .115, .17, .03), .022, w, true); k.cyl(.085, .065, .012, 0, .168, .03, '#e2ddd0', 0, 0, 18)
+    k.box(.2, .2, .04, 0, .1, -.125, w, .02, 0, 0, -.22); k.ball(.1, 0, .25, -.145, w, .55, 1, .22)
+    for (const x of [-1, 1]) for (const z of [-1, 1]) { k.box(.07, .016, .09, x * .125, 0, .03 + z * .125, g, .006); k.box(.06, .03, .08, x * .115, .012, .03 + z * .115, w, .012) }
+    // Dino vorn auf der Lehne: Körper, Kopf, Schwanz, blaue Bauchfläche, bunte Punkte
+    k.ball(.022, 0, .235, -.118, dino, 1.25, 1, .3); k.ball(.014, .02, .265, -.122, dino, 1, 1.2, .3); k.cyl(.001, .012, .035, -.028, .228, -.118, dino, 0, 1.2, 6); k.ball(.011, .003, .23, -.113, '#4d78b8', 1.2, 1, .3)
+    for (const [x, y, c] of [[-.045, .27, '#d9483b'], [.05, .24, '#e2b93b'], [-.01, .285, '#3f7fc0'], [.045, .29, '#d9483b']] as const) k.ball(.005, x, y, -.125, c, 1, 1, .4)
+  } },
+
+  /** 312: Toilettenaufsatz für Kinder, weiß mit hellgrünem Rand, Griffloch hinten, Spritzschutz vorn. Liegt auf dem Deckel der Toilette. */
+  seat312: { w: .31, d: .37, h: .5, base: .43, lies: true, free: true, build(k) {
+    const y = .44
+    k.tube(E(.125, .155, y, 0), .016, '#a5c93a', true); k.tube(E(.105, .135, y + .022, 0), .038, '#f6f5f0', true)
+    k.box(.12, .035, .05, 0, y + .01, -.15, '#f6f5f0', .015); k.box(.06, .012, .02, 0, y + .042, -.152, '#cfd3d2', .005); k.ball(.045, 0, y + .04, .135, '#f6f5f0', .6, 1.3, .5)
+  } },
+
+  /** 314: Strandschirm zusammengelegt in blauer Tasche, an die Wand gelehnt, weißer Sandanker mit Schraube außen dran, Tragegurt. */
+  umbrella314: { w: .26, d: .3, h: 1.2, build(k) {
+    const b = '#3f8fc4', d = '#2f5f9a', wt = '#eeeeea', A = [0, .0, .08] as const, B = [0, 1.14, -.1] as const
+    const on = (f: number, x = 0, out = 0): [number, number, number] => [x, A[1] + (B[1] - A[1]) * f + out * .17, A[2] + (B[2] - A[2]) * f + out]
+    k.rod(on(.02), on(.93), .058, b, 12); k.ball(.058, ...on(.02), b, .5); k.rod(on(.93), on(1), .045, d, 12); k.rod(on(.5), on(.56), .061, d, 12)
+    k.rod(on(.62, 0, .0), on(.88, 0, .0), .062, '#dfe9ee', 12)
+    // Sandanker: weißer Stab mit Schraubengang, steckt außen im Netz
+    k.rod(on(.5, .075, .03), on(.98, .075, .03), .016, wt, 8); for (let i = 0; i < 5; i++) k.torus(.034 - i * .003, .008, ...on(.56 + i * .05, .075, .03), wt, Math.PI / 2 - .15, 0, Math.PI * 2, .35)
+    k.ball(.022, ...on(1, .075, .03), wt)
+    k.tube([on(.25, -.05, .03), on(.45, -.1, .1), on(.7, -.05, .03)], .008, d)
+  } },
+
+  /** 315: kleiner Puppenschlitten aus hellem Holz mit gebogener Lehne und grüner Zugschnur. Der kleine Pinguin darauf ist Kulisse und gehört nicht dazu. */
+  dollsled: { w: .24, d: .5, h: .33, free: true, build(k) {
+    const wd = '#e6cfa3', w2 = '#d9bf8f', gr = '#2f8f7a'
+    for (const x of [-.1, .1]) { k.tube([[x, .012, -.22], [x, .012, .12], [x, .03, .2], [x, .085, .235]], .012, w2); for (const z of [-.15, .08]) k.box(.016, .075, .016, x, .02, z, wd, 0); k.box(.018, .016, .36, x, .09, -.04, wd, 0) }
+    for (const z of [-.15, .08]) k.box(.22, .014, .02, 0, .078, z, w2, 0)
+    for (const x of [-.066, -.022, .022, .066]) k.box(.034, .01, .34, x, .106, -.04, wd, 0)
+    k.box(.2, .014, .016, 0, .085, .232, w2, 0)
+    // Gebogene Lehne hinten und an den Seiten
+    k.tube([[-.1, .1, .0], [-.105, .19, -.1], [-.09, .27, -.2], [0, .31, -.225], [.09, .27, -.2], [.105, .19, -.1], [.1, .1, .0]], .009, wd); for (const x of [-.1, .1]) k.rod([x, .1, -.15], [x * 1.02, .235, -.16], .007, wd, 6)
+    k.tube([[-.1, .085, .235], [-.07, .02, .3], [0, .008, .34], [.06, .008, .29], [0, .008, .27], [.07, .02, .3], [.1, .085, .235]], .005, gr)
+    // Stofftier als Kulisse: kleiner Pinguin, sitzt hinten auf den Latten
+    k.ball(.045, 0, .16, -.1, '#3b4a63', 1.25, 1, .9); k.ball(.034, 0, .155, -.075, '#f4f1ea', 1.2, .9, .6); k.ball(.032, 0, .228, -.098, '#3b4a63'); k.ball(.008, 0, .222, -.064, '#e89a3b', .7, 1, 1.4)
+    for (const x of [-.012, .012]) k.ball(.004, x, .236, -.07, '#17181a'); for (const x of [-1, 1]) { k.ball(.018, x * .047, .16, -.1, '#3b4a63', 1.6, .45, .8); k.ball(.014, x * .02, .115, -.07, '#e89a3b', .4, 1, 1.5) }
   } },
 
   /** 184: Schneekugel als rotes Geschenk mit goldener Schleife, in der Mitte der klare Block mit Tanne. */
