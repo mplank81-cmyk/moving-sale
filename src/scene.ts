@@ -21,6 +21,12 @@ export interface Solid { x0: number; x1: number; z0: number; z1: number }
 interface Pose { p: THREE.Vector3; q: THREE.Quaternion; f: number }
 interface Closet { doors: { pivot: THREE.Object3D; dir: number; /** So weit geht sie auf. */ max?: number }[]; /** Türen gehen kurz einen Spalt auf. */ peek?: number; open: number; to: number; bare?: boolean }
 
+/** Das Handy schickt nach dem Tippen noch einen Klick an dieselbe Stelle. Dort liegt dann schon die Artikelkarte, und ihr Foto ginge ungewollt auf. */
+function oneTap(x: number, y: number) {
+  const f = (e: MouseEvent) => { if (Math.hypot(e.clientX - x, e.clientY - y) < 12) { e.stopPropagation(); e.preventDefault() } }
+  for (const k of ['mousedown', 'click'] as const) { addEventListener(k, f, true); setTimeout(() => removeEventListener(k, f, true), 350) }
+}
+
 export function webgl(): boolean { try { return !!document.createElement('canvas').getContext('webgl2') } catch { return false } }
 
 const COLORS = { living: '#d9e6ec', kitchen: '#f4ead2', bedroom: '#e3dff0', bath: '#d3e9e6', balcony: '#e9efe2', hall: '#ece7e1', garage: '#e9ebe9' } as const
@@ -362,6 +368,39 @@ export class Scene {
       return look(p, c, THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(big * 1.5 / 2 / Math.min(1, asp) / p.distanceTo(c))), 24, 80))
     }
     return null
+  }
+  /** Worauf ein Artikel steht: anderer Artikel (n:…), Möbel (f:…) oder null für Boden und Wand. */
+  private under(n: Node3) {
+    if (n.placed.spot.kind === 'wall' || n.home.y < .05) return null
+    const { x, z } = n.home, on = [...this.nodes.values()].find(o => { if (o === n || !o.solid || o.home.y > .05) return false; const c = Math.cos(o.solid.r), s = Math.sin(o.solid.r), a = x - o.home.x, b = z - o.home.z; return Math.abs(a * c - b * s) < o.solid.w / 2 + .02 && Math.abs(a * s + b * c) < o.solid.d / 2 + .02 })
+    if (on) return `n:${on.id}`
+    const f = this.furniture.findIndex(q => x > q.box.x0 - .02 && x < q.box.x1 + .02 && z > q.box.z0 - .02 && z < q.box.z1 + .02); return f < 0 ? null : `f:${f}`
+  }
+  /**
+   * Artikel, die aus dieser Kamera gerade zu sehen sind, der angetippte zuerst. Danach, was auf demselben Möbel oder direkt daneben steht, dann nach Entfernung.
+   * Nur derselbe Raum, nichts Verkauftes, nichts hinter Wänden oder Möbeln und nichts, was nur als Rest ohne Preisschild am Rand hereinragt.
+   */
+  inSight(id: string): string[] {
+    const t = [...this.nodes.values()].find(x => x.id === id); if (!t) return [id]
+    this.cam.updateMatrixWorld(); this.scene.updateMatrixWorld(true)
+    const eye = this.cam.position, W = this.host.clientWidth, H = this.host.clientHeight, room = this.main(t.room), right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.cam.quaternion), shows = (o: THREE.Object3D | null): boolean => !o || (o.visible && shows(o.parent))
+    // Fotos, Schilder und Schatten sind durchsichtig und verdecken nichts.
+    const solid: THREE.Mesh[] = []; this.scene.traverseVisible(o => { if (o instanceof THREE.Mesh && !([] as THREE.Material[]).concat(o.material as THREE.Material).every(m => m.transparent)) solid.push(o) })
+    const wide = (n: Node3) => (n.solid ? Math.max(n.solid.w, n.solid.d) : n.size.x), ray = new THREE.Raycaster(); ray.camera = this.cam
+    const seen = (n: Node3) => {
+      const c = this.center(n), w = wide(n), h = n.size.y, own = (o: THREE.Object3D | null): boolean => !!o && (o === n.group || own(o.parent)), at = (a: number, b: number) => c.clone().addScaledVector(right, a * w).add(new THREE.Vector3(0, b * h, 0))
+      if (c.clone().applyMatrix4(this.cam.matrixWorldInverse).z > -.15) return false
+      const p = this.project(at(-.5, .5)), q = this.project(at(.5, -.5)), x0 = Math.min(p.x, q.x), x1 = Math.max(p.x, q.x), y0 = Math.min(p.y, q.y), y1 = Math.max(p.y, q.y), iw = Math.min(x1, W) - Math.max(x0, 0), ih = Math.min(y1, H) - Math.max(y0, 0)
+      const tag = n.price?.visible ? this.project(n.price.getWorldPosition(new THREE.Vector3())) : null, tagged = !!tag && tag.x > 8 && tag.x < W - 8 && tag.y > 8 && tag.y < H - 8
+      if (iw < 6 || ih < 4 || !tagged && iw * ih < .35 * (x1 - x0) * (y1 - y0) && iw * ih < .08 * W * H) return false
+      return [[0, 0], [0, .35], [-.35, .1], [.35, .1], [0, -.35]].some(([a, b]) => {
+        const to = at(a!, b!), v = this.project(to.clone()); if (v.x < 0 || v.x > W || v.y < 0 || v.y > H) return false
+        const d = to.sub(eye), L = d.length(); ray.set(eye, d.normalize()); ray.near = .05; ray.far = L
+        const hit = ray.intersectObjects(solid, false)[0]; return !hit || own(hit.object) || hit.distance > L - Math.min(.25, Math.max(w, h) * .5)
+      })
+    }
+    const base = this.under(t), gap = (n: Node3) => Math.hypot(n.home.x - t.home.x, n.home.z - t.home.z) - (wide(n) + wide(t)) / 2, near = (n: Node3) => { const b = this.under(n); return (base !== null && (b === base || base === `n:${n.id}`)) || b === `n:${t.id}` || gap(n) < .3 ? 0 : 1 }, far = (n: Node3) => this.center(n).distanceTo(this.center(t))
+    return [t, ...[...this.nodes.values()].filter(n => n !== t && n.id !== id && n.mesh && this.main(n.room) === room && n.placed.item.status !== 'sold' && shows(n.group) && seen(n)).map(n => ({ n, a: near(n), d: far(n) })).sort((x, y) => x.a - y.a || x.d - y.d).map(x => x.n)].map(n => n.id)
   }
   /** Für die Prüfung aller Artikel: Ist der Artikel nach dem Antippen ganz im Bild und frei zu sehen? */
   seen(id: string) {
@@ -971,7 +1010,7 @@ export class Scene {
     const d = this.down; this.touches.delete(e.pointerId); if (!this.touches.size) this.down = null
     if (!d || this.gesture || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 7) return
     const p = this.pick(e)
-    if (p.item) this.calls.onItem(p.item)
+    if (p.item) { oneTap(e.clientX, e.clientY); this.calls.onItem(p.item) }
     else if (p.furniture) {
       const f = p.furniture, id = this.main(f.room); if (!id) return
       if (f.closet && this.calls.onCloset(id, f.zone)) return

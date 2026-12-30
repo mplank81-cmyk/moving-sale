@@ -26,6 +26,8 @@ async function look(name, o, change = {}, photo) {
   is(`${name}: was darunter steht, ist ganz zu sehen, gerade und nicht vom Knopf verdeckt`, low.inView && low.free && low.roll < .2, JSON.stringify(low))
   if (change.status === 'sold') is(`${name}: verkauft`, s.tag === 'sold', s.tag)
   await tap(); is(`${name}: Klick im Raum öffnet die Artikelkarte`, p.url().endsWith(`#item-${bike.id}`) && await p.locator('.detail').isVisible(), p.url())
+  // Im Raum angetippt bleibt die Kamera stehen, der Artikel liegt im Rondell vorn (view.mjs). Heran fährt sie bei Links und aus der Liste.
+  is(`${name}: im Rondell vorn`, await p.locator('.reel .caption strong').textContent() === bike.title); await p.evaluate(r => { location.hash = r }, bike.room); await p.waitForTimeout(400); await p.evaluate(i => { location.hash = `item-${i}` }, bike.id); await p.waitForTimeout(500)
   s = await state(); is(`${name}: groß und ganz im Bild`, s.inView && s.share > .5, JSON.stringify(s))
   if (!change.status) { await p.fill('#offer', '3000'); await p.click('text=Stick it on'); await p.waitForTimeout(500); s = await state(); is(`${name}: Zettel am Artikel`, s.tag.startsWith('n:$3,000'), s.tag) }
   await shot('artikel')

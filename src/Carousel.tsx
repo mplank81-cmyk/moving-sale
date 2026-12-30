@@ -14,10 +14,10 @@ const sizeOf = (i: Item) => (i.size ?? '').replace(/^size\s+/i, '').trim(), rank
 const SIDE = 6, PER_TURN = 6
 
 /** Inhalt eines Schranks als Rondell: scrollen, wischen, Leiste ziehen oder mit der Maus Kreise drehen. */
-export function Carousel({ star, collect, items, at, note, src, open, close, what, offers, takeSet, zone, flow }: { /** Artikel, an denen ein Stern der Sternsuche hängt. */ star: string[]; collect: (i: Item) => void; /** Geführte Tour: Alles gleitet in einer Reihe gleichmäßig vorbei. null: normales Rondell. */ flow?: { on: boolean; at: (id: string) => void; end: () => void } | null; /** Bereich, der zuerst gezeigt wird. */ zone?: string; offers: Offered[]; takeSet: (o: Offered) => Promise<string>; items: Item[]; at: string | null; note: (i: Item) => string | null; src: (i: Item) => string; open: (id: string) => void; close: () => void; what: string }) {
-  const one = !!flow && new Set(items.map(kindOf)).size > 1, kinds = useMemo(() => (one ? (['other'] as const) : (['clothes', 'book', 'other'] as const).filter(k => items.some(i => kindOf(i) === k))), [items, one])
+export function Carousel({ view, follow, star, collect, items, at, note, src, open, close, what, offers, takeSet, zone, flow }: { /** Was im Raum gerade zu sehen ist, statt eines Schranks: eine Reihe ohne Reiter. */ view?: boolean; /** Ein anderer Artikel liegt ruhig vorn: Die Karte daneben zieht mit. */ follow?: (id: string) => void; /** Artikel, an denen ein Stern der Sternsuche hängt. */ star: string[]; collect: (i: Item) => void; /** Geführte Tour: Alles gleitet in einer Reihe gleichmäßig vorbei. null: normales Rondell. */ flow?: { on: boolean; at: (id: string) => void; end: () => void } | null; /** Bereich, der zuerst gezeigt wird. */ zone?: string; offers: Offered[]; takeSet: (o: Offered) => Promise<string>; items: Item[]; at: string | null; note: (i: Item) => string | null; src: (i: Item) => string; open: (id: string) => void; close: () => void; what: string }) {
+  const one = (!!flow || !!view) && new Set(items.map(kindOf)).size > 1, kinds = useMemo(() => (one ? (['other'] as const) : (['clothes', 'book', 'other'] as const).filter(k => items.some(i => kindOf(i) === k))), [items, one])
   // Gibt es Bereiche (Kinderzimmer), sind sie die Reiter, sonst die Art: Kleidung, Bücher, Übriges.
-  const flowing = !!flow, zoned = useMemo(() => { if (flowing) return null; const z = Object.keys(ZONES).filter(k => items.some(i => i.zone === k)); return z.length > 1 ? [...z, ...(items.some(i => !i.zone || !ZONES[i.zone]) ? ['more'] : [])] : null }, [items, flowing])
+  const flowing = !!flow || !!view, zoned = useMemo(() => { if (flowing) return null; const z = Object.keys(ZONES).filter(k => items.some(i => i.zone === k)); return z.length > 1 ? [...z, ...(items.some(i => !i.zone || !ZONES[i.zone]) ? ['more'] : [])] : null }, [items, flowing])
   const groupOf = (i: Item): string => (zoned ? (i.zone && ZONES[i.zone] ? i.zone : 'more') : one ? 'other' : kindOf(i)), groups: readonly string[] = zoned ?? kinds, label = (g: string) => (zoned ? ZONES[g]?.name ?? 'More' : NAMES[g as Kind])
   const picked = items.find(i => i.id === at), [tab, setTab] = useState<string>(picked ? groupOf(picked) : zone && groups.includes(zone) ? zone : groups[0]!), group = groups.includes(tab) ? tab : groups[0]!
   const [type, setType] = useState(''), [sized, setSized] = useState(''), every = useMemo(() => items.filter(i => groupOf(i) === group), [items, group, zoned, one]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -71,11 +71,15 @@ export function Carousel({ star, collect, items, at, note, src, open, close, wha
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const c = s.current; return () => { cancelAnimationFrame(c.raf); clearTimeout(c.idle); c.raf = 0 } }, [])
   // Von außen gewählter Artikel (Liste, Link) kommt nach vorn.
+  // ids statt list: Der Countdown der Einkaufsliste zeichnet jede Sekunde neu. Dabei darf das Rondell nicht zurückspringen.
+  const ids = list.map(i => i.id).join()
   useEffect(() => { if (picked && groupOf(picked) !== group) setTab(groupOf(picked)); if (picked && !list.includes(picked)) { setType(''); setSized('') } }, [at]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { const i = list.findIndex(x => x.id === at), c = s.current; if (go.current?.on && !calm) return; if (i >= 0) { c.to = near(c.to, i, n, loop); wake() } else if (c.to > n - 1 && !loop) { c.to = n - 1; wake() } }, [at, list]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Zieht nur die Karte zum vorderen Artikel nach, bleibt das Rondell, wo es ist: Sonst ginge beim schnellen Blättern ein Schritt verloren.
+  const told = useRef<string | null>(null)
+  useEffect(() => { const i = list.findIndex(x => x.id === at), c = s.current, own = told.current !== null && told.current === at; told.current = null; if (own || (go.current?.on && !calm)) return; if (i >= 0) { c.to = near(c.to, i, n, loop); wake() } else if (c.to > n - 1 && !loop) { c.to = n - 1; wake() } }, [at, ids]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const root = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (!at) root.current?.focus({ preventScroll: true }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!at || view) root.current?.focus({ preventScroll: true }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const b = root.current!, f = (e: WheelEvent) => { if (e.ctrlKey) return; e.preventDefault(); const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; spin(Math.max(-1.5, Math.min(1.5, d * (e.deltaMode ? .5 : .009)))) }
     b.addEventListener('wheel', f, { passive: false }); return () => b.removeEventListener('wheel', f)
@@ -91,7 +95,8 @@ export function Carousel({ star, collect, items, at, note, src, open, close, wha
     if (!q.moved) return
     const d = -(e.clientX - q.x) / (s.current.H * .5), dt = Math.max(1, e.timeStamp - q.t); q.vx = q.vx * .6 + d / dt * .4; q.x = e.clientX; q.t = e.timeStamp; spin(d, true)
   }
-  const up = (e: React.PointerEvent) => { const q = g.current; if (!q.on || e.pointerId !== q.id) return; q.on = false; if (q.moved) { s.current.to += Math.max(-5, Math.min(5, e.timeStamp - q.t < 80 ? q.vx * 190 : 0)); settle(); setTimeout(() => { q.moved = false }) } }
+  // Schwung nach dem Loslassen: bei wenigen Artikeln kürzer, sonst dreht ein Wisch ganz herum und landet wieder am Anfang.
+  const up = (e: React.PointerEvent) => { const q = g.current, far = Math.min(5, n / 3); if (!q.on || e.pointerId !== q.id) return; q.on = false; if (q.moved) { s.current.to += Math.max(-far, Math.min(far, e.timeStamp - q.t < 80 ? q.vx * 190 : 0)); settle(); setTimeout(() => { q.moved = false }) } }
   const click = (e: React.MouseEvent, k: number, i: Item) => { if (g.current.moved) return; if ((e.target as Element).closest('.cstar')) return collect(i); if (Math.round(s.current.to) === k) open(i.id); else { s.current.to = k; settle() } }
   const key = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.stopPropagation(); close(); return }
@@ -103,11 +108,13 @@ export function Carousel({ star, collect, items, at, note, src, open, close, wha
   const here = offers.filter(o => o.ok && o.ids.some(id => every.some(i => i.id === id)))[0], [busy, setBusy] = useState(false), [said, setSaid] = useState('')
   const need = here ? here.deal.count ?? here.ids.length : 0, have = here ? here.have : 0
   const front = list[mod(mid, n)], text = front ? note(front)?.split('\n') : undefined
+  const tell = useRef(follow); tell.current = follow
+  useEffect(() => { if (!view || !front || front.id === at) return; const t = setTimeout(() => { told.current = front.id; tell.current?.(front.id) }, 280); return () => clearTimeout(t) }, [view, front?.id, at])
   const shown: number[] = []; for (let k = mid - SIDE; k <= mid + SIDE; k++) if (loop || (k >= 0 && k < n)) shown.push(k)
-  return <div className={`reel ${kind} ${flow ? 'flow' : ''}`} ref={root} tabIndex={-1} role="group" aria-roledescription="carousel" aria-label={`Inside the ${what}`} onKeyDown={key}>
+  return <div className={`reel ${kind} ${flow ? 'flow' : ''}`} ref={root} tabIndex={-1} role="group" aria-roledescription="carousel" aria-label={view ? `In view, ${n} items` : `Inside the ${what}`} onKeyDown={key}>
     <div className="reeltop"><div className="reelbar">
-      {groups.length > 1 ? <div className="kinds">{groups.map(k => <button key={k} aria-pressed={k === group} onClick={() => { setTab(k); first() }}>{label(k)} <span>{items.filter(i => groupOf(i) === k).length}</span></button>)}</div> : <strong>{n} {n === 1 ? 'item' : 'items'}</strong>}
-      <button className="btn" onClick={close}>Close {what}</button>
+      {groups.length > 1 ? <div className="kinds">{groups.map(k => <button key={k} aria-pressed={k === group} onClick={() => { setTab(k); first() }}>{label(k)} <span>{items.filter(i => groupOf(i) === k).length}</span></button>)}</div> : <strong>{view ? `In view (${n})` : `${n} ${n === 1 ? 'item' : 'items'}`}</strong>}
+      <button className="btn" onClick={close}>{view ? 'Close' : `Close ${what}`}</button>
     </div>
     {(types.length > 1 || sizes.length > 1) && <div className="sift">
       {types.length > 1 && <select aria-label="Type of clothing" value={type} onChange={e => { const t = e.target.value; setType(t); if (sized && !every.some(i => (!t || i.type === t) && sizeOf(i) === sized)) setSized(''); first() }}><option value="">All types</option>{types.map(t => <option key={t} value={t}>{WEAR[t]} ({every.filter(i => i.type === t).length})</option>)}</select>}
