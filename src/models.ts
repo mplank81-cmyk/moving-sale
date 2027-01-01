@@ -171,7 +171,7 @@ export const MODELS: Record<string, Model> = {
   } },
 
   /** 107: Spielküche in Holzoptik mit weißer Platte, weißem Spülbecken, goldenem Hahn und Knöpfen, Mikrowelle oben links. */
-  playkitchen: { w: 1.07, d: .36, h: 1.14, build(k) {
+  playkitchen: { w: 1.07, d: .36, h: 1.14, seat: .58, build(k) {
     const oak = '#d3b07c', white = '#f6f5f1', gold = '#c9a548', dark = '#4a3f35', mint = '#9fd0b6'
     k.box(.38, .55, .35, -.345, 0, 0, oak, .03); k.box(.69, .55, .33, .19, 0, -.01, oak, .02)
     k.box(1.08, .03, .36, 0, .55, 0, white, .008)
@@ -542,6 +542,79 @@ export const MODELS: Record<string, Model> = {
     for (const s of [-1, 1]) k.box(.004, .012, .8, s * .219, .7, -.02, lt, 0)
     // Verdeck am Griffende, heller Rand, brauner Tragegriff oben
     k.hood(.27, 0, .76, -.2, gr, '#b4bbba', -.35, .85, 1, 1.05); k.torus(.246, .011, 0, .76, -.2, lt, -.35, 0, Math.PI); k.box(.12, .02, .035, 0, 1.0, -.27, br, .008)
+  } },
+
+  /** 339: Stapel aus acht schwarzen Gummimatten mit hellen Sprenkeln. */
+  mats339: { w: .62, d: .62, h: .11, lies: true, free: true, build(k) {
+    for (let i = 0; i < 8; i++) k.box(.6, .0125, .6, (i % 3 - 1) * .006, i * .0135, ((i * 2) % 3 - 1) * .006, i % 2 ? '#1d1e20' : '#26272a', 0)
+    for (let i = 0; i < 26; i++) k.box(.012, .002, .009, ((i * 37) % 53) / 53 * .54 - .27, .1075, ((i * 23) % 47) / 47 * .54 - .27, i % 3 ? '#cfc8b4' : '#8f8a7c', 0)
+  } },
+
+  /** 338: brauner Karton, darin stehen graue Puzzlematten aus Schaumstoff mit Zackenrand. */
+  matsbox338: { w: .66, d: .3, h: .62, free: true, build(k) {
+    const c = '#b8976a'
+    k.box(.66, .4, .3, 0, 0, 0, c, .006); k.box(.64, .012, .28, 0, .392, 0, '#8a6d48', 0); k.box(.2, .06, .004, 0, .22, .151, '#d9c4a3', 0)
+    for (let i = 0; i < 6; i++) { k.box(.6, .6, .024, (i % 2) * .008, .02, -.1 + i * .04, i % 2 ? '#8f9396' : '#a2a6a9', 0); for (let j = 0; j < 7; j++) k.box(.04, .015, .024, -.27 + j * .09 + (i % 2) * .045, .62 - .015, -.1 + i * .04, i % 2 ? '#8f9396' : '#a2a6a9', 0) }
+  } },
+
+  /** 326: vier Hula-Hoop-Reifen an einem Wandhaken: zwei blaue, ein rosa-gelber, ein gelbgrüner. Der Haken ist Kulisse. */
+  hoops326: { w: .78, d: .12, h: 1.72, base: .95, lies: true, build(k) {
+    k.box(.05, .1, .02, 0, 1.64, -.05, '#4a5560', 0); k.rod([0, 1.69, -.05], [0, 1.7, .06], .012, '#4a5560', 6)
+    for (const [i, R, c, c2] of [[0, .375, '#3aa7cf', '#8fd3e6'], [1, .36, '#e8668f', '#f0cf4a'], [2, .345, '#b6cf3a', '#f0cf4a'], [3, .33, '#3aa7cf', '#8fd3e6']] as const) {
+      const y = 1.69 - R, z = -.03 + i * .022, rz = (i - 1.5) * .05
+      for (let s = 0; s < 12; s++) k.torus(R, .011, Math.sin(rz) * R * .3, y, z, s % 2 ? c : c2, 0, 0, Math.PI / 6, rz + s * Math.PI / 6)
+    }
+  } },
+
+  /** 317: Fußsack für den Kinderwagen, grau meliert, hängt am Wandhaken. Oben die dunklere Öffnung, Reißverschluss in der Mitte, schwarzes Etikett unten. Der Haken ist Kulisse. */
+  footmuff317: { w: .46, d: .14, h: 1.8, base: .86, lies: true, build(k) {
+    const g = '#8b8b88', d = '#6a6b69'
+    k.box(.05, .1, .02, 0, 1.72, -.06, '#4a5560', 0); k.rod([0, 1.76, -.06], [0, 1.77, .04], .012, '#4a5560', 6); k.box(.1, .14, .03, 0, 1.63, -.02, g, .012)
+    k.box(.44, .62, .1, 0, .88, 0, g, .05); k.box(.4, .3, .09, 0, 1.38, -.005, g, .06); k.ball(.15, 0, 1.45, .03, d, 1.15, 1, .3)
+    k.box(.008, .56, .004, 0, .9, .052, d, 0); for (const y of [1.02, 1.2, 1.36]) k.box(.42, .006, .004, 0, y, .051, d, 0); k.box(.05, .07, .004, -.12, .93, .053, '#17181a', 0)
+  } },
+
+  /** 325: gerollte Picknickdecke, rot, blau und weiß kariert, zwei dunkelblaue Gurte und Tragegriff. */
+  blanket325: { w: .5, d: .24, h: .24, lies: true, free: true, build(k) {
+    const cs = ['#c8453f', '#f1efe8', '#3d5a8f', '#f1efe8', '#c8453f', '#3d5a8f', '#f1efe8', '#c8453f']
+    cs.forEach((c, i) => k.cyl(.105 + (i % 2) * .004, .105 + (i % 2) * .004, .062, -.217 + i * .062, .11, 0, c, 0, Math.PI / 2, 16))
+    for (const x of [-.1, .1]) k.cyl(.113, .113, .03, x, .11, 0, '#22305a', 0, Math.PI / 2, 16)
+    k.tube([[-.1, .22, 0], [-.05, .255, .0], [.05, .255, .0], [.1, .22, 0]], .01, '#22305a')
+  } },
+
+  /** 340: Toilettenglocke, schwarze Gummiglocke, heller Holzgriff. */
+  plunger340: { w: .15, d: .15, h: .55, free: true, build(k) {
+    k.lathe([[0, 0], [.07, 0], [.075, .03], [.06, .09], [.035, .13], [.018, .15], [0, .15]], 0, 0, 0, '#1d1e20', 16); k.cyl(.011, .012, .4, 0, .35, 0, '#d9c49a', 0, 0, 8)
+  } },
+
+  /** 319: Spielherd für den Tisch aus hellem Holz: zwei rote Kochfelder, vier bunte Drehknöpfe, Rückwand mit roter Leiste, daran zwei Pfannen, ein Topf auf dem Herd. */
+  playstove319: { w: .5, d: .3, h: .45, free: true, build(k) {
+    const wd = '#e3cfa2', st = '#c3c8cc'
+    k.box(.5, .1, .3, 0, 0, 0, wd, .008); k.box(.52, .015, .31, 0, .1, 0, '#ecdcb6', .004); k.box(.44, .33, .015, 0, .115, -.135, wd, .004); k.box(.46, .045, .02, 0, .4, -.13, '#b23a34', .004)
+    for (const s of [-1, 1]) k.box(.015, .3, .1, s * .225, .115, -.1, wd, .004)
+    for (const [x, c] of [[-.18, '#3a4fa0'], [-.06, '#e2c23b'], [.06, '#4f9a4a'], [.18, '#e2c23b']] as const) { k.cyl(.035, .035, .012, x, .05, .152, c, Math.PI / 2, 0, 14); k.box(.012, .03, .012, x, .035, .158, '#22305a', 0) }
+    for (const x of [-.12, .12]) { k.cyl(.075, .075, .004, x, .117, .03, '#17181a', 0, 0, 18); k.torus(.055, .006, x, .12, .03, '#d9483b', Math.PI / 2); k.torus(.03, .006, x, .12, .03, '#d9483b', Math.PI / 2) }
+    // Topf mit Deckel rechts, Pfanne links, zwei Pfannen an der Leiste
+    k.cyl(.055, .055, .08, .12, .162, .03, st, 0, 0, 16); k.cyl(.058, .058, .008, .12, .206, .03, '#aeb4b9', 0, 0, 16); k.ball(.01, .12, .218, .03, '#8d9399')
+    k.cyl(.06, .045, .025, -.12, .135, .03, st, 0, 0, 16); k.rod([-.07, .14, .03], [.02, .15, .06], .005, st, 5)
+    for (const [x, r] of [[-.1, .045], [.03, .055]] as const) { k.cyl(r, r, .012, x, .28, -.115, st, Math.PI / 2, 0, 16); k.rod([x, .28 + r, -.115], [x, .385, -.115], .004, st, 5) }
+  } },
+
+  /** 321: Spielzeug-Espressomaschine aus Holz: heller Sockel, türkiser Körper, grauer Bogen oben mit drei Knöpfen, rosa Tasse. */
+  espresso321: { w: .17, d: .24, h: .28, free: true, build(k) {
+    const tq = '#6fc4cf', gy = '#a39f99'
+    k.box(.15, .015, .24, 0, 0, 0, '#e3cfa2', .006); k.box(.13, .2, .05, 0, .015, -.09, tq, .006); k.box(.15, .06, .17, 0, .2, -.035, gy, .025); k.box(.16, .02, .18, 0, .255, -.035, tq, .01)
+    for (const x of [-.04, 0, .04]) k.cyl(.013, .013, .012, x, .23, .054, tq, Math.PI / 2, 0, 10)
+    k.cyl(.022, .016, .04, 0, .17, -.02, '#232528', 0, 0, 10); k.rod([0, .18, -.02], [-.08, .185, .02], .008, '#e3cfa2', 6)
+    k.cyl(.035, .028, .05, 0, .04, .05, '#d670b0', 0, 0, 14); k.torus(.016, .005, .04, .042, .05, '#d670b0')
+  } },
+
+  /** 320: Spielessen: Pizza aus Filz auf dem Brett, Korb mit Gemüse, blaue Kiste mit Eis, Spiegelei. */
+  playfood320: { w: .46, d: .32, h: .14, lies: true, free: true, build(k) {
+    k.box(.2, .01, .2, -.11, 0, .04, '#b9b7b0', .004); k.cyl(.09, .09, .012, -.11, .016, .04, '#e5c77a', 0, 0, 18); k.cyl(.075, .075, .006, -.11, .025, .04, '#d9372c', 0, 0, 6)
+    k.cyl(.07, .055, .05, -.02, .025, -.09, '#c9a15e', 0, 0, 14); k.ball(.028, -.04, .07, -.09, '#4f9a4a'); k.ball(.024, 0, .075, -.1, '#e2c23b'); k.ball(.022, -.01, .07, -.065, '#e07a2c'); k.cyl(.012, .016, .07, -.05, .09, -.11, '#3f7a3a', .2, 0, 8)
+    k.box(.12, .05, .08, .14, 0, .02, '#2f62b0', .01); k.cyl(.001, .02, .05, .115, .07, .02, '#e0a23b', 0, 0, 8); k.ball(.02, .115, .1, .02, '#f0e2c0'); k.cyl(.022, .018, .04, .16, .06, .02, '#e0723b', 0, 0, 10)
+    k.cyl(.04, .04, .006, .1, .003, .12, '#f4f1ea', 0, 0, 12); k.ball(.014, .1, .008, .12, '#e8b93b', .6); k.box(.13, .008, .07, .0, 0, .13, '#e8d5a8', .003)
   } },
 
   /** 310: Lerntoilette wie eine kleine echte Toilette: cremeweiß, Spülkasten mit Chromknopf, ovale Brille ohne Deckel. */
