@@ -141,7 +141,6 @@
   "232": {"model": "knives", "at": {"x": 1.96, "z": 0.34}},
   "233": {"model": "caddy", "at": {"x": 1.35, "z": 0.3}},
   "234": {"model": "box", "deep": 0.12},
-  "236": {"model": "moses", "zone": "baby", "at": {"x": -1.55, "z": 4.95, "r": 90}},
   "237": {"model": "pedalcar", "at": {"x": 2.45, "z": 1.95, "r": 62}},
   "240": {"model": "rollholder", "at": {"x": 3.2, "z": 0.26}},
   "242": {"show": false},
