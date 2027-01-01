@@ -55,3 +55,13 @@ export function freeSpot(W: number, H: number, pill: { w: number; h: number }, i
   }
   return best
 }
+
+/** Höhe von Name und Preis unter einem Bild, Abstand zwischen den Teilen. */
+const UNDER = 54, GAP = 10
+/** Ordnet n Teile so an, dass alle zugleich und so groß wie möglich zu sehen sind. Würden sie kleiner als least, kommen sie in eine oder zwei Reihen zum Schieben. */
+export function layPack(W: number, H: number, n: number, least: number): { cols: number; rows: number; size: number; slide: boolean } {
+  let best = { cols: 1, rows: n, size: 0, slide: false }
+  for (let cols = 1; cols <= n; cols++) { const rows = Math.ceil(n / cols), size = Math.floor(Math.min((W - GAP * (cols - 1)) / cols, (H - GAP * (rows - 1)) / rows - UNDER, 340)); if (size > best.size) best = { cols, rows, size, slide: false } }
+  if (best.size >= least) return best
+  const rows = n > 3 && H >= 2 * (least + UNDER) + GAP ? 2 : 1; return { cols: Math.ceil(n / rows), rows, size: Math.max(48, Math.floor(Math.min((H - GAP * (rows - 1)) / rows - UNDER, least * 1.3))), slide: true }
+}

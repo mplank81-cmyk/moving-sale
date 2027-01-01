@@ -4,6 +4,7 @@ import { dayName, money } from './message'
 import { Note } from './Note'
 import { dealName, isSet, type Offered } from './deals'
 import { bundleOf, dealsHere, gather } from './bundles'
+import { Pack } from './Pack'
 import { circleTurn, mod, near } from './spin'
 
 type Kind = 'clothes' | 'book' | 'other'
@@ -15,7 +16,7 @@ const sizeOf = (i: Item) => (i.size ?? '').replace(/^size\s+/i, '').trim(), rank
 const SIDE = 6, PER_TURN = 6
 
 /** Inhalt eines Schranks als Rondell: scrollen, wischen, Leiste ziehen oder mit der Maus Kreise drehen. */
-export function Carousel({ all, bundles, view, follow, star, collect, items, at, note, src, open, close, what, offers, takeSet, zone, flow }: { /** Alle Artikel: Zu einem gewählten Paket gehören auch Teile, die woanders liegen. */ all: Item[]; /** Öffnet die Paketkarte. */ bundles: (at?: string) => void; /** Was im Raum gerade zu sehen ist, statt eines Schranks: eine Reihe ohne Reiter. */ view?: boolean; /** Ein anderer Artikel liegt ruhig vorn: Die Karte daneben zieht mit. */ follow?: (id: string) => void; /** Artikel, an denen ein Stern der Sternsuche hängt. */ star: string[]; collect: (i: Item) => void; /** Geführte Tour: Alles gleitet in einer Reihe gleichmäßig vorbei. null: normales Rondell. */ flow?: { on: boolean; at: (id: string) => void; end: () => void } | null; /** Bereich, der zuerst gezeigt wird. */ zone?: string; offers: Offered[]; takeSet: (o: Offered) => Promise<string>; items: Item[]; at: string | null; note: (i: Item) => string | null; src: (i: Item) => string; open: (id: string) => void; close: () => void; what: string }) {
+export function Carousel({ pack, setPack, on, toggle, all, view, follow, star, collect, items, at, note, src, open, close, what, offers, takeSet, zone, flow }: { /** Paketansicht: nur die Teile dieses Pakets. null: normales Rondell. */ pack: string | null; /** last: Dort geht es im normalen Rondell weiter. */ setPack: (id: string | null, last?: string) => void; /** Liegt zum Festpreis auf der Liste. */ on: (id: string) => boolean; toggle: (id: string) => void; /** Alle Artikel: Zu einem gewählten Paket gehören auch Teile, die woanders liegen. */ all: Item[]; /** Was im Raum gerade zu sehen ist, statt eines Schranks: eine Reihe ohne Reiter. */ view?: boolean; /** Ein anderer Artikel liegt ruhig vorn: Die Karte daneben zieht mit. */ follow?: (id: string) => void; /** Artikel, an denen ein Stern der Sternsuche hängt. */ star: string[]; collect: (i: Item) => void; /** Geführte Tour: Alles gleitet in einer Reihe gleichmäßig vorbei. null: normales Rondell. */ flow?: { on: boolean; at: (id: string) => void; end: () => void } | null; /** Bereich, der zuerst gezeigt wird. */ zone?: string; offers: Offered[]; takeSet: (o: Offered) => Promise<string>; items: Item[]; at: string | null; note: (i: Item) => string | null; src: (i: Item) => string; open: (id: string) => void; close: () => void; what: string }) {
   const one = (!!flow || !!view) && new Set(items.map(kindOf)).size > 1, kinds = useMemo(() => (one ? (['other'] as const) : (['clothes', 'book', 'other'] as const).filter(k => items.some(i => kindOf(i) === k))), [items, one])
   // Gibt es Bereiche (Kinderzimmer), sind sie die Reiter, sonst die Art: Kleidung, Bücher, Übriges.
   const flowing = !!flow || !!view, zoned = useMemo(() => { if (flowing) return null; const z = Object.keys(ZONES).filter(k => items.some(i => i.zone === k)); return z.length > 1 ? [...z, ...(items.some(i => !i.zone || !ZONES[i.zone]) ? ['more'] : [])] : null }, [items, flowing])
@@ -84,7 +85,7 @@ export function Carousel({ all, bundles, view, follow, star, collect, items, at,
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => { if (!at || view) root.current?.focus({ preventScroll: true }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const b = root.current!, f = (e: WheelEvent) => { if (e.ctrlKey) return; e.preventDefault(); const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; spin(Math.max(-1.5, Math.min(1.5, d * (e.deltaMode ? .5 : .009)))) }
+    const b = root.current!, f = (e: WheelEvent) => { if (e.ctrlKey || (e.target as Element).closest('.pack')) return; e.preventDefault(); const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; spin(Math.max(-1.5, Math.min(1.5, d * (e.deltaMode ? .5 : .009)))) }
     b.addEventListener('wheel', f, { passive: false }); return () => b.removeEventListener('wheel', f)
   }) // jedes Mal neu, damit Länge und Art stimmen
 
@@ -102,41 +103,49 @@ export function Carousel({ all, bundles, view, follow, star, collect, items, at,
   const up = (e: React.PointerEvent) => { const q = g.current, far = Math.min(5, n / 3); if (!q.on || e.pointerId !== q.id) return; q.on = false; if (q.moved) { s.current.to += Math.max(-far, Math.min(far, e.timeStamp - q.t < 80 ? q.vx * 190 : 0)); settle(); setTimeout(() => { q.moved = false }) } }
   const click = (e: React.MouseEvent, k: number, i: Item) => { if (g.current.moved) return; if ((e.target as Element).closest('.cstar')) return collect(i); if (Math.round(s.current.to) === k) open(i.id); else { s.current.to = k; settle() } }
   const key = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { e.stopPropagation(); close(); return }
+    if (e.key === 'Escape') { if (!packed) { e.stopPropagation(); close() } return } // In der Paketansicht entscheidet die Seite, was zuerst zugeht.
     if ((e.target as HTMLElement).tagName.match(/^(INPUT|SELECT)$/)) return
+    if (packed && e.key.startsWith('Arrow')) { e.preventDefault(); return leave() }
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1) } else if (e.key === 'Enter' && e.target === root.current && front) open(front.id)
   }
 
   const first = () => { setChosen(null); s.current.pos = s.current.to = 0; setMid(0) }
   const [busy, setBusy] = useState(false), [said, setSaid] = useState('')
   const front = list[mod(mid, n)], mine = offers.find(o => o.ok && o.deal.id === chosen?.id && front && o.ids.includes(front.id)), part = mine ? { o: mine } : front?.status === 'available' ? bundleOf(front.id, offers) : null, text = front ? note(front)?.split('\n') : undefined
-  // Gelbe Knöpfe: zuerst das Paket des vorderen Artikels, daneben weitere, von denen hier Teile liegen.
-  const here = part?.o, near1 = useMemo(() => dealsHere(offers, new Set(items.map(i => i.id))), [offers, items]), others = near1.filter(o => o !== here).slice(0, 3), need = here ? here.ids.length : 0
-  /** Dreht zu einem Paket. Feste Pakete zeigen alle Teile, „such dir aus“ nur, was hier liegt. */
-  const turn = (o: Offered) => {
-    if (!front) return
-    const inHere = new Set(items.map(i => i.id)), g = gather(list.map(i => i.id), front.id, isSet(o.deal) ? o.deal.items : o.ids.filter(id => inHere.has(id)))
-    told.current = at; setSaid(''); setChosen({ id: o.deal.id, order: g.ids, from: g.from, to: g.to })
-  }
-  useLayoutEffect(() => { if (!chosen) return; const c = s.current; clearTimeout(c.idle); c.pos = chosen.from; c.to = chosen.to; setMid(chosen.from); paint(); wake(); root.current?.querySelector('.bunrow')?.scrollTo({ left: 0 }) }, [chosen]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Gelbe Knöpfe: zuerst das Paket des vorderen Artikels, daneben weitere, von denen hier Teile liegen, am liebsten aus dem offenen Reiter.
+  const here = part?.o, near1 = useMemo(() => [...new Set([...dealsHere(offers, new Set(every.map(i => i.id))), ...dealsHere(offers, new Set(items.map(i => i.id)))])], [offers, items, every]), others = near1.filter(o => o !== here).slice(0, 3), need = here ? here.ids.length : 0
+  // Paketansicht: nur solange jedes Teil zu haben ist.
+  const packed = pack ? offers.find(o => o.ok && o.deal.id === pack) ?? null : null, by = new Map(all.map(i => [i.id, i])), parts = packed ? (isSet(packed.deal) ? packed.deal.items : packed.ids).flatMap(id => by.get(id) ?? []) : [], was = useRef<string[]>([]); if (packed) was.current = parts.map(i => i.id)
+  const leave = () => setPack(null, was.current.at(-1))
+  useEffect(() => { if (pack && !packed) { setSaid('Someone just took part of this bundle. Here are all items again.'); leave() } }, [pack, !packed]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(''), 7000); return () => clearTimeout(t) }, [said])
+  // Zurück im normalen Rondell liegen die Teile beieinander, das letzte vorn.
+  const before = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const old = before.current; before.current = pack; if (!old || pack || !front || !was.current.length) return
+    const g = gather(list.map(i => i.id), front.id, was.current), last = g.ids.indexOf(was.current.at(-1)!); setChosen({ id: old, order: g.ids, from: last, to: last })
+  }, [pack]) // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (!chosen) return; const c = s.current; clearTimeout(c.idle); c.v = 0; c.pos = chosen.from; c.to = chosen.to; setMid(chosen.from); paint(); wake() }, [chosen]) // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { root.current?.querySelector('.bunrow')?.scrollTo({ left: 0 }); if (pack) root.current?.focus({ preventScroll: true }) }, [pack])
   const tell = useRef(follow); tell.current = follow
-  useEffect(() => { if (!view || !front || front.id === at) return; const t = setTimeout(() => { told.current = front.id; tell.current?.(front.id) }, 280); return () => clearTimeout(t) }, [view, front?.id, at])
+  useEffect(() => { if (!view || pack || !front || front.id === at) return; const t = setTimeout(() => { told.current = front.id; tell.current?.(front.id) }, 280); return () => clearTimeout(t) }, [view, pack, front?.id, at])
   const shown: number[] = []; for (let k = mid - SIDE; k <= mid + SIDE; k++) if (loop || (k >= 0 && k < n)) shown.push(k)
-  return <div className={`reel ${kind} ${flow ? 'flow' : ''}`} ref={root} tabIndex={-1} role="group" aria-roledescription="carousel" aria-label={view ? `In view, ${n} items` : `Inside the ${what}`} onKeyDown={key}>
+  return <div className={`reel ${kind} ${flow ? 'flow' : ''} ${packed ? 'packing' : ''}`} ref={root} tabIndex={-1} role="group" aria-roledescription="carousel" aria-label={view ? `In view, ${n} items` : `Inside the ${what}`} onKeyDown={key}>
     <div className="reeltop"><div className="reelbar">
-      {groups.length > 1 ? <div className="kinds">{groups.map(k => <button key={k} aria-pressed={k === group} onClick={() => { setTab(k); first() }}>{label(k)} <span>{items.filter(i => groupOf(i) === k).length}</span></button>)}</div> : <strong>{view ? `In view (${n})` : `${n} ${n === 1 ? 'item' : 'items'}`}</strong>}
+      {groups.length > 1 ? <div className="kinds">{groups.map(k => <button key={k} aria-pressed={k === group} onClick={() => { if (packed) setPack(null); setTab(k); first() }}>{label(k)} <span>{items.filter(i => groupOf(i) === k).length}</span></button>)}</div> : <strong>{view ? `In view (${n})` : `${n} ${n === 1 ? 'item' : 'items'}`}</strong>}
       <button className="btn" onClick={close}>{view ? 'Close' : `Close ${what}`}</button>
     </div>
-    {(types.length > 1 || sizes.length > 1) && <div className="sift">
+    {(types.length > 1 || sizes.length > 1) && !packed && <div className="sift">
       {types.length > 1 && <select aria-label="Type of clothing" value={type} onChange={e => { const t = e.target.value; setType(t); if (sized && !every.some(i => (!t || i.type === t) && sizeOf(i) === sized)) setSized(''); first() }}><option value="">All types</option>{types.map(t => <option key={t} value={t}>{WEAR[t]} ({every.filter(i => i.type === t).length})</option>)}</select>}
       {(sizes.length > 1 || sized) && <select aria-label="Size" value={sized} onChange={e => { setSized(e.target.value); first() }}><option value="">All sizes</option>{sizes.map(z => <option key={z} value={z}>{z} ({ofType.filter(i => sizeOf(i) === z).length})</option>)}</select>}
       {(type || sized) && <span role="status">{n} of {every.length}</span>}</div>}
-    {zoned && ZONES[group]?.sub && <div className="sift"><span>Sorted by {ZONES[group]!.sub}, not a maker’s rating.</span></div>}
-    {!flow && near1.length > 0 && <div className="bunrow">{here && <p className="dealbar"><strong>{dealName(here.deal)}</strong>{isSet(here.deal) ? (here.have === need ? <span>On your list</span> : <button disabled={busy} onClick={() => { setBusy(true); setSaid(''); void takeSet(here).then(e => { setSaid(e); setBusy(false) }) }}>{busy ? 'One moment…' : `Take all ${need}`}</button>) : <button onClick={() => bundles(here.deal.id)}>{here.have > 0 ? `${here.have} on your list` : 'Choose'}</button>}</p>}
-      {others.map(o => <button key={o.deal.id} type="button" className="also" aria-label={`Show the bundle ${dealName(o.deal)}`} onClick={() => turn(o)}>{dealName(o.deal)}</button>)}</div>}
+    {zoned && !packed && ZONES[group]?.sub && <div className="sift"><span>Sorted by {ZONES[group]!.sub}, not a maker’s rating.</span></div>}
+    {packed ? <div className="bunrow">{[packed, ...near1.filter(o => o !== packed).slice(0, 3)].map(o => <button key={o.deal.id} type="button" className={`also ${o === packed ? 'now' : ''}`} aria-pressed={o === packed} onClick={() => { if (o !== packed) setPack(o.deal.id) }}>{o === packed && '✓ '}{dealName(o.deal)}</button>)}</div> : !flow && near1.length > 0 && <div className="bunrow">{here && <p className="dealbar"><button className="name" aria-label={`Show only the bundle ${dealName(here.deal)}`} onClick={() => setPack(here.deal.id)}>{dealName(here.deal)}</button>{isSet(here.deal) ? (here.have === need ? <span>On your list</span> : <button disabled={busy} onClick={() => { setBusy(true); setSaid(''); void takeSet(here).then(e => { setSaid(e); setBusy(false) }) }}>{busy ? 'One moment…' : `Take all ${need}`}</button>) : <button onClick={() => setPack(here.deal.id)}>{here.have > 0 ? `${here.have} on your list` : 'Choose'}</button>}</p>}
+      {others.map(o => <button key={o.deal.id} type="button" className="also" aria-label={`Show only the bundle ${dealName(o.deal)}`} onClick={() => setPack(o.deal.id)}>{dealName(o.deal)}</button>)}</div>}
     {said && <p className="dealbar" role="alert">{said}</p>}
     </div>
-    <div className="ring" style={{ '--H': `${size}px` } as React.CSSProperties} ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    {packed && <Pack key={packed.deal.id} o={packed} parts={parts} src={src} open={open} leave={leave} take={takeSet} on={on} toggle={toggle} star={star} collect={collect} />}
+    <div className="ring" inert={!!packed} style={{ '--H': `${size}px` } as React.CSSProperties} ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       {kind === 'clothes' && <i className="rail" />}
       <div className="cards" style={{ height: size }}>{shown.map(k => { const i = list[mod(k, n)]!, no = note(i)?.split('\n'), w = Math.min(size * i.ar, size * .95); return <button key={k} ref={el => { if (el) cards.current.set(k, el); else cards.current.delete(k) }} className={`card3 ${i.mode}`} tabIndex={k === mid ? 0 : -1} aria-hidden={k !== mid} aria-label={`${i.title}, ${money(i.price)}. Show details`} onClick={e => click(e, k, i)}
         style={{ width: w }}><span className="pop" style={{ animationDelay: `${calm ? 0 : 500 + Math.abs(k - start) * 55}ms` }}>
@@ -147,8 +156,8 @@ export function Carousel({ all, bundles, view, follow, star, collect, items, at,
       </span></button> })}</div>
       {kind !== 'clothes' && <i className="board" />}
     </div>
-    {front && <div className="caption"><p><strong>{front.title}</strong><span>{[money(front.price), front.size, front.status === 'pending' ? 'On hold' : '', front.later ? `Available from ${dayName(front.later)}` : '', part ? 'In a bundle' : ''].filter(Boolean).join(' · ')}</span></p>{star.includes(front.id) && <button className="btn note" onClick={() => collect(front)}>★ Collect<span className="wide"> the star</span></button>}<button className="btn main" onClick={() => open(front.id)}>See details</button></div>}
-    {n > 1 && <input className="time" type="range" min={0} max={n - 1} step={1} value={mod(mid, n)} aria-label="Browse" aria-valuetext={`${mod(mid, n) + 1} of ${n}: ${front?.title ?? ''}${text ? `, ${text.join(' ')}` : ''}`} onChange={e => { const c = s.current; c.to = near(c.to, Number(e.target.value), n, false, mod(Math.round(c.to), n)); settle() }} />}
-    {n > 2 && !turned && <p className="turnhint"><span className="fine">Scroll, or draw circles with the mouse</span><span className="coarse">Swipe to browse</span></p>}
+    {front && !packed && <div className="caption"><p><strong>{front.title}</strong><span>{[money(front.price), front.size, front.status === 'pending' ? 'On hold' : '', front.later ? `Available from ${dayName(front.later)}` : '', part ? 'In a bundle' : ''].filter(Boolean).join(' · ')}</span></p>{star.includes(front.id) && <button className="btn note" onClick={() => collect(front)}>★ Collect<span className="wide"> the star</span></button>}<button className="btn main" onClick={() => open(front.id)}>See details</button></div>}
+    {n > 1 && <input className="time" type="range" min={0} max={n - 1} step={1} value={mod(mid, n)} aria-label="Browse" aria-valuetext={`${mod(mid, n) + 1} of ${n}: ${front?.title ?? ''}${text ? `, ${text.join(' ')}` : ''}`} onChange={e => { if (packed) return leave(); const c = s.current; c.to = near(c.to, Number(e.target.value), n, false, mod(Math.round(c.to), n)); settle() }} />}
+    {n > 2 && !turned && !packed && <p className="turnhint"><span className="fine">Scroll, or draw circles with the mouse</span><span className="coarse">Swipe to browse</span></p>}
   </div>
 }

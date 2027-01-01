@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { bundleOf, dealsHere, freeSpot, gather, grouped, nudge, percent } from './bundles'
+import { bundleOf, dealsHere, freeSpot, gather, grouped, layPack, nudge, percent } from './bundles'
 import { offered } from './deals'
 import type { Deal, Item } from './types'
 
@@ -23,4 +23,8 @@ test('Teile eines Pakets liegen beieinander hinter dem vorderen Artikel', () => 
 })
 test('freier Platz am Rand: nie über Schildern oder Knöpfen', () => {
   const p = { w: 80, h: 20 }, a = freeSpot(400, 600, p, [], [], [])!; expect(a.x).toBe(90); const tag = { x: 90, y: a.y }, b = freeSpot(400, 600, p, [], [tag], [], a)!; expect(Math.abs(b.y - tag.y) >= 38 || Math.abs(b.x - tag.x) >= 114).toBe(true); expect(freeSpot(400, 600, p, [], [], [], a)).toBe(a); expect(freeSpot(400, 600, p, [], [], [{ x: 200, y: 300, w: 200, h: 300 }])).toBeNull(); expect(freeSpot(100, 600, p, [], [], [])).toBeNull()
+})
+test('Paketteile: alle zugleich im Bild, so groß wie möglich, sonst zum Schieben', () => {
+  for (const [W, H] of [[1170, 430], [366, 400], [336, 250], [366, 200]] as const) for (let n = 2; n <= 13; n++) { const l = layPack(W, H, n, 74), rows = l.slide ? l.rows : Math.ceil(n / l.cols); expect(rows * (l.size + 54) + (rows - 1) * 10).toBeLessThanOrEqual(H); if (!l.slide) { expect(l.cols * l.size + (l.cols - 1) * 10).toBeLessThanOrEqual(W); expect(l.size).toBeGreaterThanOrEqual(74) } }
+  expect(layPack(366, 400, 4, 74)).toMatchObject({ cols: 2, slide: false }); expect(layPack(1170, 430, 4, 96)).toMatchObject({ cols: 4, slide: false }); expect(layPack(1170, 430, 7, 96).slide).toBe(false); expect(layPack(336, 130, 5, 74)).toMatchObject({ rows: 1, slide: true })
 })
