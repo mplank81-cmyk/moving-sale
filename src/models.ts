@@ -524,6 +524,26 @@ export const MODELS: Record<string, Model> = {
     k.rod([.1, 1.02, .05], [.17, .9, .06], .014, '#4a4e52', 6); k.box(.035, .09, .035, .18, .8, .06, '#3f9a6b', .01); k.box(.03, .03, .08, .18, .87, .09, '#3f9a6b', .008)
   } },
 
+  /** 316: Kinderwagen mit Wanne. Wanne unten schwarz, oben grau kariert, graues Verdeck am Griffende, brauner Griff, silbernes Gestell. */
+  pram316: { w: .58, d: 1.02, h: 1.1, free: true, build(k) {
+    const sil = '#c3c8cc', gr = '#a9abad', ln = '#74777b', lt = '#d9dadb', br = '#8a5a3c'
+    for (const s of [-1, 1]) {
+      wheel(k, s * .27, -.3, .15); wheel(k, s * .23, .38, .11)
+      k.rod([s * .22, .11, .38], [s * .26, 1.02, -.5], .013, sil); k.rod([s * .26, .15, -.3], [s * .24, .5, -.02], .013, sil)
+    }
+    k.rod([-.27, .15, -.3], [.27, .15, -.3], .012, sil); k.rod([-.23, .11, .38], [.23, .11, .38], .012, sil)
+    k.rod([-.26, 1.02, -.5], [.26, 1.02, -.5], .024, br, 10); for (const s of [-1, 1]) k.rod([s * .255, .9, -.42], [s * .26, 1.02, -.5], .02, BLACK, 8)
+    k.box(.38, .12, .46, 0, .2, .0, '#2b2d31', .03)
+    // Wanne: schwarze Schale, darüber der karierte Stoff, vorn die Decke mit Karo
+    k.box(.42, .2, .8, 0, .46, -.02, '#232528', .09); k.box(.435, .13, .815, 0, .63, -.02, gr, .05); k.box(.36, .02, .72, 0, .745, -.02, '#c9d1d0', .01)
+    k.box(.4, .03, .44, 0, .752, .17, gr, .012); k.box(.41, .05, .03, 0, .745, -.055, lt, .01); k.box(.07, .012, .035, .08, .79, -.055, br, .004)
+    for (const x of [-.13, 0, .13]) k.box(.012, .004, .43, x, .782, .17, ln, 0); for (const z of [.03, .17, .31]) k.box(.39, .004, .012, 0, .782, z, ln, 0)
+    for (const s of [-1, 1]) for (const z of [-.28, -.08, .12, .32]) k.box(.004, .12, .012, s * .219, .635, z, ln, 0)
+    for (const s of [-1, 1]) k.box(.004, .012, .8, s * .219, .7, -.02, lt, 0)
+    // Verdeck am Griffende, heller Rand, brauner Tragegriff oben
+    k.hood(.27, 0, .76, -.2, gr, '#b4bbba', -.35, .85, 1, 1.05); k.torus(.246, .011, 0, .76, -.2, lt, -.35, 0, Math.PI); k.box(.12, .02, .035, 0, 1.0, -.27, br, .008)
+  } },
+
   /** 310: Lerntoilette wie eine kleine echte Toilette: cremeweiß, Spülkasten mit Chromknopf, ovale Brille ohne Deckel. */
   potty310: { w: .27, d: .38, h: .38, free: true, build(k) {
     const w = '#f1ede2', in_ = '#e2ddd0'

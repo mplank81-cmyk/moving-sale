@@ -32,5 +32,17 @@
   "home": [
     "Smoke-free home",
     "No pets"
+  ],
+  "deals": [
+    {"id": "woodtoys", "title": "Classic toy box: 5 wooden toys and a tin top", "price": 40, "items": ["327", "328", "329", "330", "331", "332"]},
+    {"id": "babymusic", "title": "Baby music and rattle set", "price": 35, "items": ["333", "334", "335", "336", "337"]},
+    {"id": "chef", "title": "Little chef set", "price": 46, "items": ["319", "320", "321"]},
+    {"id": "potty", "title": "Potty training kit", "price": 20, "items": ["310", "311", "312"]},
+    {"id": "picnic", "title": "Beach and picnic day", "price": 48, "items": ["314", "325", "306", "326"]},
+    {"id": "disney", "title": "Disney story time: 5 books", "price": 12, "items": ["269", "270", "271", "273", "274"]},
+    {"id": "pawfans", "title": "PAW Patrol fan pack", "price": 20, "items": ["190", "192", "194", "245"]},
+    {"id": "crafts", "title": "Rainy day craft box", "price": 29, "items": ["134", "167", "168", "246", "247"]},
+    {"id": "books5", "title": "Pick any 5 story books", "price": 18, "count": 5, "items": ["195", "200", "204", "228", "265", "266", "267", "268", "276", "277", "279", "280", "281"]},
+    {"id": "toys4", "title": "Pick any 4 little toys and puzzles", "price": 18, "count": 4, "items": ["163", "165", "170", "172", "174", "177", "178", "180", "182", "255", "256", "258"]}
   ]
 }

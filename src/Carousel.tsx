@@ -3,6 +3,7 @@ import { ZONES, type Item, type Wear } from './types'
 import { dayName, money } from './message'
 import { Note } from './Note'
 import { dealName, isSet, type Offered } from './deals'
+import { bundleOf } from './bundles'
 import { circleTurn, mod, near } from './spin'
 
 type Kind = 'clothes' | 'book' | 'other'
@@ -105,9 +106,9 @@ export function Carousel({ view, follow, star, collect, items, at, note, src, op
   }
 
   const first = () => { s.current.pos = s.current.to = 0; setMid(0) }
-  const here = offers.filter(o => o.ok && o.ids.some(id => every.some(i => i.id === id)))[0], [busy, setBusy] = useState(false), [said, setSaid] = useState('')
+  const here = view ? undefined : offers.filter(o => o.ok && o.ids.some(id => every.some(i => i.id === id)))[0], [busy, setBusy] = useState(false), [said, setSaid] = useState('')
   const need = here ? here.deal.count ?? here.ids.length : 0, have = here ? here.have : 0
-  const front = list[mod(mid, n)], text = front ? note(front)?.split('\n') : undefined
+  const front = list[mod(mid, n)], part = front?.status === 'available' ? bundleOf(front.id, offers) : null, text = front ? note(front)?.split('\n') : undefined
   const tell = useRef(follow); tell.current = follow
   useEffect(() => { if (!view || !front || front.id === at) return; const t = setTimeout(() => { told.current = front.id; tell.current?.(front.id) }, 280); return () => clearTimeout(t) }, [view, front?.id, at])
   const shown: number[] = []; for (let k = mid - SIDE; k <= mid + SIDE; k++) if (loop || (k >= 0 && k < n)) shown.push(k)
@@ -135,7 +136,7 @@ export function Carousel({ view, follow, star, collect, items, at, note, src, op
       </span></button> })}</div>
       {kind !== 'clothes' && <i className="board" />}
     </div>
-    {front && <div className="caption"><p><strong>{front.title}</strong><span>{[money(front.price), front.size, front.status === 'pending' ? 'On hold' : '', front.later ? `Available from ${dayName(front.later)}` : ''].filter(Boolean).join(' · ')}</span></p>{star.includes(front.id) && <button className="btn note" onClick={() => collect(front)}>★ Collect<span className="wide"> the star</span></button>}<button className="btn main" onClick={() => open(front.id)}>See details</button></div>}
+    {front && <div className="caption"><p><strong>{front.title}</strong><span>{[money(front.price), front.size, front.status === 'pending' ? 'On hold' : '', front.later ? `Available from ${dayName(front.later)}` : '', part ? 'In a bundle' : ''].filter(Boolean).join(' · ')}</span></p>{star.includes(front.id) && <button className="btn note" onClick={() => collect(front)}>★ Collect<span className="wide"> the star</span></button>}<button className="btn main" onClick={() => open(front.id)}>See details</button></div>}
     {n > 1 && <input className="time" type="range" min={0} max={n - 1} step={1} value={mod(mid, n)} aria-label="Browse" aria-valuetext={`${mod(mid, n) + 1} of ${n}: ${front?.title ?? ''}${text ? `, ${text.join(' ')}` : ''}`} onChange={e => { const c = s.current; c.to = near(c.to, Number(e.target.value), n, false, mod(Math.round(c.to), n)); settle() }} />}
     {n > 2 && !turned && <p className="turnhint"><span className="fine">Scroll, or draw circles with the mouse</span><span className="coarse">Swipe to browse</span></p>}
   </div>
