@@ -2,20 +2,22 @@ import { useEffect, useRef, useState } from 'react'
 import type { Item } from './types'
 import { dealName, isSet, type Offered } from './deals'
 import { dayName, money } from './message'
-import { percent } from './bundles'
+import { grouped, percent } from './bundles'
 
 /** So viele stehen bei „such dir aus“ zuerst da. */
-const FIRST = 12
+const FIRST = 6
 interface Props { offers: Offered[]; items: Item[]; pic: (i: Item) => string; /** Auf der Liste zum Festpreis. */ on: (id: string) => boolean; take: (o: Offered) => Promise<string>; toggle: (id: string) => void; show: (id: string) => void; list: () => void; close: () => void; /** Meldungen müssen im Fenster selbst stehen, sonst liegen sie dahinter. */ pop: React.ReactNode; /** Dieses Paket zuerst zeigen. */ at?: string }
 
 export function Bundles({ offers, items, pic, on, take, toggle, show, list, close, pop, at }: Props) {
   const dlg = useRef<HTMLDialogElement>(null), by = new Map(items.map(i => [i.id, i])), shared = { by, pic, on, take, toggle, show, list }
   useEffect(() => { const d = dlg.current!; if (!d.open) d.showModal(); if (at) document.getElementById(`bundle-${at}`)?.scrollIntoView({ block: 'start' }); return () => d.close() }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const order = [...offers.filter(o => o.ok), ...offers.filter(o => !o.ok && isSet(o.deal))]
-  return <dialog ref={dlg} className="bundles" aria-labelledby="bundles" onClick={e => { if (e.target === dlg.current) close() }} onClose={close}><div className="sheet">{pop}
+  const groups = grouped(offers), heads = groups.length > 1 || !!groups[0]?.name, jump = (id: string) => document.getElementById(`bundles-${id}`)?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  return <dialog ref={dlg} className={`bundles ${heads ? 'jumps' : ''}`} aria-labelledby="bundles" onClick={e => { if (e.target === dlg.current) close() }} onClose={close}><div className="sheet">{pop}
     <div className="row"><h2 id="bundles">Bundles</h2><button className="x" onClick={close} aria-label="Close">×</button></div>
     <p>Take a few things together and pay less. The bundle price shows up on your list by itself.</p>
-    <ul className="buns">{order.map(o => <li key={o.deal.id} id={`bundle-${o.deal.id}`} className={o.ok ? '' : 'outbun'}>{isSet(o.deal) ? <Fixed o={o} {...shared} /> : <Choice o={o} {...shared} />}</li>)}</ul>
+    {groups.length > 1 && <nav className="bunnav" aria-label="Kinds of bundles">{groups.map(g => <button key={g.id} type="button" onClick={() => jump(g.id)}>{g.name} <span>{g.list.filter(o => o.ok).length}</span></button>)}</nav>}
+    {groups.map(g => <section key={g.id} id={`bundles-${g.id}`} className="bungroup" aria-label={g.name || 'Bundles'}>{heads && <h3 className="bunhead">{g.name}</h3>}
+      <ul className="buns">{g.list.map(o => <li key={o.deal.id} id={`bundle-${o.deal.id}`} className={o.ok ? '' : 'outbun'}>{isSet(o.deal) ? <Fixed o={o} {...shared} /> : <Choice o={o} {...shared} />}</li>)}</ul></section>)}
   </div></dialog>
 }
 type Inner = { o: Offered; by: Map<string, Item> } & Pick<Props, 'pic' | 'on' | 'take' | 'toggle' | 'show' | 'list'>

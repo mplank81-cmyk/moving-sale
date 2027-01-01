@@ -27,6 +27,7 @@ for (const [id, p] of [...items.map(i => [i.id, i]), ...Object.entries(plan.item
 for (const d of sale.deals ?? []) {
   const n = `Paket „${d.title}“`, part = (d.items ?? []).map(x => items.find(i => i.id === x)), sum = part.reduce((s, i) => s + (i?.price ?? 0), 0), fit = items.filter(i => (d.items ? d.items.includes(i.id) : i.price > 0 && (!d.kind || i.kind === d.kind) && (d.upTo === undefined || i.price <= d.upTo)))
   need(d.id && sale.deals.filter(x => x.id === d.id).length === 1 && d.title?.trim() && !d.title.includes('$'), `${n}: id fehlt oder ist doppelt, oder der Titel enthält einen Preis`)
+  need(d.group === undefined || ['kids', 'baby', 'books', 'home', 'holiday'].includes(d.group), `${n}: group darf nur kids, baby, books, home oder holiday sein`)
   need(Number.isInteger(d.price) && d.price > 0, `${n}: Preis in ganzen Dollar angeben`)
   need(part.every(Boolean) && new Set(d.items).size === part.length, `${n}: enthält unbekannte oder doppelte Artikel`)
   if (d.count === undefined) need(part.length >= 2 && part.length <= 30 && sum > d.price, `${n}: braucht 2 bis 30 Artikel und muss billiger sein als einzeln ($${sum})`)

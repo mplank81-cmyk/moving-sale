@@ -13,7 +13,8 @@ import { Scene, webgl } from './scene'
 import { edited, lastDayOf, removed, upcoming, large, photo, picsOf, type Edit } from './pics'
 import { shutSlots } from './times'
 import { Bundles } from './Bundles'
-import { bundleOf, nudge, type Nudge } from './bundles'
+import { bundleOf, dealsHere, nudge, type Nudge } from './bundles'
+import { RoomBundles } from './RoomBundles'
 import { useStroll } from './stroll'
 import type { Stroller } from './crowd'
 import { Zoom } from './Zoom'
@@ -367,11 +368,11 @@ function Stage({ bundles, back, picked, openList, showAll, others, lastDay, plan
   const hunt = useHunt()
   useEffect(() => { if (gl && daysLeft(lastDay) >= 0) setHunt(h => settleHunt(h, items, plan.rooms, i => (i.place === 'closet' ? 10 + items.filter(x => x.room === i.room && x.place === 'closet' && x.status !== 'sold').length : layouts[i.room]?.[0]?.some(x => x.item.id === i.id) ? 0 : null))) }, [gl, items, plan, layouts, hunt, lastDay])
   // Im Raum angetippt: Der Artikel kommt ins Rondell nach vorn, dahinter alles, was in diesem Augenblick sonst noch zu sehen ist. Die Kamera bleibt dabei, wo sie ist.
-  const [view, setView] = useState<{ ids: string[]; from: string; y: number } | null>(null), seeing = !!view && !!item && view.ids.includes(item.id)
+  const [view, setView] = useState<{ ids: string[]; /** Teile eines Pakets, die nicht im Bild waren, aber im Rondell angesehen werden. */ more: string[]; from: string; y: number } | null>(null), seeing = !!view && !!item && (view.ids.includes(item.id) || view.more.includes(item.id))
   back.current = seeing ? view!.from : null
   const tapped = (id: string) => {
     const s = scene.current, i = items.find(x => x.id === id), ids = s?.info.inside && room && !tour && i && i.place !== 'closet' ? s.inSight(id).filter(x => items.some(y => y.id === x)) : []
-    setView(ids.length > 1 ? { ids, from: room!, y: scrollY } : null); go(`item-${id}`)
+    setView(ids.length > 1 ? { ids, more: [], from: room!, y: scrollY } : null); go(`item-${id}`)
   }
   const saw = useRef(view); useEffect(() => { if (seeing) saw.current = view; else if (saw.current) { const y = saw.current.y; saw.current = null; setView(null); if (!item) scrollTo(0, y) } }, [seeing]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!seeing) return; const f = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]') && back.current !== null) go(back.current) }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [seeing]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -491,7 +492,7 @@ function Stage({ bundles, back, picked, openList, showAll, others, lastDay, plan
     const r = plan.rooms.find(x => x.id === id), name = r?.theme === 'kids' ? 'shelves' : r?.type === 'kitchen' ? 'cabinet' : r && spotsOf(r).spots.some(s => s.kind === 'closet') ? 'closet' : 'shelf'
     return { name, doored: name !== 'shelves' && fixturesOf(r ?? plan.rooms[0]!).some(f => f.kind === 'closet' && !f.bare) }
   }
-  const { name: what, doored } = store(room)
+  const { name: what, doored } = store(room), near = useMemo(() => dealsHere(offers, new Set(items.filter(i => i.room === room).map(i => i.id))), [offers, items, room])
   return <div className="stage">
     <nav className="rooms" ref={tabs} aria-label="Rooms">
       <button aria-pressed={!room} onClick={() => free('')}>Whole apartment</button>
@@ -503,11 +504,11 @@ function Stage({ bundles, back, picked, openList, showAll, others, lastDay, plan
       onTouchStartCapture={e => { pinch.current = e.touches.length === 2 ? wide(e) : 0 }} onTouchMoveCapture={e => { if (pinch.current && e.touches.length === 2 && pinch.current - wide(e) > 30) { pinch.current = 0; onward.early() } }} onPointerUp={e => { if (room && e.target instanceof HTMLCanvasElement) setMoved(true) }}>
       {room && !item && !moved && !reel && !tour && <p className="tip">Drag to look around. Tap the floor to walk.</p>}
       {!room && !walking && apart(shown.flatMap(r => { const l = labels[r.id], n = `${names[r.id]} ${count(r.id)}`; return l ? [{ ...l, r, w: narrow ? n.length * 6.1 + 26 : n.length * 7.6 + 32 }] : [] }), narrow ? 33 : 37).map(({ r, x, y }) => <button key={r.id} className="label" style={{ transform: `translate(-50%,-50%) translate(${x}px,${y}px)` }} onClick={() => free(r.id)}>{names[r.id]} <span>{count(r.id)}</span></button>)}
-      {seeing && <Carousel view follow={id => go(`item-${id}`, true)} star={hunt.on ? hunt.hide : []} collect={pickStar} items={view!.ids.flatMap(id => items.find(i => i.id === id) ?? [])} at={item!.id} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? `./photos/${i.id}.webp` : cut(i.id))} open={id => go(`item-${id}`, true)} close={() => go(view!.from)} what="view" offers={offers} takeSet={takeSet} />}
-      {reel && !seeing && <Carousel star={hunt.on ? hunt.hide : []} collect={pickStar} key={`${room}-${zoneAt[room!] ?? ''}`} zone={zoneAt[room!]} flow={reeled ? { on: !!tour?.on && !item && stop?.kind === 'reel', at: id => setTour(t => { const k = t ? t.stops.findIndex(x => x.kind === 'reel' && x.id === id) : -1; return t && k >= 0 && t.on ? { ...t, at: k } : t }), end: jump } : null} items={stash} at={item?.id ?? (stop?.kind === 'reel' && stop.room === room ? stop.id : null)} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? `./photos/${i.id}.webp` : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} offers={offers} takeSet={takeSet} />}
+      {seeing && <Carousel all={items} bundles={at => bundles?.(at)} view follow={id => { if (!view!.ids.includes(id)) setView(v => v && { ...v, more: [...v.more, id] }); go(`item-${id}`, true) }} star={hunt.on ? hunt.hide : []} collect={pickStar} items={view!.ids.flatMap(id => items.find(i => i.id === id) ?? [])} at={item!.id} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? `./photos/${i.id}.webp` : cut(i.id))} open={id => { if (!view!.ids.includes(id)) setView(v => v && { ...v, more: [...v.more, id] }); go(`item-${id}`, true) }} close={() => go(view!.from)} what="view" offers={offers} takeSet={takeSet} />}
+      {reel && !seeing && <Carousel all={items} bundles={at => bundles?.(at)} star={hunt.on ? hunt.hide : []} collect={pickStar} key={`${room}-${zoneAt[room!] ?? ''}`} zone={zoneAt[room!]} flow={reeled ? { on: !!tour?.on && !item && stop?.kind === 'reel', at: id => setTour(t => { const k = t ? t.stops.findIndex(x => x.kind === 'reel' && x.id === id) : -1; return t && k >= 0 && t.on ? { ...t, at: k } : t }), end: jump } : null} items={stash} at={item?.id ?? (stop?.kind === 'reel' && stop.room === room ? stop.id : null)} note={i => notes[i.id] ?? null} src={i => (i.mode === 'card' ? `./photos/${i.id}.webp` : cut(i.id))} open={id => go(`item-${id}`)} close={() => { setClosets(c => ({ ...c, [room!]: false })); if (item) go(room!); scene.current?.focusItem(null) }} what={what} offers={offers} takeSet={takeSet} />}
       <Next to={next ? { name: names[next] ?? '', n: count(next) } : null} show={onward.show && all.length > 1} top={pill => {
         const s = scene.current, h = host.current; if (!s || !h) return 0
-        const o = h.getBoundingClientRect(), solid = [...h.querySelectorAll('.over .btn, .zoom, .here, .tip, .gsay:not([hidden])')].map(e => e.getBoundingClientRect()).filter(r => r.width).map(r => ({ x: r.left - o.left + r.width / 2, y: r.top - o.top + r.height / 2, w: r.width / 2 + 6, h: r.height / 2 + 6 }))
+        const o = h.getBoundingClientRect(), solid = [...h.querySelectorAll('.over .btn, .zoom, .here, .tip, .gsay:not([hidden]), .roombuns button')].map(e => e.getBoundingClientRect()).filter(r => r.width).map(r => ({ x: r.left - o.left + r.width / 2, y: r.top - o.top + r.height / 2, w: r.width / 2 + 6, h: r.height / 2 + 6 }))
         return freeHeight(h.clientWidth, h.clientHeight, pill, s.boxes(), s.tags(), solid)
       }} go={k => next && hop(next, k)} close={onward.close} picked={picked} list={openList} all={showAll} />
       <div className="over">
@@ -516,6 +517,7 @@ function Stage({ bundles, back, picked, openList, showAll, others, lastDay, plan
       </div>
       <Suspense><Guide more={!!next} scene={scene} rooms={plan.rooms} room={room} open={asking} setOpen={setAsking} play={begin} busy={!!item || reel || !!tour} walking={walking} lastDay={lastDay} items={items} seen={room ? (layouts[room]![page] ?? []).filter(p => p.spot.kind !== 'closet' && p.item.status === 'available').map(p => p.item) : []} closet={{ n: stash.filter(i => i.status === 'available').length, what: doored ? what === 'shelf' ? 'closet' : what : what, doored, open: !!room && isOpen(room) }} go={go} toggle={toggle} /></Suspense>
       {daysLeft(lastDay) >= 0 && <Stars mute={walking || asking} scene={scene} items={items} room={room} reel={reel} />}
+      {room && bundles && near.length > 0 && !item && !reel && !tour && !walking && !asking && !(hunt.on && !hunt.won) && <RoomBundles key={room} scene={scene} offers={near} max={narrow ? 1 : 2} open={bundles} />}
       {others.length > 0 && !item && !reel && <p className="here">{others.length === 1 ? '1 other person is' : `${others.length} other people are`} looking around</p>}
       {!reel && !walking && <div className="zoom"><button aria-label={room ? 'Step forward' : 'Zoom in'} onClick={() => scene.current?.zoom(.75)}>+</button><button aria-label={room ? 'Step back' : 'Zoom out'} onClick={() => { scene.current?.zoom(1.33); onward.early() }}>−</button></div>}
     </div> : <p className="nogl">Your browser cannot show the 3D view. All items are in the list below.</p>}
@@ -543,7 +545,7 @@ function Detail({ bundles, still, sent, toForm, item: i, pick, set, close, openL
     {zoom && <Zoom srcs={all.map(p => ({ small: photo(p), big: i.full ? large(p) : photo(p) }))} start={img} title={i.title} close={() => setZoom(false)} />}
     {all.length > 1 && <div className="thumbs">{all.map((p, n) => <button key={p} aria-label={`Photo ${n + 1}`} aria-pressed={n === img} onClick={() => setImg(n)}><img src={photo(p)} alt="" /></button>)}</div>}
     <div className="row"><h2 ref={head} tabIndex={-1}>{i.title}</h2><b className="price">{money(i.price)}</b></div>
-    {part && bundles && <button type="button" className="inbun" onClick={() => bundles(part.o.deal.id)}>In a bundle: <b>{dealName(part.o.deal)}</b>{part.off > 0 && ` · save ${isSet(part.o.deal) ? '' : 'up to '}${part.off}%`}</button>}
+    {part && bundles && <button type="button" className="inbun" onClick={() => bundles(part.o.deal.id)}>In a bundle: <b>{dealName(part.o.deal)}</b>{part.off > 0 && ` · save ${isSet(part.o.deal) ? '' : 'up to '}${part.off}%`}<span>See the bundle</span></button>}
     {day && i.status !== 'sold' && <p className="avail">Available from {day}</p>}
     <dl>{i.condition && <><dt>Condition</dt><dd>{i.condition}</dd></>}{i.size && <><dt>Size</dt><dd>{i.size}</dd></>}{i.dims && <><dt>Dimensions</dt><dd>{dimsText(i.dims)[0]} <small>({dimsText(i.dims)[1]})</small></dd></>}{!!sale.home?.length && <><dt>Home</dt><dd>{sale.home.join(', ')}</dd></>}<dt>Where</dt><dd>{roomName}, item #{i.id}</dd>{i.status !== 'sold' && !over && <><dt>Pickup</dt><dd><Near sale={sale} /></dd></>}</dl>
     {i.note && <p>{i.note}</p>}

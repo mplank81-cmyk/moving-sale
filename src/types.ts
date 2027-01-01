@@ -79,7 +79,8 @@ export type Wear = 'top' | 'pants' | 'dress' | 'skirt' | 'jacket' | 'shoes' | 'a
  * Paket oder Mengenpreis. Ohne count: alle items zusammen für price. Mit count: beliebige count Teile für price,
  * gewählt aus items oder nach kind, mit upTo nur Teile bis zu diesem Einzelpreis.
  */
-export interface Deal { id: string; /** Ohne Preis, z. B. "All 14 books". */ title: string; price: number; items?: string[]; count?: number; kind?: Item['kind']; upTo?: number }
+export interface Deal { id: string; /** Ohne Preis, z. B. "All 14 books". */ title: string; price: number; items?: string[]; count?: number; kind?: Item['kind']; upTo?: number; /** Überschrift in der Bundles-Ansicht. */ group?: BundleGroup }
+export type BundleGroup = 'kids' | 'baby' | 'books' | 'home' | 'holiday'
 export interface Sale {
   deals?: Deal[]
   /** Name im Copyright-Hinweis. */ owner?: string
