@@ -220,7 +220,7 @@
   "320": {"model": "playfood320", "zone": "pretend", "group": "chef", "at": {"x": 1.82, "z": 0.27}},
   "321": {"model": "espresso321", "zone": "pretend", "group": "chef", "at": {"x": 1.45, "z": 0.25}},
   "322": {"zone": "baby", "show": false},
-  "323": {"zone": "preschool", "show": false},
+  "323": {"zone": "preschool", "group": "cars", "show": false},
   "324": {"zone": "books", "model": "box", "deep": 0.04, "show": false},
   "325": {"model": "blanket325", "at": {"x": 4.08, "z": 0.36}},
   "326": {"model": "hoops326", "at": {"x": 0.5, "z": 0.13}},
@@ -237,6 +237,13 @@
   "337": {"zone": "baby", "group": "babymusic", "show": false},
   "338": {"model": "matsbox338", "at": {"x": 5.95, "z": 1.75}},
   "339": {"model": "mats339", "at": {"x": 5.05, "z": 1.75}},
-  "340": {"model": "plunger340", "at": {"x": 0.84, "z": 1.8}}
+  "340": {"model": "plunger340", "at": {"x": 0.84, "z": 1.8}},
+  "341": {"model": "box", "deep": 0.04, "group": "albums"},
+  "342": {"model": "box", "deep": 0.03, "group": "albums"},
+  "343": {"model": "box", "deep": 0.08},
+  "344": {"zone": "preschool", "show": false},
+  "345": {"zone": "preschool", "group": "cars", "show": false},
+  "346": {"zone": "games", "show": false},
+  "347": {"zone": "games", "group": "paw", "show": false}
  }
 }
